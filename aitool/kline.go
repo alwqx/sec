@@ -243,20 +243,15 @@ func callKlineSummary(ctx context.Context, input json.RawMessage) (*Result, erro
 }
 
 // klineFQ 解析复权方式，默认等比前复权。explicit 表示调用方指定了复权方式，没指定时等比复权做不了会改用前复权。
+// 和命令行共用 history.ParseFQ，只是空字符串在这里是等比前复权，不是不复权。
 func klineFQ(text string) (name string, fqt eastmoney.FuQuanType, explicit bool, err error) {
-	switch strings.ToLower(strings.TrimSpace(text)) {
-	case "":
+	if strings.TrimSpace(text) == "" {
 		return "ratio", eastmoney.QuoteFQTRatio, false, nil
-	case "ratio":
-		return "ratio", eastmoney.QuoteFQTRatio, true, nil
-	case "qfq":
-		return "qfq", eastmoney.QuoteFQTFront, true, nil
-	case "bfq":
-		return "bfq", eastmoney.QuoteFQTDefault, true, nil
-	case "hfq":
-		return "hfq", eastmoney.QuoteFQTPost, true, nil
 	}
-	return "", 0, false, Inputf("fq 只能是 ratio、qfq、bfq 或 hfq")
+	if fqt, err = history.ParseFQ(text); err != nil {
+		return "", 0, false, Inputf("fq 只能是 ratio、qfq、bfq 或 hfq")
+	}
+	return history.FQName(fqt), fqt, true, nil
 }
 
 // klineRange 解析区间。没给开始日期时按周期往前取：日线 1 年，周线 3 年，月线 10 年。

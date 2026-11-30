@@ -36,7 +36,7 @@ func NewKLineCLI() *cobra.Command {
 	rootCmd.Flags().StringP("end", "e", "", "End date 20260131")
 	rootCmd.Flags().String("freq", "day", "K-line frequency: day, week, month")
 	rootCmd.Flags().Bool("json", false, "Output K-line data as JSON instead of a chart")
-	rootCmd.Flags().StringP("fq", "f", "", "FuQuan type: bfq none, qfq front, hfq post")
+	rootCmd.Flags().StringP("fq", "f", "", history.FQUsage)
 	rootCmd.Flags().IntP("height", "H", 20, "Chart height in rows")
 	rootCmd.Flags().Bool("half-block", false, "Use half-block chars for 2x resolution")
 	rootCmd.Flags().Bool("paging", false, "Fixed candle width instead of auto-scaling")
@@ -53,6 +53,12 @@ func NewKLineCLI() *cobra.Command {
 // KLineHandler is the handler for sec kline command.
 func KLineHandler(cmd *cobra.Command, args []string) error {
 	key := args[0]
+	// 复权方式写错时先报错，不用等联网查询。
+	fqText, _ := cmd.Flags().GetString("fq")
+	fqt, err := history.ParseFQ(fqText)
+	if err != nil {
+		return err
+	}
 	secs, err := sina.Resolve(cmd.Context(), key)
 	if err != nil {
 		return fmt.Errorf("搜索证券失败: %w", err)
@@ -71,22 +77,7 @@ func KLineHandler(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	req := &eastmoney.GetQuoteHistoryReq{Code: sec.Code, MarketCode: market}
-
-	fqt, err := cmd.Flags().GetString("fq")
-	if err != nil {
-		return err
-	}
-	switch fqt {
-	case "bfq":
-		req.FQT = eastmoney.QuoteFQTDefault
-	case "qfq":
-		req.FQT = eastmoney.QuoteFQTFront
-	case "hfq":
-		req.FQT = eastmoney.QuoteFQTPost
-	default:
-		req.FQT = eastmoney.QuoteFQTDefault
-	}
+	req := &eastmoney.GetQuoteHistoryReq{Code: sec.Code, MarketCode: market, FQT: fqt}
 
 	beginStr, _ := cmd.Flags().GetString("begin")
 	endStr, _ := cmd.Flags().GetString("end")

@@ -28,7 +28,7 @@ func ComputeBollinger(quotes []*eastmoney.Quote, period int, k float64) (headers
 	headers = []string{"日期", "收盘", "下轨", "中轨", "上轨", "信号"}
 	data = make([][]string, len(prices))
 	for i := range prices {
-		data[i] = []string{dates[i], fmt.Sprintf("%.2f", prices[i]), fv(lower[i]), fv(middle[i]), fv(upper[i]), labels[i]}
+		data[i] = []string{dates[i], priceText(prices[i]), fv(lower[i]), fv(middle[i]), fv(upper[i]), labels[i]}
 	}
 	return headers, data, signals
 }

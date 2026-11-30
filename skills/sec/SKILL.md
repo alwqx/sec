@@ -37,7 +37,7 @@ description: 用 sec 命令行查询 A 股、港股、美股、基金的行情�
 | 公司资料、核心指标 | `sec info 600519 --json` |
 | 分红 | `sec info 600519 -d --json` |
 | 历史行情 | `sec quote-history 600519 -b 20260101 -e 20261031 --freq week --json` |
-| K 线数据 | `sec kline 600519 -b 20260101 --json`（`--fq qfq` 前复权） |
+| K 线数据 | `sec kline 600519 -b 20260101 --json`（`--fq ratio` 等比前复权，长区间涨跌幅和回撤用它；`--fq qfq` 是和东方财富网站一致的前复权） |
 | 财报 | `sec financials 600519 --type income --period annual --json`；`--type` 取 `balance`、`income`、`cashflow` |
 | 估值 | `sec valuation 600519 --json`（A 股和美股） |
 | 技术指标 | `sec strategy macd 600519 --json`，另有 `ma`、`rsi`、`boll` |

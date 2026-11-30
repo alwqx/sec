@@ -85,7 +85,9 @@
   - [x] `sina.QueryAdjustFactors`：读取沪深股票、沪深基金、港股、美股四种格式的新浪前复权因子，统一成 `不复权价 × Scale + Offset`。
   - [x] `history` 包计算等比复权：按除权日算比例，用东方财富前复权逐段核对新浪因子，周线、月线由日线合成。只核对美股、沪深基金这类按金额调整的因子，沪深股票和港股的口径和东方财富不同。
   - [x] `get_kline_summary` 和 `sec strategy` 回测默认改用等比复权。
-  - [ ] `sec kline`、`sec quote-history` 和 Desktop 加上等比复权选项。
+  - [x] `sec kline`、`sec quote-history` 加上 `-f ratio`，K 线图纵轴和 `sec strategy` 表格按价格大小保留小数位。
+  - [ ] Desktop 的复权选项加上等比复权，回测也用它。
+- [ ] K 线图纵轴标签宽度只按最高价计算：长区间前复权的最低价是负数（如 −15.00）时，标签比按最高价（如 5.00）算出的宽度长，会被截断（`render/candlestick.go` 的 `yAxisLabelWidth`）。宽度应同时考虑最高价和最低价。
 - [ ] 巨潮证券列表没找到时重新下载：`cninfo.GetStockList` 把证券列表在 `~/.sec/cache/` 缓存 24 小时，刚上市的股票在缓存过期前查不到 orgId，`sec announce`、Desktop 公告栏目和 `list_filings` 都会报找不到（`list_filings` 目前只在报错里说明缓存）。缓存里没有这个代码时绕过缓存重新下载一次，并限制频率，避免查不存在的代码时反复下载。
 
 ## Desktop

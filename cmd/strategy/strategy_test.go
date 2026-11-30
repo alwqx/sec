@@ -213,3 +213,17 @@ func TestPrintBacktestAdjustLabel(t *testing.T) {
 		require.Contains(t, out.String(), "回测: 2026-01-05 至 2026-06-30，"+adjust+"日线，初始资金 100000 元")
 	}
 }
+
+func TestPriceText(t *testing.T) {
+	require.Equal(t, "43.20", priceText(43.2))
+	require.Equal(t, "1.58", priceText(1.581066))
+	require.Equal(t, "0.0980", priceText(0.098), "等比复权后老股票早期价格低于 1，多留两位")
+	require.Equal(t, "-", fv(0))
+	require.Equal(t, "0.1235", fv(0.12345))
+}
+
+func TestFv2FollowsPrice(t *testing.T) {
+	require.Equal(t, "0.12", fv2(0.1234, 40), "普通价格保留 2 位")
+	require.Equal(t, "0.0012", fv2(0.0012, 0.1), "价格低于 1 时 MACD 保留 4 位，不再都显示 0.00")
+	require.Equal(t, "-", fv2(0, 0.1))
+}

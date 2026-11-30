@@ -145,7 +145,8 @@ func Render(w io.Writer, candles []Candle, cfg CandlestickConfig) error {
 		termWidth = getTerminalWidth()
 	}
 
-	yaWidth := yAxisLabelWidth(maxHigh)
+	decimals := axisDecimals(minLow, maxHigh, logicalHeight)
+	yaWidth := yAxisLabelWidth(maxHigh, decimals)
 	leftMargin := 1
 
 	minWidth := leftMargin + yaWidth + 10
@@ -197,7 +198,7 @@ func Render(w io.Writer, candles []Candle, cfg CandlestickConfig) error {
 	grid := makeGrid(gridRows, gridWidth)
 
 	// Draw Y-axis (tick every logical row, label every N ticks)
-	drawYAxis(grid, logicalHeight, gridWidth-yaWidth, yaWidth, minLow, maxHigh)
+	drawYAxis(grid, logicalHeight, gridWidth-yaWidth, yaWidth, decimals, minLow, maxHigh)
 
 	// Draw candles at logical resolution
 	for i, c := range displayCandles {
@@ -373,20 +374,13 @@ func makeGrid(rows, cols int) [][]cell {
 }
 
 // drawYAxis draws price labels and tick marks.
-func drawYAxis(grid [][]cell, chartHeight, axisCol, axisWidth int, minLow, maxHigh float64) {
+func drawYAxis(grid [][]cell, chartHeight, axisCol, axisWidth, decimals int, minLow, maxHigh float64) {
 	priceRange := maxHigh - minLow
 	if priceRange == 0 {
 		return
 	}
 
-	labelInterval := 1
-	if chartHeight > 20 {
-		labelInterval = 2
-	}
-	if chartHeight > 40 {
-		labelInterval = 4
-	}
-
+	labelInterval := axisLabelInterval(chartHeight)
 	labelWidth := axisWidth - 2
 	denom := chartHeight - 1
 	if denom <= 0 {
@@ -399,7 +393,7 @@ func drawYAxis(grid [][]cell, chartHeight, axisCol, axisWidth int, minLow, maxHi
 		if row%labelInterval == 0 {
 			// price := maxHigh - (float64(row)/float64(chartHeight-1))*priceRange
 			price := maxHigh - (float64(row)/float64(denom))*priceRange
-			label := fmt.Sprintf("%*.2f", labelWidth, price)
+			label := fmt.Sprintf("%*.*f", labelWidth, decimals, price)
 			col := axisCol + 2
 			for i, ch := range label {
 				if col+i < len(grid[row]) {
@@ -622,8 +616,31 @@ func priceToRow(price, minLow, maxHigh float64, chartHeight int) int {
 	return row
 }
 
+// axisLabelInterval returns how many rows apart Y-axis labels are drawn.
+func axisLabelInterval(chartHeight int) int {
+	switch {
+	case chartHeight > 40:
+		return 4
+	case chartHeight > 20:
+		return 2
+	}
+	return 1
+}
+
+// axisDecimals returns how many decimals Y-axis labels need so that adjacent labels differ:
+// enough to show the price step between two labels, at least 2 and at most 6. Narrow ranges such as
+// long proportional-adjusted histories of old stocks (prices around 0.1) need more than 2.
+func axisDecimals(minLow, maxHigh float64, chartHeight int) int {
+	span := maxHigh - minLow
+	if span <= 0 || math.IsNaN(span) || math.IsInf(span, 0) {
+		return 2
+	}
+	step := span / float64(max(chartHeight-1, 1)) * float64(axisLabelInterval(chartHeight))
+	return min(max(int(math.Ceil(-math.Log10(step))), 2), 6)
+}
+
 // yAxisLabelWidth returns the width needed for Y-axis price labels.
-func yAxisLabelWidth(maxPrice float64) int {
+func yAxisLabelWidth(maxPrice float64, decimals int) int {
 	absPrice := math.Abs(maxPrice)
 	intPart := 1
 	if absPrice >= 1 {
@@ -632,7 +649,7 @@ func yAxisLabelWidth(maxPrice float64) int {
 	if maxPrice < 0 {
 		intPart++
 	}
-	return intPart + 1 + 2 + 2 // int + "." + 2dec + " ┤"
+	return intPart + 1 + decimals + 2 // int + "." + decimals + " ┤"
 }
 
 func getTerminalWidth() int {
