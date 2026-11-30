@@ -5,6 +5,7 @@ package strategy
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/alwqx/sec/backtest"
@@ -163,6 +164,7 @@ func displayTable(cmd *cobra.Command, headers []string, data [][]string, signals
 // analysis 是一只证券的行情。quotes 包含区间之前用来计算指标的预热数据，first 是区间第一个交易日的下标。
 type analysis struct {
 	exCode, name, note string
+	adjust             string // 回测用的复权方式，如 等比前复权
 	quotes             []*eastmoney.Quote
 	first              int
 }
@@ -170,7 +172,8 @@ type analysis struct {
 // defaultDays 是没有指定 --begin 时往前取的日历天数。
 const defaultDays = 250
 
-// fetchOHLCV 查询区间行情，并往前多取预热数据，和 Desktop 技术分析一致。回测使用前复权价格，避免除权日出现虚假的涨跌。
+// fetchOHLCV 查询区间行情，并往前多取预热数据，预热长度和 Desktop 技术分析一致。回测使用等比前复权价格，避免除权日出现虚假的涨跌，
+// 老股票往前很多年也不会出现非正的价格；Desktop 回测暂时还用前复权或后复权，结果会有差异。
 func fetchOHLCV(cmd *cobra.Command, code string, required int) (*analysis, error) {
 	freqText, _ := cmd.Flags().GetString("freq")
 	freq, err := eastmoney.ParseFreq(freqText)
@@ -215,18 +218,30 @@ func fetchOHLCV(cmd *cobra.Command, code string, required int) (*analysis, error
 		if err := backtest.Supported(sec.ExCode); err != nil {
 			return nil, err
 		}
-		req.FQT = eastmoney.QuoteFQTFront
 	}
 	beginDay, endDay := begin.Format("20060102"), end.Format("20060102")
 	req.Begin = history.IndicatorWarmup(begin, required, freq).Format("20060102")
 	req.End = endDay
 
-	result, err := history.GetFrom(cmd.Context(), req, beginDay)
+	// 回测用等比前复权，新浪复权因子不可用时改用前复权并说明，和 get_kline_summary 一致。
+	var result *history.Result
+	var fallback string
+	adjust := "等比前复权"
+	if wantBacktest(cmd) {
+		result, fallback, err = history.GetPreferRatio(cmd.Context(), req, beginDay)
+	} else {
+		result, err = history.GetFrom(cmd.Context(), req, beginDay)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if result.Note != "" {
-		fmt.Fprintln(cmd.ErrOrStderr(), result.Note)
+	note := result.Note
+	if fallback != "" {
+		adjust = "前复权"
+		note = strings.TrimSpace(note + " " + fallback)
+	}
+	if note != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}
 	quotes := make([]*eastmoney.Quote, 0, len(result.Quotes))
 	for _, quote := range result.Quotes {
@@ -238,7 +253,7 @@ func fetchOHLCV(cmd *cobra.Command, code string, required int) (*analysis, error
 	if first == len(quotes) {
 		return nil, fmt.Errorf("%s 至 %s 没有交易日", beginDay, endDay)
 	}
-	return &analysis{sec.ExCode, sec.Name, result.Note, quotes, first}, nil
+	return &analysis{sec.ExCode, sec.Name, note, adjust, quotes, first}, nil
 }
 
 // strategyRange 读取 --begin、--end。没有指定开始日期时，从结束日期往前取 defaultDays 个日历日，周线、月线按周期放大。
@@ -291,7 +306,7 @@ func (a *analysis) finish(cmd *cobra.Command, kind string, params map[string]any
 	fmt.Fprintf(cmd.OutOrStdout(), "\n证券代码: %s  证券名称: %s  策略: %s\n\n", a.exCode, a.name, title)
 	displayTable(cmd, headers, data[a.first:], inRange)
 	if result != nil {
-		printBacktest(cmd.OutOrStdout(), result)
+		printBacktest(cmd.OutOrStdout(), result, a.adjust)
 	}
 	return nil
 }

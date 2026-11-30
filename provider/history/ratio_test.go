@@ -32,7 +32,7 @@ var cashDays = []string{
 
 func mockKline(market int, code, fqt string, days []string) {
 	body := `{"data":{"code":"` + code + `","market":` + map[int]string{1: "1", 105: "105"}[market] + `,"klines":["` + strings.Join(days, `","`) + `"]}}`
-	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", fqt).MatchParam("klt", "101").MatchParam("end", "20500101").Reply(200).BodyString(body)
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", fqt).MatchParam("klt", "101").Reply(200).BodyString(body)
 }
 
 func mockFactors(path, body string) {
@@ -55,12 +55,12 @@ func closes(quotes []*eastmoney.Quote) []float64 {
 
 func TestRatioDaily(t *testing.T) {
 	defer gock.Off()
-	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("beg", "20260613").MatchParam("fqt", "0").
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("beg", "20260613").MatchParam("end", "20260710").MatchParam("fqt", "0").
 		Reply(200).BodyString(`{"data":{"code":"600036","market":1,"klines":["` + strings.Join(ratioDays, `","`) + `"]}}`)
 	mockFactors("/realstock/company/sh600036/qfq.js", cmbFactors)
 	result, err := Get(context.Background(), ratioReq("600036", 1, eastmoney.FreqDay))
 	require.NoError(t, err)
-	require.True(t, gock.IsDone(), "多取 16 天的不复权日线，不请求东方财富前复权")
+	require.True(t, gock.IsDone(), "多取 16 天的不复权日线，只按比例调整的因子取到结束日期之后 8 天，不请求东方财富前复权")
 	require.Empty(t, result.Note)
 	require.Equal(t, []float64{9, 9, 9.9, 9.9}, closes(result.Quotes), "除权日之前乘以 0.9，最新价不变")
 
@@ -111,6 +111,13 @@ func TestRatioCashFactorsAreChecked(t *testing.T) {
 	require.True(t, gock.IsDone())
 	require.Equal(t, []float64{9, 9, 9.9, 9.9}, closes(result.Quotes), "比例 = (10 − 1) ÷ 10")
 
+	// 交易时段里最后一根还在变，前复权请求晚一点，价格已经不同：不算对不上。
+	mockKline(105, "AAPL", "0", ratioDays)
+	mockKline(105, "AAPL", "1", append(append([]string{}, cashDays[:4]...), "2026-07-02,9.9,10.1,10.2,9.8,1,100,0,0,0,0.1"))
+	mockFactors("/us_stock/company/reinstatement/AAPL_qfq.js", factors)
+	_, err = Get(context.Background(), ratioReq("AAPL", 105, eastmoney.FreqDay))
+	require.NoError(t, err)
+
 	// 新浪说分红 1 元，东方财富按 2 元减：对不上，报错。
 	defer gock.Off()
 	mockKline(105, "AAPL", "0", ratioDays)
@@ -122,11 +129,10 @@ func TestRatioCashFactorsAreChecked(t *testing.T) {
 
 func TestRatioErrors(t *testing.T) {
 	defer gock.Off()
-	mockKline(1, "600036", "0", ratioDays)
 	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(404)
 	_, err := Get(context.Background(), ratioReq("600036", 1, eastmoney.FreqDay))
 	require.ErrorIs(t, err, sina.ErrNoAdjustFactors)
-	require.True(t, gock.IsDone())
+	require.True(t, gock.IsDone(), "先查复权因子，没有因子时不下载日线")
 
 	_, err = Get(context.Background(), ratioReq("430047", 0x7f, eastmoney.FreqDay))
 	require.ErrorIs(t, err, ErrUnsupportedMarket)
@@ -173,13 +179,13 @@ func TestRatioAdjustSeveralEventsBetweenBars(t *testing.T) {
 		return &eastmoney.Quote{Date: parsed, Open: closePrice, High: closePrice, Low: closePrice, Close: closePrice}
 	}
 	segments := []sina.AdjustSegment{{Date: "1970-01-01", Scale: 0.5, Offset: -2}, {Date: "2026-02-02", Scale: 0.5, Offset: -1}, {Date: "2026-02-03", Scale: 1, Offset: 0}}
-	adjusted, err := ratioAdjust([]*eastmoney.Quote{day("2026-01-30", 20), day("2026-02-04", 7)}, segments)
+	adjusted, err := ratioAdjust([]*eastmoney.Quote{day("2026-01-30", 20), day("2026-02-04", 7)}, segments, 1)
 	require.NoError(t, err)
 	// 前收盘 20 的前复权价 20×0.5−2 = 8，按最新一段换回不复权价是 8，比例 0.4。
 	require.InDelta(t, 8, adjusted[0].Close, 1e-9)
 	require.InDelta(t, 7, adjusted[1].Close, 1e-9)
 
-	_, err = ratioAdjust([]*eastmoney.Quote{day("2026-01-30", 20), day("2026-02-04", 7)}, []sina.AdjustSegment{{Date: "1970-01-01", Scale: 1, Offset: -30}, {Date: "2026-02-03", Scale: 1}})
+	_, err = ratioAdjust([]*eastmoney.Quote{day("2026-01-30", 20), day("2026-02-04", 7)}, []sina.AdjustSegment{{Date: "1970-01-01", Scale: 1, Offset: -30}, {Date: "2026-02-03", Scale: 1}}, 1)
 	require.ErrorContains(t, err, "除权比例", "分红超过前收盘")
 }
 
@@ -228,15 +234,16 @@ func TestRatioUSFallbackNote(t *testing.T) {
 func TestRatioAdjustRoundsPrices(t *testing.T) {
 	parse := func(date string) time.Time { parsed, _ := time.Parse(time.DateOnly, date); return parsed }
 	daily := []*eastmoney.Quote{{Date: parse("2026-06-30"), Open: 9.9, High: 9.9, Low: 9.9, Close: 10}, {Date: parse("2026-07-01"), Open: 9, High: 9, Low: 9, Close: 9}}
-	adjusted, err := ratioAdjust(daily, []sina.AdjustSegment{{Date: "1900-01-01", Scale: 0.9}, {Date: "2026-07-01", Scale: 1}})
+	adjusted, err := ratioAdjust(daily, []sina.AdjustSegment{{Date: "1900-01-01", Scale: 0.9}, {Date: "2026-07-01", Scale: 1}}, 1)
 	require.NoError(t, err)
 	require.Equal(t, 8.91, adjusted[0].Open, "9.9 × 0.9 不能输出 8.910000000000002")
 }
 
 func TestCheckSegmentsTolerance(t *testing.T) {
 	parse := func(date string) time.Time { parsed, _ := time.Parse(time.DateOnly, date); return parsed }
+	// 第二根是最后一根，只核对开盘价。
 	quote := func(price float64) []*eastmoney.Quote {
-		return []*eastmoney.Quote{{Date: parse("2026-07-01"), Open: price, High: price, Low: price, Close: price}}
+		return []*eastmoney.Quote{{Date: parse("2026-06-30"), Open: price, High: price, Low: price, Close: price}, {Date: parse("2026-07-01"), Open: price, Close: 1}}
 	}
 	segments := []sina.AdjustSegment{{Date: "1900-01-01", Scale: 1, Offset: -1}}
 	_, err := checkSegments(segments, quote(700000), quote(700002))
@@ -245,4 +252,80 @@ func TestCheckSegmentsTolerance(t *testing.T) {
 	require.ErrorIs(t, err, ErrAdjustMismatch)
 	_, err = checkSegments(segments, quote(10), quote(9.01))
 	require.ErrorIs(t, err, ErrAdjustMismatch, "低价证券仍按 0.006")
+
+	// 最后一根是除权日：最新一段只有这一根，开盘价仍要核对。
+	raw := []*eastmoney.Quote{{Date: parse("2026-06-30"), Open: 10, High: 10, Low: 10, Close: 10}, {Date: parse("2026-07-01"), Open: 9, High: 9, Low: 9, Close: 9}}
+	qfq := []*eastmoney.Quote{{Date: parse("2026-06-30"), Open: 9, High: 9, Low: 9, Close: 9}, {Date: parse("2026-07-01"), Open: 9, High: 9.5, Low: 8, Close: 8.8}}
+	_, err = checkSegments([]sina.AdjustSegment{{Date: "1900-01-01", Scale: 1, Offset: -1}, {Date: "2026-07-01", Scale: 1, Offset: 0}}, raw, qfq)
+	require.NoError(t, err, "最后一根的最高、最低和收盘还在变")
+	_, err = checkSegments([]sina.AdjustSegment{{Date: "1900-01-01", Scale: 1, Offset: -1}, {Date: "2026-07-01", Scale: 1, Offset: 0.5}}, raw, qfq)
+	require.ErrorIs(t, err, ErrAdjustMismatch, "最新一段的因子不对，开盘价对不上")
+}
+
+// 只按比例调整的因子，日线只取到结束日期：结束日期之后的除权比例是两段 Scale 之比。
+func TestRatioEndsBeforeLaterExDate(t *testing.T) {
+	defer gock.Off()
+	mockFactors("/realstock/company/sh600036/qfq.js", cmbFactors)
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("end", "20260708").
+		Reply(200).BodyString(`{"data":{"code":"600036","market":1,"klines":["` + strings.Join(ratioDays[:3], `","`) + `"]}}`)
+	req := ratioReq("600036", 1, eastmoney.FreqDay)
+	req.End = "20260630"
+	result, err := Get(context.Background(), req)
+	require.NoError(t, err)
+	require.True(t, gock.IsDone())
+	require.Equal(t, []float64{9, 9}, closes(result.Quotes), "2026-07-01 的除权在区间之后，仍按 0.9 缩放")
+}
+
+// 美股等按金额调整的因子要用除权日前一天的收盘价，日线照常取到最新。
+func TestRatioCashFactorsFetchToLatest(t *testing.T) {
+	const factors = `var AAPL_qfq= {"total":2,"data":[{"d":"2026-07-01","f":"1","c":"0"},{"d":"1970-01-01","f":"1","c":"-1"}]}`
+	defer gock.Off()
+	mockFactors("/us_stock/company/reinstatement/AAPL_qfq.js", factors)
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", "0").MatchParam("end", "20500101").
+		Reply(200).BodyString(`{"data":{"code":"AAPL","market":105,"klines":["` + strings.Join(ratioDays, `","`) + `"]}}`)
+	mockKline(105, "AAPL", "1", cashDays)
+	req := ratioReq("AAPL", 105, eastmoney.FreqDay)
+	req.End = "20260630"
+	result, err := Get(context.Background(), req)
+	require.NoError(t, err)
+	require.True(t, gock.IsDone())
+	require.Equal(t, []float64{9, 9}, closes(result.Quotes))
+}
+
+func TestGetPreferRatio(t *testing.T) {
+	defer gock.Off()
+	// 新浪复权因子接口失败：改用前复权并说明。
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(503)
+	mockKline(1, "600036", "1", cashDays)
+	req := ratioReq("600036", 1, eastmoney.FreqDay)
+	result, fallback, err := GetPreferRatio(context.Background(), req, req.Begin)
+	require.NoError(t, err)
+	require.True(t, gock.IsDone())
+	require.Contains(t, fallback, "暂不可用")
+	require.Equal(t, eastmoney.QuoteFQTFront, req.FQT)
+	require.Equal(t, []float64{9, 9, 9, 9.9, 9.9}, closes(result.Quotes), "东方财富前复权（模拟接口不按日期筛选）")
+
+	// 没有复权因子。
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(404)
+	mockKline(1, "600036", "1", cashDays)
+	_, fallback, err = GetPreferRatio(context.Background(), ratioReq("600036", 1, eastmoney.FreqDay), "20260629")
+	require.NoError(t, err)
+	require.Contains(t, fallback, "没有这只证券的复权因子")
+
+	// 等比复权成功时不说明。
+	mockFactors("/realstock/company/sh600036/qfq.js", cmbFactors)
+	mockKline(1, "600036", "0", ratioDays)
+	result, fallback, err = GetPreferRatio(context.Background(), ratioReq("600036", 1, eastmoney.FreqDay), "20260629")
+	require.NoError(t, err)
+	require.Empty(t, fallback)
+	require.Equal(t, []float64{9, 9, 9.9, 9.9}, closes(result.Quotes))
+
+	// 不复权日线取不到不是等比复权的问题，改用前复权也没用，照常返回。
+	mockFactors("/realstock/company/sh600036/qfq.js", cmbFactors)
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).Reply(200).BodyString(`{"data":null}`)
+	mockSina([]map[string]string{})
+	_, fallback, err = GetPreferRatio(context.Background(), ratioReq("600036", 1, eastmoney.FreqDay), "20260629")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrRatioUnavailable)
+	require.Empty(t, fallback)
 }
