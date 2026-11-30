@@ -1,11 +1,13 @@
 package strategy
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"testing"
 	"time"
 
+	"github.com/alwqx/sec/backtest"
 	"github.com/alwqx/sec/indicator"
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/stretchr/testify/require"
@@ -200,4 +202,14 @@ func TestComputeRequiresLongestPeriod(t *testing.T) {
 	require.NotNil(t, headers)
 	headers, _, _ = ComputeMACD(quotes, 55, 12, 9)
 	require.Nil(t, headers)
+}
+
+// 回测说明写出实际用的复权方式：等比复权不可用时改用了前复权。
+func TestPrintBacktestAdjustLabel(t *testing.T) {
+	result := &backtest.Result{Begin: "2026-01-05", End: "2026-06-30", Config: backtest.DefaultConfig()}
+	for _, adjust := range []string{"等比前复权", "前复权"} {
+		var out bytes.Buffer
+		printBacktest(&out, result, adjust)
+		require.Contains(t, out.String(), "回测: 2026-01-05 至 2026-06-30，"+adjust+"日线，初始资金 100000 元")
+	}
 }

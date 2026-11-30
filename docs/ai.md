@@ -106,7 +106,7 @@ func Default(macro MacroSource) *Registry // 第一批 7 类工具；宏观数�
 | --- | --- | --- |
 | `search_security` | `provider/sina` 搜索 | 代码、名称、市场、证券类型，最多 10 条 |
 | `get_quote` | `cmd/quote` 用到的行情 provider | 最新价、涨跌幅、成交额、时间和时区；基金净值标明 `nav` |
-| `get_kline_summary` | `provider/eastmoney` K 线 | 区间首尾价、涨跌幅、最高最低、最大回撤、均线、平均成交额，加最近 20 根 K 线；不返回全部 K 线 |
+| `get_kline_summary` | `provider/eastmoney` K 线（失败时新浪日线），默认等比前复权另用 `provider/sina` 复权因子（见[复权口径](adjust.md)） | 区间首尾价、涨跌幅、最高最低、最大回撤、均线、平均成交额，加最近 20 根 K 线；不返回全部 K 线 |
 | `get_financials` | `financials/`（A 股）、`financials.FromSEC`（美股） | 最近 5 个年度（或 8 个季度）的营收、净利润、毛利率、ROE、经营现金流等关键项及同比；A 股和美股统一成同一结构 |
 | `get_valuation` | `valuation.Analyze` | PE/PB/PS 及历史分位、股息率、PEG、DCF 情景、`signals` 和 `assessment`、全部 `_note`、`disclaimer` |
 | `list_filings` | `provider/cninfo` 公告、`provider/edgar` 申报 | 标题、类型、日期、链接，最多 20 条；不含正文 |
