@@ -14,7 +14,7 @@
 
 - `--json` 的每份输出不带版本号。约定的版本就是 sec 的版本（`sec --version`），两个版本之间的破坏性变更在 CHANGELOG 里搜 `JSON change`。
 - `--standard-json` 带 `schema_version`，按 [统一导出文档](macro-standard.md) 检查。
-- 后续的 `sec mcp`（见 [TODO](../TODO.md) 的 AI/LLM 部分）会输出自己的精简格式并带版本号，不直接暴露 `--json` 的结构。
+- `sec mcp` 输出面向模型的精简信封格式并带 `schema_version`，不直接暴露 `--json` 的结构，见 [sec mcp 文档](mcp.md#输出格式)。
 
 ## 怎样读
 
