@@ -152,6 +152,23 @@ func payrollBatchFetchedAt(batches []bls.CPIBatch, period string) time.Time {
 	return time.Time{}
 }
 
+// derivedFromPreliminary 返回计算值是否由初步估计（当期或基期）得出；
+// 计算值缺失或输入缺少初步状态元数据时返回 nil。
+func derivedFromPreliminary(value *float64, current, base *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	if (current != nil && *current) || (base != nil && *base) {
+		v := true
+		return &v
+	}
+	if current != nil && base != nil {
+		v := false
+		return &v
+	}
+	return nil
+}
+
 // appendLaborRow 使用当前点的实际抓取时间；基期值来自provider同批结果，不跨批重建。
 func appendLaborRow(d *Dataset, prefix Series, current laborPoint, specs []laborMeasure, source string, publishedAt *time.Time, note string) error {
 	if err := validatePeriod(current.period, "monthly"); err != nil {
@@ -178,7 +195,8 @@ func appendLaborRow(d *Dataset, prefix Series, current laborPoint, specs []labor
 			if spec.base.period != expected || spec.base.id != current.id {
 				return fmt.Errorf("劳动力计算基期或来源序列不匹配")
 			}
-			o.Base = &Base{Period: spec.base.period, Value: spec.base.value, RawValue: text(spec.base.raw)}
+			o.Base = &Base{Period: spec.base.period, Value: spec.base.value, RawValue: text(spec.base.raw), Preliminary: spec.base.preliminary}
+			o.DerivedFromPreliminary = derivedFromPreliminary(spec.value, current.preliminary, spec.base.preliminary)
 			reason = "calculation_unavailable"
 			if current.value == nil {
 				reason = "current_value_missing"

@@ -178,9 +178,10 @@ type macroSeries struct {
 type macroRow struct {
 	Period string `json:"period"`
 	// Event 只有事件型指标（准备金率调整、国债拍卖等）：同一天可能有几次，用它区分。
-	Event       string     `json:"event,omitempty"`
-	Preliminary bool       `json:"preliminary,omitempty"`
-	Values      []*float64 `json:"values"`
+	Event                  string     `json:"event,omitempty"`
+	Preliminary            bool       `json:"preliminary,omitempty"`
+	DerivedFromPreliminary bool       `json:"derived_from_preliminary,omitempty"`
+	Values                 []*float64 `json:"values"`
 }
 
 type macroData struct {
@@ -398,6 +399,9 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 		if o.Preliminary != nil && *o.Preliminary {
 			row.Preliminary = true
 		}
+		if o.DerivedFromPreliminary != nil && *o.DerivedFromPreliminary {
+			row.DerivedFromPreliminary = true
+		}
 		// 备注去掉链接后按文字去重。
 		if note := stripURLs(o.Note); note != "" {
 			notes[key] = append(notes[key], note)
@@ -463,6 +467,9 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	}
 	if slices.ContainsFunc(data.Rows, func(row macroRow) bool { return row.Preliminary }) {
 		result.Notes = append(result.Notes, "preliminary 为 true 的一期是初值，以后可能修订")
+	}
+	if slices.ContainsFunc(data.Rows, func(row macroRow) bool { return row.DerivedFromPreliminary }) {
+		result.Notes = append(result.Notes, "derived_from_preliminary 为 true 的一期包含由初值（当期或基期）计算的结果，以后可能修订")
 	}
 	coverage := []string{}
 	for _, s := range series {

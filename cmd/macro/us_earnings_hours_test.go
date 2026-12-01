@@ -38,7 +38,11 @@ func TestUSEarningsHoursCLI(t *testing.T) {
 				require.Len(t, got.Observations, 84)
 				require.Equal(t, "CES establishment survey", got.Series[0].Survey)
 				require.True(t, *got.Observations[80].Preliminary)
+				require.Nil(t, got.Observations[80].DerivedFromPreliminary)
 				require.Nil(t, got.Observations[81].Preliminary)
+				require.True(t, *got.Observations[81].DerivedFromPreliminary)
+				require.True(t, *got.Observations[81].Base.Preliminary)
+				require.False(t, *got.Observations[1].DerivedFromPreliminary)
 				require.Equal(t, "monthly_change", got.Series[1].Measure)
 				require.Equal(t, "percent", got.Series[2].Unit)
 				if indicator == "earnings" {
