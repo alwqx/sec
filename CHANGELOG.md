@@ -70,6 +70,7 @@
 66. Check only the open of the latest bar against East Money in proportional adjustment, so an in-progress trading day no longer reports a factor mismatch.
 67. Update the Desktop settings About summary, `TODO.md` completion status and HK tab notes, `AGENTS.md` CI guide, and stale capability/coverage notes in `docs/`.
 68. Refresh `README.md` to fix broken links and align the feature overview, CLI command table, Desktop descriptions, and roadmap with current capabilities.
+69. Refactor `sina.Info` by splitting HTTP fetching from response parsing (`parseInfo`), hoisting its quote-line regex to package level, and adding offline unit tests.
 
 ### v0.4.8
 
