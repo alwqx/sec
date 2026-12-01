@@ -37,9 +37,12 @@ go run . ipo list
 
 # Live smoke test of every command against real upstreams (network required, run by hand, not in CI)
 go build -o sec . && scripts/live-smoke.sh ./sec
+
+# Run the CI checks locally before pushing (on macOS also builds the cgo Desktop binary; --vuln adds govulncheck)
+scripts/ci-local.sh
 ```
 
-CI only runs `go test -v ./...` on every push. Release builds (linux/windows/darwin × amd64/arm64) trigger on GitHub Release creation via ldflags-injected version.
+CI runs `gofmt`, `go vet`, `go test -v ./...` and `govulncheck` on Linux on every push, which includes `./desktop`: only its webview entry point `desktop/main.go` is limited to Windows and macOS (`desktop/main_other.go` stands in elsewhere), so keep new Desktop code free of build tags. A Linux job builds and tests the Desktop frontend. The `Desktop macOS` workflow vets, tests and builds `./desktop` with cgo on macOS only when `desktop/main.go`, `go.mod` or `go.sum` change, weekly, or on manual dispatch, so PRs don't wait for macOS runners. Release builds (linux/windows/darwin × amd64/arm64) trigger on GitHub Release creation via ldflags-injected version.
 
 ## Architecture
 

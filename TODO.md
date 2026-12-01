@@ -74,7 +74,7 @@
 
 ## 港股
 
-- [ ] Desktop 港股栏目：港股目前只能在概览查看行情，公司、财报、估值、公告栏目都显示"此栏目暂仅支持沪深北 A 股"。实现前先调研港股财报、公告的可用数据来源。
+- [ ] Desktop 港股栏目：港股目前已支持「概览」「行情」「技术分析」，财报、分红、公告、估值 4 个栏目仍显示“此栏目暂仅支持沪深北 A 股，当前证券可在「行情」中查看行情。”。实现前先调研港股财报、分红、公告和估值的可用数据来源。
 
 ## CLI
 
@@ -143,7 +143,7 @@
   - [x] CLI：`sec valuation <code> --explain`，以及随它一起加的 `--ai <配置名>` 参数（各命令共用，不写时用 `default`）。
 - [x] Desktop 估值 tab「解读」按钮：复用上一项，旁边加模型配置下拉框，默认选中 `default`，临时切换只对当前页面有效。
 - [x] AI 流式输出：Anthropic 与 OpenAI 兼容客户端共用流式抽象；估值解读在 Desktop 逐段显示、CLI 交互终端逐段输出，保留 JSON 接口、取消、数字核对与完整结果缓存。协议调研与接口约定见 `docs/ai.md`。
-- [ ] 申报与公告摘要：CLI 用 `--summary`，Desktop 在列表行上加按钮，两边共用 `llm/` 里的实现。拆成以下几个 PR：
+- [x] 申报与公告摘要：CLI 用 `--summary`，Desktop 在列表行上加按钮，两边共用 `llm/` 里的实现。拆成以下几个 PR：
   - [x] 巨潮公告摘要：按物理 PDF 页码提取和分块摘要，CLI `--summary <序号或链接>` 与 Desktop 行内按钮共用页码校验、数字核对和缓存；扫描件暂不支持。
   - [x] 公告摘要输出上限对思考模型不够：分块请求固定 `MaxTokens: 8000`，`deepseek-v4-pro` 摘要 25 页的三季报时推理用完全部输出 token，返回 `finish_reason=length` 且正文为空，整次摘要失败。提高分块请求的上限（先核实厂商允许的最大值），截断单独报错，说明是输出被截断、建议换非思考模型或配置，不再统一报「模型拒绝、回复截断或未正常结束」。 已解决：输出上限提高到 16000、截断单独报错（#295）；配置加 `thinking: off` 关闭思考（#300–#302，DeepSeek 实测，通义千问、智谱按文档并检测是否被忽略）；截断时按配置提示怎么关闭思考。实测 25 页三季报关闭思考后 18 秒完成。
   - [x] 公告 PDF 文本提取把数字拆到多行：`ledongthuc/pdf` 的 `GetPlainText` 在每个文本片段后加换行，`2026` 变成 `202⏎6`、`27,859.52` 变成 `27,⏎859⏎.52`，数字核对因此把原文里有的数字标为找不到来源（招商银行日常关联交易公告实测 3 个误报），也浪费 token。改用 `GetTextByRow()` 按行拼接：同一行的片段直接相连、间距大时加空格，只在行与行之间换行；不简单删除全部换行，以免把相邻表格单元格拼成一个数字、让核对误通过。补充数字跨片段的离线 fixture。
@@ -156,7 +156,7 @@
     - [x] 重构：`cmd/filings`、`cmd/announcements` 和 `cmd/valuation` 的 `openSummarizer`/`openExplainer` 几乎一样（配置错误分支、`DefaultAISecret`、`llm.Open`、缓存目录），抽成共用函数。
     - [x] 重构：`cmd/filings` 和 `cmd/announcements` 的 `printSummary` 重复了 10 分钟超时、隐藏模型接口错误正文（防止回显 Key）和核对、说明、免责声明的输出，抽成共用函数，隐藏错误正文的规则只留一份。和上一项一起做。 已完成：共用部分在 `cmd/internal/aicli`；能给用户看的错误部分由 `llm.PublicError` 统一生成（厂商、HTTP 状态码或流内错误、错误类型代码），CLI 和 Desktop 都用它。估值解读原来没有隐藏错误正文，流式回复里的模型错误也一样，现在都不显示正文。
     - [x] 重构：`llm.FilingSummarizer` 和 `AnnouncementSummarizer` 的 `Summarize` 流程（缓存、限定引用的合并、组装结果、核对、只缓存无警告的结果）、`checkFilingSummary`/`checkSummary` 和 `readSummaryCache` 仍是两份，按引用类型（页码 int / 节标签 string）做成共用流程。已完成：共用流程是 `llm/summary.go` 的 `summaryDoc`，按引用类型泛型，10-K 摘要（8c）直接复用。
-  - [ ] 10-K 的 Risk Factors 和 MD&A 摘要，逐年对比风险因素的增删。拆成以下几个 PR：
+  - [x] 10-K 的 Risk Factors 和 MD&A 摘要，逐年对比风险因素的增删。拆成以下几个 PR：
     - [x] `provider/edgar.Read10K`：从 10-K 主文件取出 Item 1A 和 Item 7，跳过目录、去掉页眉页脚和页码；章节太短（不适用、只是引用年报其他部分）时说明，不参与摘要。和 `Read8K` 共用读取申报目录和主文件的 `readPrimary`。
     - [x] 10-K 摘要：`llm` 里按 Item 1A、Item 7 摘要（复用 `summaryDoc`），`sec filings --summary` 支持 10-K 行。
     - [x] 风险因素小标题和逐年对比：从 HTML 的粗体、斜体段落取出风险因素小标题，在 Go 里确定性地对比相邻两年 10-K 的新增、删除、保留，不调用模型。CLI 是 `sec filings --risks <序号或链接>`。
