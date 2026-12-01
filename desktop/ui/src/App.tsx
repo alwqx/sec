@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import { loadWorkspace, saveWorkspace, search, loadWatchlist, changeWatchlist } from './api'
+import { sameSecurity } from './security'
 import { settingsToSave } from './workspace'
 import type { BasicSecurity, WorkspaceSettings, WorkspaceState } from './types'
 import SearchBar from './components/SearchBar'
@@ -164,7 +165,7 @@ export default function App() {
     setTab('company')
     setPage('research')
   }
-  const watched = selected !== null && workspace.watchlist.some(item => item.ex_code.toUpperCase() === selected.ex_code.toUpperCase())
+  const watched = selected !== null && workspace.watchlist.some(item => sameSecurity(item, selected))
   const toggleWatch = async () => {
     if (!selected || !ready || savingRef.current) return
     savingRef.current = true
@@ -191,7 +192,7 @@ export default function App() {
   // 只在能看到行情时轮询：自选页，或研究页左侧显示自选列表时。
   const watchQuotes = useQuotes(watchCodes, workspace.settings.refresh_seconds, ready && (page === 'watch' || (page === 'research' && listMode === 'watchlist')))
   const aShare = selected?.security_type === 'stock' && /^(SH|SZ|BJ)\d{6}$/i.test(selected.ex_code)
-  const usStock = selected?.ex_code.startsWith('$') ?? false
+  const usStock = selected?.security_type === 'stock' && selected.ex_code.startsWith('$')
   const fund = selected?.security_type === 'fund' && /^OF\d{6}$/i.test(selected.ex_code)
   const hkStock = selected?.security_type === 'stock' && /^HK\d{5}$/i.test(selected.ex_code)
 

@@ -127,7 +127,10 @@ func normalize(item Item) (Item, error) {
 			item.SecurityType = types.SecurityTypeFund
 		}
 	}
-	if item.SecurityType != types.SecurityTypeStock && item.SecurityType != types.SecurityTypeFund {
+	if item.SecurityType == types.SecurityTypeStock && sina.IsIndexCode(item.ExCode) {
+		item.SecurityType = types.SecurityTypeIndex
+	}
+	if item.SecurityType != types.SecurityTypeStock && item.SecurityType != types.SecurityTypeFund && item.SecurityType != types.SecurityTypeIndex {
 		return item, fmt.Errorf("%w：证券类型无效", ErrInvalid)
 	}
 	return item, nil

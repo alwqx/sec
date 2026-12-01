@@ -108,6 +108,75 @@ func TestSharedMutationsAndIdentity(t *testing.T) {
 	require.Equal(t, "SZ600036", items[0].ExCode)
 }
 
+func TestIndexWatchlistAndLegacyInference(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		sec      sina.BasicSecurity
+		exCode   string
+		exchange string
+	}{
+		{sina.BasicSecurity{Code: "000001", ExCode: "SH000001", Name: "上证指数", SecurityType: types.SecurityTypeIndex}, "SH000001", types.ExChangeSse},
+		{sina.BasicSecurity{Code: "399001", ExCode: "SZ399001", Name: "深证成指", SecurityType: types.SecurityTypeIndex}, "SZ399001", types.ExChangeSzse},
+		{sina.BasicSecurity{Code: "899050", ExCode: "BJ899050", Name: "北证50", SecurityType: types.SecurityTypeIndex}, "BJ899050", types.ExChangeBse},
+		{sina.BasicSecurity{Code: "hsi", ExCode: "HKhsi", Name: "恒生指数", SecurityType: types.SecurityTypeIndex}, "HKHSI", types.ExChangeHKex},
+		{sina.BasicSecurity{Code: ".dji", ExCode: "$.DJI", Name: "道琼斯", SecurityType: types.SecurityTypeIndex}, "$.DJI", types.ExChangeNasdaq},
+	} {
+		items, added, err := s.Add(ctx, tc.sec)
+		require.NoError(t, err, tc.sec.ExCode)
+		require.True(t, added, tc.sec.ExCode)
+		last := items[len(items)-1]
+		require.Equal(t, tc.exCode, last.ExCode)
+		require.Equal(t, tc.exchange, last.Exchange)
+		require.Equal(t, types.SecurityTypeIndex, last.SecurityType)
+	}
+
+	_, _, err := s.Add(ctx, sina.BasicSecurity{Code: "600036", ExCode: "SH600036", Name: "招商银行", SecurityType: "bond"})
+	require.ErrorIs(t, err, ErrInvalid)
+
+	// 历史 CLI 记录缺少 security_type 时，按代码推断指数、基金与股票。
+	legacyStore := testStore(t)
+	legacy := []byte(`[
+		{"code":"000001","excode":"sh000001","name":"上证指数"},
+		{"code":"000001","excode":"sz000001","name":"平安银行"},
+		{"code":"399001","excode":"sz399001","name":"深证成指"},
+		{"code":"899050","excode":"bj899050","name":"北证50"},
+		{"code":"hsi","excode":"hkhsi","name":"恒生指数"},
+		{"code":".dji","excode":"$.dji","name":"道琼斯"}
+	]`)
+	require.NoError(t, os.WriteFile(legacyStore.Path, legacy, 0600))
+	items, err := legacyStore.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 6)
+	require.Equal(t, types.SecurityTypeIndex, items[0].SecurityType)
+	require.Equal(t, types.SecurityTypeStock, items[1].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, items[2].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, items[3].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, items[4].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, items[5].SecurityType)
+
+	// 已升级的 v1 共享自选文件中，旧版存成 stock 的指数记录在读取时自动修正为 index。
+	v1Store := testStore(t)
+	v1 := []byte(`{"version":1,"items":[
+		{"code":"000001","excode":"SH000001","name":"上证指数","exchange":"sse","security_type":"stock"},
+		{"code":"000001","excode":"SZ000001","name":"平安银行","exchange":"szse","security_type":"stock"},
+		{"code":"399001","excode":"SZ399001","name":"深证成指","exchange":"szse","security_type":"stock"},
+		{"code":"899050","excode":"BJ899050","name":"北证50","exchange":"bse","security_type":"stock"},
+		{"code":"HSI","excode":"HKHSI","name":"恒生指数","exchange":"hkex","security_type":"stock"},
+		{"code":".DJI","excode":"$.DJI","name":"道琼斯","exchange":"nasdaq","security_type":"stock"}
+	]}`)
+	require.NoError(t, os.WriteFile(v1Store.Path, v1, 0600))
+	v1Items, err := v1Store.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, v1Items, 6)
+	require.Equal(t, types.SecurityTypeIndex, v1Items[0].SecurityType)
+	require.Equal(t, types.SecurityTypeStock, v1Items[1].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, v1Items[2].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, v1Items[3].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, v1Items[4].SecurityType)
+	require.Equal(t, types.SecurityTypeIndex, v1Items[5].SecurityType)
+}
+
 func TestLockCancellation(t *testing.T) {
 	s := testStore(t)
 	unlock, err := FileLock(context.Background(), s.Path)

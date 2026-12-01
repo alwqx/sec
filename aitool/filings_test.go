@@ -101,11 +101,16 @@ func TestFilingsCandidates(t *testing.T) {
 	require.Equal(t, "SZ000001", data.ExCode)
 	require.Equal(t, "平安银行", data.Name)
 
-	// 只有指数时报不支持。
+	// 只有指数时报不支持；搜索失败走代码兜底时也能识别指数。
 	suggestKey("000300").Reply(200).BodyString(`var suggestvalue="sh000300,11,000300,sh000300,沪深300,,沪深300,99,1,,,,";`)
 	_, _, err = callFilingsJSON(t, `{"code":"000300"}`)
 	require.True(t, IsInputError(err))
 	require.ErrorContains(t, err, "SH000300（沪深300） 暂不支持")
+
+	suggestKey("SH000300").Reply(503)
+	_, _, err = callFilingsJSON(t, `{"code":"SH000300"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "SH000300 暂不支持")
 }
 
 func TestFilingsUS(t *testing.T) {

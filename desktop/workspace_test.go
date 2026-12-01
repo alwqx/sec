@@ -23,7 +23,10 @@ func TestWorkspacePersistsAcrossServers(t *testing.T) {
 	state.Settings.Theme = "light"
 	// 左侧菜单的隐藏状态存在工作区里，换端口重启后仍然保留（localStorage 做不到）。
 	state.Settings.SidebarHidden = true
-	state.Watchlist = []sina.BasicSecurity{{Name: "招商银行", Code: "600036", ExCode: "SH600036", ExChange: "sse", SecurityType: types.SecurityTypeStock}}
+	state.Watchlist = []sina.BasicSecurity{
+		{Name: "招商银行", Code: "600036", ExCode: "SH600036", ExChange: "sse", SecurityType: types.SecurityTypeStock},
+		{Name: "上证指数", Code: "000001", ExCode: "SH000001", ExChange: "sse", SecurityType: types.SecurityTypeIndex},
+	}
 	data, err := json.Marshal(state)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, data, 0600))
@@ -91,6 +94,7 @@ func TestWorkspaceRejectsInvalidWritesWithoutReplacingData(t *testing.T) {
 		{"不合法 JSON", "{", "", "application/json", true, 400},
 		{"刷新间隔无效", `{"watchlist":[],"settings":{"refresh_seconds":0,"theme":"dark"}}`, "", "application/json", true, 400},
 		{"主题无效", `{"watchlist":[],"settings":{"refresh_seconds":5,"theme":"unknown"}}`, "", "application/json", true, 400},
+		{"证券类型无效", `{"watchlist":[{"code":"600036","ex_code":"SH600036","name":"招商银行","security_type":"bond"}],"settings":{"refresh_seconds":5,"theme":"dark"}}`, "", "application/json", true, 400},
 		{"多对象", string(original) + ` {}`, "", "application/json", true, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

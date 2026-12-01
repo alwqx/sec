@@ -41,6 +41,17 @@ func TestCLIUsesSharedStore(t *testing.T) {
 	require.Equal(t, "SH510300", items[0].ExCode)
 	require.Equal(t, types.SecurityTypeFund, items[0].SecurityType)
 	require.Equal(t, types.ExChangeSse, items[0].Exchange)
+
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest").Reply(200).BodyString(`var suggestvalue="上证指数,11,000001,sh000001,上证指数,,上证指数,99,1,,,,";`)
+	command = NewWatchCLI()
+	command.SetOut(output)
+	command.SetArgs([]string{"add", "SH000001"})
+	require.NoError(t, command.Execute())
+	items, err = store.List(context.Background())
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, "SH000001", items[1].ExCode)
+	require.Equal(t, types.SecurityTypeIndex, items[1].SecurityType)
 	require.True(t, gock.IsDone())
 }
 

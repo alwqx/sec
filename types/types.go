@@ -9,6 +9,7 @@ type SecurityType string
 const (
 	SecurityTypeFund  SecurityType = "fund"  // 基金
 	SecurityTypeStock SecurityType = "stock" // 股票
+	SecurityTypeIndex SecurityType = "index" // 指数
 
 	// 交易所
 	ExChangeSse    = "sse"    // 上交所

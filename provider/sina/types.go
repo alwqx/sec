@@ -9,7 +9,7 @@ import (
 // BasicSecurity 基本证券信息
 type BasicSecurity struct {
 	Name         string             `json:"name"`          // 证券名称
-	SecurityType types.SecurityType `json:"security_type"` // 证券类型：股票 stock，基金 fund
+	SecurityType types.SecurityType `json:"security_type"` // 证券类型：股票 stock，基金 fund，指数 index
 	Code         string             `json:"code"`          // 证券代码
 	ExCode       string             `json:"ex_code"`       // 证券带交易所编码 SH600036
 	ExChange     string             `json:"exchange"`      // 交易所

@@ -119,12 +119,20 @@ func search(ctx context.Context, key string) ([]*BasicSecurity, error) {
 	return parseBasicSecurity(string(resBytes)), nil
 }
 
-// fullCode 匹配带市场前缀的完整代码：SH600519、sz000001、BJ920000、HK00700、$AAPL、$BRK.B。
-var fullCode = regexp.MustCompile(`^(?i:(sh|sz|bj)(\d{6})|hk(\d{5})|\$([a-z][a-z0-9.\-]*))$`)
+// fullCode 匹配带市场前缀的完整代码：SH600519、sz000001、BJ920000、HK00700、$AAPL、$BRK.B、$.DJI。
+var fullCode = regexp.MustCompile(`^(?i:(sh|sz|bj)(\d{6})|hk(\d{5})|\$(\.?[a-z][a-z0-9.\-]*))$`)
+
+// indexCode 匹配按代码即可识别的指数：沪市 000 开头、深市 399 开头、北交所 899 开头、港股字母代码（如 HKhsi）和美股点号前缀指数（如 $.DJI）。
+var indexCode = regexp.MustCompile(`^(?i:sh000\d{3}|sz399\d{3}|bj899\d{3}|hk[a-z][a-z0-9\-]*|\$\.[a-z][a-z0-9.\-]*)$`)
+
+// IsIndexCode 报告 exCode 是否为指数代码。
+func IsIndexCode(exCode string) bool {
+	return indexCode.MatchString(exCode)
+}
 
 // Resolve 和 Search 一样查询证券，供按第一个结果取数据的命令使用。搜索接口失败时，
 // 如果 key 是带市场前缀的完整代码，就直接按代码返回一个结果，不让一个搜索接口挡住所有命令；
-// 这时没有证券名称，类型一律按股票。
+// 这时没有证券名称，指数代码标为 index，其余按股票。
 func Resolve(ctx context.Context, key string) ([]*BasicSecurity, error) {
 	secs, err := Search(ctx, key)
 	if err == nil || ctx.Err() != nil {
@@ -213,17 +221,22 @@ func ResolveAll(ctx context.Context, keys []string) []ResolvedKey {
 // securityFromCode 把完整代码转成和搜索结果一样的格式，不是完整代码时返回 nil。
 func securityFromCode(key string) *BasicSecurity {
 	m := fullCode.FindStringSubmatch(key)
+	var sec *BasicSecurity
 	switch {
 	case m == nil:
 		return nil
 	case m[2] != "":
 		market := strings.ToLower(m[1])
-		return &BasicSecurity{Code: m[2], ExCode: strings.ToUpper(market) + m[2], ExChange: market, SecurityType: types.SecurityTypeStock}
+		sec = &BasicSecurity{Code: m[2], ExCode: strings.ToUpper(market) + m[2], ExChange: market, SecurityType: types.SecurityTypeStock}
 	case m[3] != "":
-		return &BasicSecurity{Code: m[3], ExCode: "HK" + m[3], ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeStock}
+		sec = &BasicSecurity{Code: m[3], ExCode: "HK" + m[3], ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeStock}
 	default:
-		return &BasicSecurity{Code: strings.ToLower(m[4]), ExCode: formatUSCode(m[4]), ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeStock}
+		sec = &BasicSecurity{Code: strings.ToLower(m[4]), ExCode: formatUSCode(m[4]), ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeStock}
 	}
+	if IsIndexCode(sec.ExCode) {
+		sec.SecurityType = types.SecurityTypeIndex
+	}
+	return sec
 }
 
 // Profile 根据证券代码获取证券的基本信息，exCode SH600036
@@ -447,16 +460,26 @@ func parseBasicSecurity(body string) []*BasicSecurity {
 				slog.Warn("parseBasicSecurity invalid excode", "code", ss[0], "ss[3]", ss[3])
 			}
 			secType = types.SecurityTypeStock
+			if ss[1] == "11" && IsIndexCode(exCode) {
+				secType = types.SecurityTypeIndex
+			}
 		case "21", "22", "23", "24", "25", "26":
 			secType = types.SecurityTypeFund
-		case "31", "33":
+		case "31":
 			secType = types.SecurityTypeStock
+			exChange = types.ExChangeHKex
+			exCode = "HK" + ss[3]
+		case "33":
+			secType = types.SecurityTypeIndex
 			exChange = types.ExChangeHKex
 			exCode = "HK" + ss[3]
 		case "41":
 			secType = types.SecurityTypeStock
 			exChange = types.ExChangeNasdaq
 			exCode = formatUSCode(ss[3])
+			if IsIndexCode(exCode) {
+				secType = types.SecurityTypeIndex
+			}
 		default:
 			slog.Warn("can not recognize", "code", ss[0], "ss[2]", ss[2])
 		}

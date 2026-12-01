@@ -58,6 +58,20 @@ func TestDesktopSharesWatchlistAndSettingsCannotOverwriteIt(t *testing.T) {
 	response = httptest.NewRecorder()
 	s.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/watchlist", nil))
 	require.JSONEq(t, `{"results":[]}`, response.Body.String())
+
+	// Desktop 添加指数自选后，携带该快照保存工作台设置也不返回 400。
+	request = httptest.NewRequest("POST", "/api/v1/watchlist", strings.NewReader(`{"action":"add","security":{"code":"000001","ex_code":"SH000001","name":"上证指数","exchange":"sh","security_type":"index"}}`))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, request)
+	require.Equal(t, 200, response.Code, response.Body.String())
+
+	request = httptest.NewRequest("PUT", "/api/v1/workspace", strings.NewReader(`{"watchlist":[{"code":"000001","ex_code":"SH000001","name":"上证指数","exchange":"sse","security_type":"index"}],"settings":{"refresh_seconds":15,"theme":"dark","sidebar_hidden":true}}`))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, request)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"security_type":"index"`)
 }
 
 func TestWatchlistMutationsRejectCrossSiteAndInvalidRequests(t *testing.T) {
