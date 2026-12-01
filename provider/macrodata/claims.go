@@ -26,7 +26,7 @@ func Claims(result *fred.ClaimsResult) (*Dataset, error) {
 		return nil, err
 	}
 	for _, measure := range []string{"count", "weekly_change", "four_week_average"} {
-		s := Series{ID: "us." + result.Indicator + "." + measure, Indicator: result.Indicator, Measure: measure, Unit: unit, Frequency: "weekly", PeriodBasis: "week-ending-saturday", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: id}
+		s := attrUSClaims.apply(Series{ID: "us." + result.Indicator + "." + measure, Indicator: result.Indicator, Measure: measure, Unit: unit, Frequency: "weekly", PeriodBasis: "week-ending-saturday", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: id})
 		if measure == "weekly_change" {
 			s.ValueOrigin, s.Formula = "derived", text("current_count - previous_week_count")
 		}

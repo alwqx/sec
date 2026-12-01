@@ -153,12 +153,15 @@ type macroInput struct {
 	Series    []string       `json:"series"`
 }
 
-// macroBasis 是频率、所属期口径、季调和价格基准。所有序列相同时只写在 data 上，否则写在各序列上。
+// macroBasis 是频率、所属期口径、季调、价格基准与署名字段。所有序列相同时只写在 data 上，否则写在各序列上。
 type macroBasis struct {
 	Frequency          string `json:"frequency,omitempty"`
 	PeriodBasis        string `json:"period_basis,omitempty"`
 	SeasonalAdjustment string `json:"seasonal_adjustment,omitempty"`
 	PriceBasis         string `json:"price_basis,omitempty"`
+	Publisher          string `json:"publisher,omitempty"`
+	Distributor        string `json:"distributor,omitempty"`
+	Copyright          string `json:"copyright,omitempty"`
 }
 
 // macroSeries 是一个序列的口径。
@@ -370,7 +373,10 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 		column[s.ID] = i
 		item := macroSeries{
 			ID: s.ID, Definition: s.Definition, Measure: s.Measure, Unit: s.Unit, IndexBase: s.IndexBase, Annualized: s.Annualized, ValueOrigin: s.ValueOrigin,
-			macroBasis: macroBasis{Frequency: s.Frequency, PeriodBasis: s.PeriodBasis, SeasonalAdjustment: s.SeasonalAdjustment, PriceBasis: s.PriceBasis},
+			macroBasis: macroBasis{
+				Frequency: s.Frequency, PeriodBasis: s.PeriodBasis, SeasonalAdjustment: s.SeasonalAdjustment, PriceBasis: s.PriceBasis,
+				Publisher: s.Publisher, Distributor: s.Distributor, Copyright: s.Copyright,
+			},
 		}
 		if s.ValueOrigin != "official" {
 			item.Formula = s.Formula
@@ -382,6 +388,7 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	// 按所属期和事件分组，事件型指标同一天可能有几行。
 	rows := map[macroKey]*macroRow{}
 	notes, sources := map[macroKey][]string{}, map[macroKey][]string{}
+	present := map[macroKey][]bool{}
 	keys := []macroKey{}
 	for _, o := range dataset.Observations {
 		i, ok := column[o.SeriesID]
@@ -393,8 +400,10 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 		if row == nil {
 			row = &macroRow{Period: macroPeriodText(o.Period), Event: macroEventLabel(dataset, o.EventID), Values: make([]*float64, len(series))}
 			rows[key] = row
+			present[key] = make([]bool, len(series))
 			keys = append(keys, key)
 		}
+		present[key][i] = true
 		row.Values[i] = rounded(o.Value, 4)
 		if o.Preliminary != nil && *o.Preliminary {
 			row.Preliminary = true
@@ -406,7 +415,8 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 		if note := stripURLs(o.Note); note != "" {
 			notes[key] = append(notes[key], note)
 		}
-		if o.Source != nil {
+		// 序列缺少规范 Publisher 时才回退到按观测 URL 域名推断机构名。
+		if series[i].Publisher == "" && o.Source != nil {
 			sources[key] = append(sources[key], *o.Source)
 		}
 	}
@@ -430,9 +440,15 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	}
 	// 观测备注按文字去重，记下涉及的所属期。
 	observationNotes, notePeriods, sourceURLs := []string{}, map[string][]string{}, []string{}
+	seriesInWindow := make([]bool, len(series))
 	for _, key := range keys {
 		row := *rows[key]
 		data.Rows = append(data.Rows, row)
+		for i, ok := range present[key] {
+			if ok {
+				seriesInWindow[i] = true
+			}
+		}
 		sourceURLs = append(sourceURLs, sources[key]...)
 		for _, note := range notes[key] {
 			if _, ok := notePeriods[note]; !ok {
@@ -451,8 +467,8 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 		}
 		observationNotes[i] = label + "：" + note
 	}
-	// 来源只算返回的序列和所属期。
-	result.Source = macroSource(sourceURLs)
+	// 来源优先读取返回序列的规范 Publisher/Distributor；没有观测时仍可从序列元数据给出机构署名，缺省时回退 URL 域名映射。
+	result.Source = macroSeriesSource(series, seriesInWindow, len(keys) == 0, sourceURLs)
 	if len(data.Rows) > 0 {
 		result.AsOf = data.Rows[0].Period
 	} else {
@@ -471,16 +487,20 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	if slices.ContainsFunc(data.Rows, func(row macroRow) bool { return row.DerivedFromPreliminary }) {
 		result.Notes = append(result.Notes, "derived_from_preliminary 为 true 的一期包含由初值（当期或基期）计算的结果，以后可能修订")
 	}
-	coverage := []string{}
+	copyrights, coverage := []string{}, []string{}
 	for _, s := range series {
+		if s.Copyright != "" {
+			copyrights = append(copyrights, s.Copyright)
+		}
 		coverage = append(coverage, stripURLs(s.Coverage), stripURLs(s.Methodology), stripURLs(s.ChangeMethod))
 	}
+	result.Notes = append(result.Notes, uniqueFullNotes("版权与引用：", copyrights)...)
 	result.Notes = append(result.Notes, compactNotes("口径：", coverage)...)
 	result.Notes = append(result.Notes, compactNotes("说明：", observationNotes)...)
 	return result, nil
 }
 
-// hoistBasis 把所有序列都相同的口径字段移到 data 上，减少重复。
+// hoistBasis 把所有序列都相同的口径和署名字段移到 data 上，减少重复。
 func hoistBasis(data *macroData) {
 	if len(data.Series) == 0 {
 		return
@@ -490,6 +510,9 @@ func hoistBasis(data *macroData) {
 		func(b *macroBasis) *string { return &b.PeriodBasis },
 		func(b *macroBasis) *string { return &b.SeasonalAdjustment },
 		func(b *macroBasis) *string { return &b.PriceBasis },
+		func(b *macroBasis) *string { return &b.Publisher },
+		func(b *macroBasis) *string { return &b.Distributor },
+		func(b *macroBasis) *string { return &b.Copyright },
 	}
 	for _, field := range fields {
 		value := *field(&data.Series[0].macroBasis)
@@ -591,17 +614,60 @@ func compactNotes(prefix string, texts []string) []string {
 	return out
 }
 
-// macroHosts 把观测的来源链接换成机构名。
+// uniqueFullNotes 去重保留完整的版权与引用声明，不截断必需的法律署名文本。
+func uniqueFullNotes(prefix string, texts []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, text := range texts {
+		text = strings.TrimSpace(strings.ReplaceAll(text, "\n", " "))
+		if text == "" || seen[text] {
+			continue
+		}
+		seen[text] = true
+		out = append(out, prefix+text)
+	}
+	return out
+}
+
+// macroHosts 把观测的来源链接换成机构名（仅用于缺少规范 Publisher 字段时的回退）。
 var macroHosts = map[string]string{
 	"data.stats.gov.cn": "国家统计局", "www.stats.gov.cn": "国家统计局",
 	"www.pbc.gov.cn": "中国人民银行", "www.chinamoney.com.cn": "中国货币网", "yield.chinabond.com.cn": "中债",
-	"gks.mof.gov.cn": "财政部", "data.mofcom.gov.cn": "商务部", "fdi.mofcom.gov.cn": "商务部",
+	"www.mof.gov.cn": "财政部", "gks.mof.gov.cn": "财政部", "data.mofcom.gov.cn": "商务部", "fdi.mofcom.gov.cn": "商务部",
 	"api.bls.gov": "美国劳工统计局（BLS）", "fred.stlouisfed.org": "圣路易斯联储 FRED",
 	"www.federalreserve.gov": "美联储", "api.fiscaldata.treasury.gov": "美国财政部", "home.treasury.gov": "美国财政部", "markets.newyorkfed.org": "纽约联储",
 }
 
-// macroSource 把观测的来源链接汇总成机构名，按出现顺序。
-func macroSource(sources []string) string {
+func macroAttributionLabel(publisher, distributor string) string {
+	if publisher == "" {
+		return distributor
+	}
+	if distributor != "" && distributor != publisher {
+		return publisher + "（分发：" + distributor + "）"
+	}
+	return publisher
+}
+
+func macroSeriesSource(series []macrodata.Series, inWindow []bool, emptyWindow bool, fallbackURLs []string) string {
+	names := []string{}
+	add := func(name string) {
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for i, s := range series {
+		if !emptyWindow && (i >= len(inWindow) || !inWindow[i]) {
+			continue
+		}
+		add(macroAttributionLabel(s.Publisher, s.Distributor))
+	}
+	for _, name := range macroSourceNames(fallbackURLs) {
+		add(name)
+	}
+	return strings.Join(names, "、")
+}
+
+func macroSourceNames(sources []string) []string {
 	names := []string{}
 	for _, source := range sources {
 		u, err := url.Parse(source)
@@ -616,5 +682,10 @@ func macroSource(sources []string) string {
 			names = append(names, name)
 		}
 	}
-	return strings.Join(names, "、")
+	return names
+}
+
+// macroSource 把观测的来源链接汇总成机构名，按出现顺序。
+func macroSource(sources []string) string {
+	return strings.Join(macroSourceNames(sources), "、")
 }

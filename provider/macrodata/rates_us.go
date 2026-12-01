@@ -43,7 +43,7 @@ func USTreasury(result *bond.QueryBondResp, fetchedAt time.Time, begin, end stri
 		{"30y", func(i *bond.BondYieldItem) float64 { return i.BC30Year }},
 	}
 	for _, tenor := range tenors {
-		s := pbcSeries("us.treasury."+tenor.id+".yield", "treasury."+tenor.id, "par_yield", "percent", "record-date", "美国财政部国债平价收益率曲线"+tenor.id+"收益率", "财政部每日国债平价收益率曲线；无记录的日期不补")
+		s := attrUSTreasury.apply(pbcSeries("us.treasury."+tenor.id+".yield", "treasury."+tenor.id, "par_yield", "percent", "record-date", "美国财政部国债平价收益率曲线"+tenor.id+"收益率", "财政部每日国债平价收益率曲线；无记录的日期不补"))
 		s.Frequency, s.PriceBasis, s.SeasonalAdjustment = "daily", "not_applicable", "not_applicable"
 		d.Series = append(d.Series, s)
 	}

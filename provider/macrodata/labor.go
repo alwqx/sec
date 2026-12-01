@@ -34,7 +34,7 @@ func Payrolls(result *bls.PayrollResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := Series{ID: "us.payrolls", Indicator: "payrolls", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: result.SeriesID, Coverage: "美国总非农工资岗位，所有雇员；按岗位计数，不是去重就业人数", Survey: result.Survey}
+	s := attrBLSCES.apply(Series{ID: "us.payrolls", Indicator: "payrolls", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: result.SeriesID, Coverage: "美国总非农工资岗位，所有雇员；按岗位计数，不是去重就业人数", Survey: result.Survey})
 	point := func(v bls.PayrollValue) laborPoint {
 		p := cesPoint(v.Period, result.SeriesID, v.RawValue, v.Employment, v.FetchedAt, v.Preliminary)
 		if p.fetchedAt.IsZero() {
@@ -73,7 +73,7 @@ func LaborForce(result *bls.LaborForceResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: id, Coverage: result.Population, Survey: result.Survey, Numerator: result.Numerator, Denominator: result.Denominator}
+	s := attrBLSCPS.apply(Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: id, Coverage: result.Population, Survey: result.Survey, Numerator: result.Numerator, Denominator: result.Denominator})
 	point := func(v bls.LaborForceValue) laborPoint {
 		return laborPoint{period: v.Period, id: v.SeriesID, raw: v.RawValue, value: v.Rate, fetchedAt: v.FetchedAt}
 	}
@@ -110,7 +110,7 @@ func EarningsHours(result *bls.EarningsHoursResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: price, Definition: id, Coverage: result.Population, Survey: "CES establishment survey"}
+	s := attrBLSCES.apply(Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: price, Definition: id, Coverage: result.Population, Survey: "CES establishment survey"})
 	point := func(v bls.EarningsHoursValue) laborPoint {
 		return cesPoint(v.Period, v.SeriesID, v.RawValue, v.Value, v.FetchedAt, v.Preliminary)
 	}

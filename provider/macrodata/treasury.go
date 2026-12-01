@@ -120,7 +120,7 @@ func Debt(result *fiscaldata.DebtResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := Series{Indicator: "treasury-debt", Unit: "USD_million", Frequency: "daily", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Coverage: "DTS表IIIA记账发行与赎回，含官方更正、利息和通胀调整；不等于现金流、拍卖面值或公众净融资"}
+	base := attrUSDTS.apply(Series{Indicator: "treasury-debt", Unit: "USD_million", Frequency: "daily", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Coverage: "DTS表IIIA记账发行与赎回，含官方更正、利息和通胀调整；不等于现金流、拍卖面值或公众净融资"})
 	builder := &dtsSeries{d, map[string]string{}}
 	markets := map[string]string{"Marketable": "marketable", "Nonmarketable": "nonmarketable"}
 	transactions := map[string]string{"Issues": "issues", "Redemptions": "redemptions"}
@@ -208,7 +208,7 @@ func DebtCash(result *fiscaldata.CashResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := Series{Indicator: "treasury-debt-cash", Unit: "USD_million", Frequency: "daily", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Coverage: "DTS表II转引IIIB的现金发行与赎回；不等于记账值、拍卖面值或财政赤字"}
+	base := attrUSDTS.apply(Series{Indicator: "treasury-debt-cash", Unit: "USD_million", Frequency: "daily", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Coverage: "DTS表II转引IIIB的现金发行与赎回；不等于记账值、拍卖面值或财政赤字"})
 	builder := &dtsSeries{d, map[string]string{}}
 	transactions := map[string]string{"Issues": "issues", "Redemptions": "redemptions"}
 	seen := map[string]bool{}
@@ -335,7 +335,7 @@ func Auctions(result *fiscaldata.AuctionsResult) (*Dataset, error) {
 		{"direct_bidder_accepted", "direct_bidder_accepted", func(a fiscaldata.AuctionAmounts) *float64 { return a.DirectBidders }},
 		{"indirect_bidder_accepted", "indirect_bidder_accepted", func(a fiscaldata.AuctionAmounts) *float64 { return a.IndirectBidders }},
 	}
-	base := Series{Indicator: "treasury-auctions", Frequency: "event", PeriodBasis: periodBasis, SeasonalAdjustment: "not-seasonally-adjusted", ValueOrigin: "official", Coverage: "财政部可流通证券拍卖结果；不是现金募集额或净融资"}
+	base := attrUSAuctions.apply(Series{Indicator: "treasury-auctions", Frequency: "event", PeriodBasis: periodBasis, SeasonalAdjustment: "not-seasonally-adjusted", ValueOrigin: "official", Coverage: "财政部可流通证券拍卖结果；不是现金募集额或净融资"})
 	for _, amount := range amounts {
 		s := base
 		s.ID, s.Measure, s.Unit, s.PriceBasis, s.Definition, s.ComponentsAdditive = "us.treasury-auctions."+amount.measure, amount.measure, "USD", "par-value", amount.rawKey, &additive

@@ -34,7 +34,7 @@ func Fiscal(result *fred.FiscalResult) (*Dataset, error) {
 					formula = text("-fytd_surplus_or_deficit")
 				}
 			}
-			d.Series = append(d.Series, Series{ID: "us.fiscal." + measure, Indicator: "fiscal", Measure: measure, Unit: "USD_million", Frequency: "monthly", PeriodBasis: basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", Coverage: "US federal unified budget", Definition: ids[i], ValueOrigin: origin, Formula: formula})
+			d.Series = append(d.Series, attrUSFiscal.apply(Series{ID: "us.fiscal." + measure, Indicator: "fiscal", Measure: measure, Unit: "USD_million", Frequency: "monthly", PeriodBasis: basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", Coverage: "US federal unified budget", Definition: ids[i], ValueOrigin: origin, Formula: formula}))
 		}
 	}
 	seen := map[string]bool{}

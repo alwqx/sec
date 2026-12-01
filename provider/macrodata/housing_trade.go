@@ -14,10 +14,11 @@ func Housing(result *fred.HousingResult) (*Dataset, error) {
 	specs := map[string]struct {
 		id, seriesPrefix, unit, standardUnit, measure, basis, price, indexBase, adjustment string
 		annualized                                                                         bool
+		attr                                                                               attribution
 	}{
-		"new-sales":      {"HSN1F", "us.housing.new-sales", "千套", "housing_units_thousand", "level", "month", "not_applicable", "", "seasonally-adjusted", true},
-		"existing-sales": {"EXHOSLUSM495S", "us.housing.existing-sales", "套", "housing_units", "level", "month", "not_applicable", "", "seasonally-adjusted", true},
-		"house-price":    {"USSTHPI", "us.house-price", "指数", "index", "index", "quarter", "price-index", "1980Q1=100", "not-seasonally-adjusted", false},
+		"new-sales":      {"HSN1F", "us.housing.new-sales", "千套", "housing_units_thousand", "level", "month", "not_applicable", "", "seasonally-adjusted", true, attrUSNewHomeSales},
+		"existing-sales": {"EXHOSLUSM495S", "us.housing.existing-sales", "套", "housing_units", "level", "month", "not_applicable", "", "seasonally-adjusted", true, attrUSExistingHomeSales},
+		"house-price":    {"USSTHPI", "us.house-price", "指数", "index", "index", "quarter", "price-index", "1980Q1=100", "not-seasonally-adjusted", false, attrUSHousePrice},
 	}
 	frequency, components := "monthly", []string{result.Component}
 	switch {
@@ -40,7 +41,7 @@ func Housing(result *fred.HousingResult) (*Dataset, error) {
 	matched := 0
 	for i, component := range components {
 		spec, series := specs[component], result.Series[i]
-		if series.Component != component || series.SeriesID != spec.id || series.Unit != spec.unit || series.IndexBase != spec.indexBase || series.SeasonallyAdjusted != (spec.adjustment == "seasonally-adjusted") || series.LevelAnnualized != spec.annualized || series.Definition == "" {
+		if series.Component != component || series.SeriesID != spec.id || series.Unit != spec.unit || series.IndexBase != spec.indexBase || series.SeasonallyAdjusted != (spec.adjustment == "seasonally-adjusted") || series.LevelAnnualized != spec.annualized || series.Definition == "" || (series.Copyright != "" && series.Copyright != spec.attr.copyright) {
 			return nil, fmt.Errorf("住宅序列口径不符合统一导出契约: %s", component)
 		}
 		items := []periodicObservation{}
@@ -58,7 +59,7 @@ func Housing(result *fred.HousingResult) (*Dataset, error) {
 			}
 		}
 		matched += len(items)
-		s := Series{ID: spec.seriesPrefix, Indicator: component, Measure: spec.measure, Unit: spec.standardUnit, Frequency: frequency, PeriodBasis: spec.basis, SeasonalAdjustment: spec.adjustment, PriceBasis: spec.price, IndexBase: spec.indexBase, Annualized: spec.annualized, Definition: spec.id, Coverage: series.Definition, ValueOrigin: "official"}
+		s := spec.attr.apply(Series{ID: spec.seriesPrefix, Indicator: component, Measure: spec.measure, Unit: spec.standardUnit, Frequency: frequency, PeriodBasis: spec.basis, SeasonalAdjustment: spec.adjustment, PriceBasis: spec.price, IndexBase: spec.indexBase, Annualized: spec.annualized, Definition: spec.id, Coverage: series.Definition, ValueOrigin: "official"})
 		if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{method: "level_ratio", reasonNotes: true}); err != nil {
 			return nil, err
 		}
@@ -121,9 +122,13 @@ func Trade(result *fred.TradeResult) (*Dataset, error) {
 			return nil, fmt.Errorf("未采集实际分项净额却返回了数值: %s", o.Period)
 		}
 	}
+	tradeAttr := attrUSTrade
+	if real {
+		tradeAttr = attrUSRealTrade
+	}
 	for i := 0; i < expected; i++ {
 		field := fields[i]
-		s := Series{ID: "us." + indicators[i] + "." + result.Component, Indicator: indicators[i], Measure: "level", Unit: standardUnit, Frequency: frequency, PeriodBasis: period, SeasonalAdjustment: "seasonally-adjusted", PriceBasis: price, ReferenceYear: result.ReferenceYear, Annualized: real, Definition: selected[i], Coverage: accounting + scope + field.name, Methodology: methodology, ValueOrigin: "official"}
+		s := tradeAttr.apply(Series{ID: "us." + indicators[i] + "." + result.Component, Indicator: indicators[i], Measure: "level", Unit: standardUnit, Frequency: frequency, PeriodBasis: period, SeasonalAdjustment: "seasonally-adjusted", PriceBasis: price, ReferenceYear: result.ReferenceYear, Annualized: real, Definition: selected[i], Coverage: accounting + scope + field.name, Methodology: methodology, ValueOrigin: "official"})
 		if real {
 			additive := false
 			s.ComponentsAdditive = &additive

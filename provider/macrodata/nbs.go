@@ -32,7 +32,7 @@ func Retail(items []nbs.RetailObservation, begin, end string) (*Dataset, error) 
 			if spec.measure == "yoy_percent" || spec.measure == "ytd_yoy_percent" {
 				unit = "percent"
 			}
-			s := Series{ID: "cn.retail." + spec.measure, Indicator: "retail", Measure: spec.measure, Unit: unit, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: "national-total"}
+			s := attrNBSData.apply(Series{ID: "cn.retail." + spec.measure, Indicator: "retail", Measure: spec.measure, Unit: unit, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: "national-total"})
 			o := Observation{Period: item.Period, Value: spec.value, SourceSeriesID: spec.sourceID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), DataVersion: "current_visible_revision", Note: item.Note}
 			if err := d.appendNBS(s, o, spec.cumulative, item.YTDPeriod); err != nil {
 				return nil, err
@@ -77,7 +77,7 @@ func Property(result *nbs.PropertyResult, begin, end string) (*Dataset, error) {
 			if spec.measure == "ytd_yoy_percent" {
 				measureUnit = "percent"
 			}
-			s := Series{ID: "cn.property." + item.Component + "." + item.ScopeVersion + "." + spec.measure, Indicator: "property." + item.Component, Measure: spec.measure, Unit: measureUnit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: price, ValueOrigin: "official", Definition: item.ScopeVersion}
+			s := attrNBSData.apply(Series{ID: "cn.property." + item.Component + "." + item.ScopeVersion + "." + spec.measure, Indicator: "property." + item.Component, Measure: spec.measure, Unit: measureUnit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: price, ValueOrigin: "official", Definition: item.ScopeVersion})
 			o := Observation{Period: item.Period, Value: spec.value, SourceSeriesID: spec.sourceID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), PublishedAt: item.PublishedAt, DataVersion: "current_visible_revision", Note: item.Note}
 			if err := d.appendNBS(s, o, true, item.YTDPeriod); err != nil {
 				return nil, err

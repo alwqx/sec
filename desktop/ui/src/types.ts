@@ -426,7 +426,10 @@ export interface UpdateDetails {
 export interface MacroOption { flag: string; label: string; values?: { value: string; label: string }[] }
 export interface MacroIndicator { region: 'cn' | 'us'; command: string; title: string; category: string; period: 'month' | 'quarter' | 'date'; default_begin?: string; latest_end?: string; options?: MacroOption[] }
 export interface MacroCatalog { categories: { id: string; title: string }[]; indicators: MacroIndicator[] }
-export interface MacroSeries { id: string; measure: string; unit: string; frequency: string; value_origin: string; definition: string; formula: string | null; coverage?: string }
+export interface MacroSeries {
+  id: string; measure: string; unit: string; frequency: string; value_origin: string; definition: string; formula: string | null; coverage?: string
+  publisher?: string; distributor?: string; source_url?: string; copyright?: string
+}
 export interface MacroBase {
   period: string; value: number | null; raw_value?: string | null; preliminary?: boolean
 }

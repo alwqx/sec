@@ -61,7 +61,7 @@ func CNFiscal(result *mof.FiscalResult) (*Dataset, error) {
 				if spec.optional && spec.value == nil {
 					continue
 				}
-				s := pbcSeries("cn.fiscal."+metric.Key+"."+spec.measure, "fiscal."+metric.Key, spec.measure, spec.unit, "year-to-date", metric.Name, "全国"+metric.Name+"当年累计；两本预算不相加，收入减支出不等于官方赤字")
+				s := attrMOF.apply(pbcSeries("cn.fiscal."+metric.Key+"."+spec.measure, "fiscal."+metric.Key, spec.measure, spec.unit, "year-to-date", metric.Name, "全国"+metric.Name+"当年累计；两本预算不相加，收入减支出不等于官方赤字"))
 				o := Observation{Period: item.Period, Value: spec.value, Source: text(item.Source), PublishedDate: text(item.PublishedDate), PublishedAt: item.PublishedAt, RevisionID: item.RevisionID, DataVersion: "current_visible_revision", Note: releaseNote}
 				if item.FetchedAt != nil {
 					o.FetchedAt = timestamp(*item.FetchedAt)
@@ -138,8 +138,12 @@ func CNTrade(result *mofcom.TradeResult) (*Dataset, error) {
 						cumulative                bool
 					}{"mom_percent", "percent", "month", rawKey("monthly_mom_percent", ""), amount.MonthlyMoM, false})
 				}
+				attr := attrCustomsUSD
+				if currency.id == "cny" {
+					attr = attrCustomsCNY
+				}
 				for _, spec := range measures {
-					s := pbcSeries("cn.goods-trade."+currency.id+"."+flow.key+"."+spec.measure, "goods-trade."+flow.key, spec.measure, spec.unit, spec.basis, flow.name, coverage)
+					s := attr.apply(pbcSeries("cn.goods-trade."+currency.id+"."+flow.key+"."+spec.measure, "goods-trade."+flow.key, spec.measure, spec.unit, spec.basis, flow.name, coverage))
 					o := Observation{Period: item.Period, Value: spec.value, RawValue: rawText(spec.raw), DataVersion: "current_visible_revision"}
 					reason := "source_value_missing"
 					if currency.values == nil {
@@ -205,8 +209,12 @@ func appendTradePartner(d *Dataset, p mofcom.TradePartner) error {
 				cumulative                bool
 			}{"level", unit, "month", rawKey("monthly", ""), flow.monthly, false})
 		}
+		attr := attrCustomsPartUSD
+		if id == "cny" {
+			attr = attrCustomsCNY
+		}
 		for _, spec := range measures {
-			s := pbcSeries("cn.goods-trade.partner."+id+"."+name+"."+flow.key+"."+spec.measure, "goods-trade.partner."+flow.key, spec.measure, spec.unit, spec.basis, name, "海关主要贸易伙伴；总值、区域组织和成员行范围交叠，不能相加")
+			s := attr.apply(pbcSeries("cn.goods-trade.partner."+id+"."+name+"."+flow.key+"."+spec.measure, "goods-trade.partner."+flow.key, spec.measure, spec.unit, spec.basis, name, "海关主要贸易伙伴；总值、区域组织和成员行范围交叠，不能相加"))
 			if spec.unit != "percent" {
 				s.ComponentsAdditive = &additive
 			}
@@ -250,7 +258,7 @@ func CNServices(result *mofcom.ServicesResult) (*Dataset, error) {
 				key, source, name string
 				value             *float64
 			}{{"total", "importAndExport", "服务进出口总额", values.Total}, {"exports", "export", "服务出口", values.Exports}, {"imports", "import", "服务进口", values.Imports}, {"balance", "difference", "服务贸易差额", values.Balance}} {
-				s := pbcSeries("cn.services-trade."+currency.id+"."+flow.key+".level", "services-trade."+flow.key, "level", currency.unit, "month", flow.name, "商务部服务进出口月度统计，不是海关货物贸易；人民币和美元不互相换算")
+				s := attrMOFCOMServices.apply(pbcSeries("cn.services-trade."+currency.id+"."+flow.key+".level", "services-trade."+flow.key, "level", currency.unit, "month", flow.name, "商务部服务进出口月度统计，不是海关货物贸易；人民币和美元不互相换算"))
 				o := Observation{Period: item.Period, Value: flow.value, RawValue: rawJSONValue(item.RawValues[flow.source+currency.suffix]), Source: text(item.Source), PublishedAt: item.PublishedAt, RevisionID: item.RevisionID, DataVersion: "current_visible_revision"}
 				if item.FetchedAt != nil {
 					o.FetchedAt = timestamp(*item.FetchedAt)

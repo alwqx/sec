@@ -46,7 +46,7 @@ func TargetRate(result *federalreserve.TargetRateResult) (*Dataset, error) {
 		return nil, err
 	}
 	for _, spec := range targetRateSpecs {
-		s := Series{ID: "us.target-rate." + spec.measure, Indicator: "target-rate", Measure: spec.measure, Unit: spec.unit, Frequency: "event", PeriodBasis: "effective-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", Definition: "fomc-target-federal-funds-range", Coverage: "FOMC联邦基金目标区间；每条观测是一次实际调整，不是有效联邦基金利率EFFR", ValueOrigin: "official"}
+		s := attrUSTargetRate.apply(Series{ID: "us.target-rate." + spec.measure, Indicator: "target-rate", Measure: spec.measure, Unit: spec.unit, Frequency: "event", PeriodBasis: "effective-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", Definition: "fomc-target-federal-funds-range", Coverage: "FOMC联邦基金目标区间；每条观测是一次实际调整，不是有效联邦基金利率EFFR", ValueOrigin: "official"})
 		if spec.change != nil {
 			s.ValueOrigin, s.Formula, s.ChangeMethod = "derived", text("(current_bound - previous_bound) * 100"), "difference_checked_against_official_adjustment"
 		}

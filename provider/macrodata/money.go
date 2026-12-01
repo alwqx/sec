@@ -40,7 +40,7 @@ func CNMoney(items []pbc.MoneySupplyObservation, begin, end string) (*Dataset, e
 		} {
 			id := "cn." + spec.indicator + "." + spec.definition + "." + spec.measure
 			if !seen[id] {
-				d.Series = append(d.Series, Series{ID: id, Indicator: spec.indicator, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: "month-end", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: spec.definition})
+				d.Series = append(d.Series, attrPBCReport.apply(Series{ID: id, Indicator: spec.indicator, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: "month-end", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: spec.definition}))
 				seen[id] = true
 			}
 			reason := "source_value_missing"
@@ -65,7 +65,7 @@ func USMoney(result *fred.MoneyResult) (*Dataset, error) {
 		return nil, err
 	}
 	for _, measure := range []string{"level", "yoy_percent", "mom_percent"} {
-		s := Series{ID: "us.m2." + measure, Indicator: "m2", Measure: measure, Unit: "USD_billion", Frequency: result.Frequency, PeriodBasis: result.PeriodBasis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: result.SeriesID, Annualized: result.LevelAnnualized}
+		s := attrUSMoney.apply(Series{ID: "us.m2." + measure, Indicator: "m2", Measure: measure, Unit: "USD_billion", Frequency: result.Frequency, PeriodBasis: result.PeriodBasis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: result.SeriesID, Annualized: result.LevelAnnualized})
 		if result.SeasonallyAdjusted {
 			s.SeasonalAdjustment = "seasonally-adjusted"
 		}

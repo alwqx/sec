@@ -377,6 +377,9 @@ h1, h2, h3 { font-weight: 600; }
 .macro-series { max-height: 340px; }
 .macro-series tr[aria-selected='true'] { background: var(--accent-soft); }
 .macro-series .text-link { white-space: normal; text-align: left; border: 0; background: transparent; padding: 0; }
+.macro-publisher-cell { white-space: normal; min-width: 150px; max-width: 280px; line-height: 1.5; }
+.macro-copyright-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.macro-copyright-notice { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--accent); border-left-width: 3px; border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 @media (max-width: 1000px) {
   .macro-page { grid-template-columns: minmax(0, 1fr); }
   .macro-menu { position: static; max-height: 280px; }

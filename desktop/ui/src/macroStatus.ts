@@ -1,4 +1,4 @@
-import type { MacroObservation } from './types'
+import type { MacroObservation, MacroSeries } from './types'
 
 const missingLabels: Record<string, string> = {
   source_value_missing: '官方未公布', current_value_missing: '当期值缺失', source_series_unavailable: '当期目录没有此序列', report_not_found: '未检索到报告',
@@ -19,4 +19,29 @@ export function preliminaryLabel(item: MacroObservation): string {
 export function observationStatus(item: MacroObservation): string {
   if (item.value !== null) return preliminaryLabel(item)
   return (item.missing_reason && missingLabels[item.missing_reason]) || item.missing_reason || '缺失'
+}
+
+// seriesAttribution 组合序列的真实发布/编制机构与分发渠道，供剥离 original 后的详情面板展示。
+export function seriesAttribution(series: Pick<MacroSeries, 'publisher' | 'distributor'>): string {
+  const publisher = series.publisher?.trim() ?? ''
+  const distributor = series.distributor?.trim() ?? ''
+  if (!publisher) return distributor ? `分发渠道：${distributor}` : ''
+  if (distributor && distributor !== publisher) return `${publisher} · 分发渠道：${distributor}`
+  return publisher
+}
+
+// seriesPublisherShort 生成序列列表中的紧凑来源机构说明。
+export function seriesPublisherShort(series: Pick<MacroSeries, 'publisher' | 'distributor'>): string {
+  const publisher = series.publisher?.trim() ?? ''
+  const distributor = series.distributor?.trim() ?? ''
+  if (!publisher) return distributor || '—'
+  if (distributor && distributor !== publisher) return `${publisher}（${distributor}）`
+  return publisher
+}
+
+// isRestrictedCopyright 识别带专有版权或明确限制商业再分发/衍生用途的序列声明（如 NAR 成屋销售、中债曲线、NY Fed、LPR 等），
+// 与常规政府公开统计的引用提示（如 Public Domain: Citation Requested）区分，便于显著提示。
+export function isRestrictedCopyright(copyright?: string): boolean {
+  if (!copyright) return false
+  return /Copyrighted:\s*Citation Required|^Copyright\b|©|版权归|未经(?:书面)?授权/i.test(copyright.trim())
 }

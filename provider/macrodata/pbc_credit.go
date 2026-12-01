@@ -80,7 +80,7 @@ func appendPBCFlows(d *Dataset, prefix, indicator, definition, coverage string, 
 	if f.source == "" {
 		missing = "report_not_found"
 	}
-	s := amount(pbcSeries(prefix+".monthly_flow", indicator, "monthly_flow", "CNY_100_million", "month", definition, coverage))
+	s := amount(attrPBCReport.apply(pbcSeries(prefix+".monthly_flow", indicator, "monthly_flow", "CNY_100_million", "month", definition, coverage)))
 	o := observation(f.monthly)
 	reason := missing
 	if derived {
@@ -104,7 +104,7 @@ func appendPBCFlows(d *Dataset, prefix, indicator, definition, coverage string, 
 	if f.source == "" {
 		o.Note = pbcReportMissingNote
 	}
-	return d.appendNBSReason(amount(pbcSeries(prefix+".ytd_flow", indicator, "ytd_flow", "CNY_100_million", "year-to-date", definition, coverage)), o, true, f.ytdPeriod, missing)
+	return d.appendNBSReason(amount(attrPBCReport.apply(pbcSeries(prefix+".ytd_flow", indicator, "ytd_flow", "CNY_100_million", "year-to-date", definition, coverage))), o, true, f.ytdPeriod, missing)
 }
 
 // Financing 分开存量、官方存量同比、月度增量和计算累计，分项不假定相加等于总量。
@@ -144,7 +144,7 @@ func Financing(items []pbc.FinancingObservation, begin, end string) (*Dataset, e
 				{"monthly_flow", "CNY_100_million", "month", item.FlowSource, "source_value_missing", item.FlowFetchedAt, part.Flow, false},
 				{"ytd_flow", "CNY_100_million", "year-to-date", item.FlowSource, "window_incomplete", item.FlowFetchedAt, part.YTDFlow, true},
 			} {
-				s := pbcSeries(prefix+"."+spec.measure, indicator, spec.measure, spec.unit, spec.basis, part.Name, coverage)
+				s := attrPBCStats.apply(pbcSeries(prefix+"."+spec.measure, indicator, spec.measure, spec.unit, spec.basis, part.Name, coverage))
 				o := Observation{Period: item.Period, Value: spec.value, Source: text(spec.source), FetchedAt: timestamp(spec.fetchedAt), DataVersion: "current_visible_revision"}
 				reason := spec.reason
 				if spec.cumulative {
@@ -194,7 +194,7 @@ func Loans(items []pbc.LoanObservation, begin, end string) (*Dataset, error) {
 			}
 			prefix, indicator := "cn.loans."+part.Key+"."+pbcScopeVersion([]string{pbcInstitutionBreak}, item.Period), "loans."+part.Key
 			level := Observation{Period: item.Period, Value: part.Balance, Source: text(item.BalanceSource), FetchedAt: timestamp(item.BalanceFetchedAt), DataVersion: "current_visible_revision"}
-			if err := d.appendNBS(pbcAmountSeries(pbcSeries(prefix+".level", indicator, "level", "CNY_100_million", "month-end", part.Name, coverage)), level, false, ""); err != nil {
+			if err := d.appendNBS(pbcAmountSeries(attrPBCStats.apply(pbcSeries(prefix+".level", indicator, "level", "CNY_100_million", "month-end", part.Name, coverage))), level, false, ""); err != nil {
 				return nil, err
 			}
 			if part.Key == "total" {
@@ -206,7 +206,7 @@ func Loans(items []pbc.LoanObservation, begin, end string) (*Dataset, error) {
 					if item.ReportFetchedAt != nil {
 						o.FetchedAt = timestamp(*item.ReportFetchedAt)
 					}
-					s := pbcSeries(prefix+"."+spec.measure, indicator, spec.measure, spec.unit, "month-end", part.Name, coverage)
+					s := attrPBCReport.apply(pbcSeries(prefix+"."+spec.measure, indicator, spec.measure, spec.unit, "month-end", part.Name, coverage))
 					if spec.unit != "percent" {
 						s = pbcAmountSeries(s)
 					}
@@ -261,7 +261,7 @@ func Deposits(result *pbc.DepositResult) (*Dataset, error) {
 			id, key, name string
 			value         *float64
 		}{{"households", "balance", "住户存款", item.Balance}, {"demand", "demand", "住户活期存款", item.Demand}, {"time-and-other", "time-and-other", "住户定期及其他存款", item.TimeAndOther}} {
-			if err := d.appendNBS(pbcSeries("cn.deposits."+spec.id+"."+version+".level", "deposits."+spec.id, "level", "CNY_100_million", "month-end", spec.name, coverage), balance(item.DepositBalance, spec.key, spec.value), false, ""); err != nil {
+			if err := d.appendNBS(attrPBCStats.apply(pbcSeries("cn.deposits."+spec.id+"."+version+".level", "deposits."+spec.id, "level", "CNY_100_million", "month-end", spec.name, coverage)), balance(item.DepositBalance, spec.key, spec.value), false, ""); err != nil {
 				return nil, err
 			}
 		}
@@ -290,7 +290,7 @@ func Deposits(result *pbc.DepositResult) (*Dataset, error) {
 		if crossesBreak {
 			reason = "methodology_break"
 		}
-		s := pbcSeries(householdPrefix+".yoy_percent", "deposits.households", "yoy_percent", "percent", "month-end", "住户存款计算同比", coverage)
+		s := attrPBCStats.apply(pbcSeries(householdPrefix+".yoy_percent", "deposits.households", "yoy_percent", "percent", "month-end", "住户存款计算同比", coverage))
 		s.ValueOrigin, s.Formula, s.ChangeMethod = "derived", text("(current_level / base_level - 1) * 100"), "level_ratio_not_comparable_scope"
 		if err := d.appendNBSReason(s, yoy, false, "", reason); err != nil {
 			return nil, err
@@ -305,7 +305,7 @@ func Deposits(result *pbc.DepositResult) (*Dataset, error) {
 		} else if item.ReportedHouseholdYoY == nil {
 			reported.Note = "报告未单独公布住户存款同比，全部人民币存款同比不套用"
 		}
-		if err := d.appendNBSReason(pbcSeries(householdPrefix+".reported_yoy_percent", "deposits.households", "reported_yoy_percent", "percent", "month-end", "住户存款官方同比", coverage), reported, false, "", reportedReason); err != nil {
+		if err := d.appendNBSReason(attrPBCReport.apply(pbcSeries(householdPrefix+".reported_yoy_percent", "deposits.households", "reported_yoy_percent", "percent", "month-end", "住户存款官方同比", coverage)), reported, false, "", reportedReason); err != nil {
 			return nil, err
 		}
 		flow := pbcFlow{monthly: item.MonthlyFlow, ytd: item.YTDFlow, previousYTD: item.PreviousYTDFlow, method: item.MonthlyFlowMethod, approximate: item.MonthlyFlowApproximate, period: item.Period, ytdPeriod: item.Period[:4] + "01-" + item.Period, source: item.ReportSource, publishedDate: item.ReportPublishedDate, previous: item.PreviousReportSource, fetchedAt: item.ReportFetchedAt}

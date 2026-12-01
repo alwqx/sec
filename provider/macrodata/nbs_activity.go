@@ -32,7 +32,7 @@ func PMI(items []nbs.PMIObservation, survey, begin, end string) (*Dataset, error
 			return nil, fmt.Errorf("PMI统计口径不符合统一导出契约: %s", item.Period)
 		}
 		// 官方以%发布，但这是扩散指数水平，单位不用percent，避免被当作增速或比率换算；原始单位保留在original。
-		s := Series{ID: "cn." + root + "." + item.Indicator + ".diffusion_index", Indicator: root + "." + item.Indicator, Measure: "diffusion_index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: strings.TrimSpace(item.SeriesName), Coverage: "全国采购经理调查扩散指数，50为临界点；不是产出增速" + pmiReading[item.Indicator], Survey: item.Survey}
+		s := attrNBSData.apply(Series{ID: "cn." + root + "." + item.Indicator + ".diffusion_index", Indicator: root + "." + item.Indicator, Measure: "diffusion_index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: strings.TrimSpace(item.SeriesName), Coverage: "全国采购经理调查扩散指数，50为临界点；不是产出增速" + pmiReading[item.Indicator], Survey: item.Survey})
 		o := Observation{Period: item.Period, Value: item.Index, SourceSeriesID: item.SeriesID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), DataVersion: "current_visible_revision"}
 		if err := d.appendNBS(s, o, false, ""); err != nil {
 			return nil, err
@@ -75,7 +75,7 @@ func Industrial(items []nbs.IndustrialObservation, begin, end string) (*Dataset,
 				monthNote = append(monthNote, part)
 			}
 		}
-		base := Series{Indicator: "industrial", Unit: "percent", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "real", ValueOrigin: "official", Definition: "national-above-scale-value-added", Coverage: "全国规模以上工业增加值实际增速，扣除价格因素；不是产值水平"}
+		base := attrNBSData.apply(Series{Indicator: "industrial", Unit: "percent", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "real", ValueOrigin: "official", Definition: "national-above-scale-value-added", Coverage: "全国规模以上工业增加值实际增速，扣除价格因素；不是产值水平"})
 		for _, spec := range []struct {
 			measure, sourceID string
 			value             *float64
@@ -91,7 +91,7 @@ func Industrial(items []nbs.IndustrialObservation, begin, end string) (*Dataset,
 				return nil, err
 			}
 		}
-		s := base
+		s := attrNBSReleases.apply(base)
 		s.ID, s.Measure, s.SeasonalAdjustment = "cn.industrial.mom_percent", "mom_percent", "seasonally-adjusted"
 		o := Observation{Period: item.Period, Value: item.MoM, Source: text(item.MoMSource), PublishedAt: item.MoMPublishedAt, DataVersion: "current_visible_revision", Note: strings.Join(momNote, "；")}
 		if item.MoMFetchedAt != nil {
@@ -122,7 +122,7 @@ func Unemployment(items []nbs.UnemploymentObservation, begin, end string) (*Data
 		if paused && item.Rate != nil {
 			return nil, fmt.Errorf("暂停发布期不应有失业率数值: %s", item.Period)
 		}
-		s := Series{ID: "cn.unemployment." + item.Indicator + "." + item.DefinitionVersion + ".rate", Indicator: "unemployment." + item.Indicator, Measure: "rate", Unit: "percent", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: strings.TrimSpace(item.SeriesName), Coverage: "全国城镇调查失业率水平，不是登记失业率或增速", Methodology: item.DefinitionVersion + "; students: " + item.StudentScope}
+		s := attrNBSData.apply(Series{ID: "cn.unemployment." + item.Indicator + "." + item.DefinitionVersion + ".rate", Indicator: "unemployment." + item.Indicator, Measure: "rate", Unit: "percent", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: strings.TrimSpace(item.SeriesName), Coverage: "全国城镇调查失业率水平，不是登记失业率或增速", Methodology: item.DefinitionVersion + "; students: " + item.StudentScope})
 		o := Observation{Period: item.Period, Value: item.Rate, SourceSeriesID: item.SeriesID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), DataVersion: "current_visible_revision", Note: item.Note}
 		reason := "source_value_missing"
 		// 旧25—59岁分组保留原口径版本，但同样受暂停影响；新分组此时尚未开始发布，仍是历史缺口。
