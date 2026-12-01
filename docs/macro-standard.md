@@ -163,7 +163,7 @@ PCE价格提供 `us.pce.index`、`us.core-pce.index` 及各自的 `yoy_percent`�
 
 四个出口均保留严格上月／上年同月的原始水平与来源序列。基期必须属于正确月份和同一来源序列；不从相邻输出行重建、不跨BLS批次拼算，直接保留provider同批计算结果。每条观测的 `fetched_at` 来自该当前点，不用一个批次时间覆盖全部月份。未返回当前点时可为 null，完整批次信息及当前／基期脚注、抓取时间均保留在 `original`。
 
-CES官方水平新增可选 `preliminary`，表示原点是否标记P；false只表示未标P，不代表最终不再修订。没有返回原点时省略，不把未知状态写成false。计算差值／增速不设置该字段，其输入的初步标记可从 `original` 检查。此字段不改变原先各命令的 `--json`。公布时间和修订编号不可得时仍为 null，不从P或latest标记推算发布日期或版本编号。
+CES官方水平新增可选 `preliminary`，表示原点是否标记P；false只表示未标P，不代表最终不再修订。没有返回原点时省略，不把未知状态写成false。计算差值／增速不设置 `preliminary`，而是在值可用时设置独立的 `derived_from_preliminary`（当期或基期任一输入为初步估计时为 true，两端均未标P时为 false，缺失时省略），并在 `base.preliminary` 记录基期是否标P。此字段不改变原先各命令的 `--json`。公布时间和修订编号不可得时仍为 null，不从P或latest标记推算发布日期或版本编号。
 
 ### 美国财政：月度流量、赤字符号和财年累计
 
@@ -220,7 +220,7 @@ CES官方水平新增可选 `preliminary`，表示原点是否标记P；false只
 
 `payrolls` 输出 `us.payrolls.level`（`CES0000000001`，官方水平）和 `us.payrolls.monthly_change`（计算值），单位都是 `jobs_thousand`，季调、未折年。它按岗位计数，不是去重后的就业人数。
 
-新增等于当月水平减严格相邻上月水平，零新增是有效值，不跨缺口；上月水平缺失时为 `baseline_missing`。官方水平保留可选 `preliminary`，含义与时薪工时相同，未标P不代表最终值。长历史分批时，一月的基期可能与前一行十二月的展示值来自不同批次，`base` 保留实际使用的值。
+新增等于当月水平减严格相邻上月水平，零新增是有效值，不跨缺口；上月水平缺失时为 `baseline_missing`。官方水平保留可选 `preliminary`，含义与时薪工时相同，未标P不代表最终值；当月新增在值可用时通过 `derived_from_preliminary` 标记当期或上月基期是否包含初步估计，并在 `base.preliminary` 保留上月基期的初步标记。长历史分批时，一月的基期可能与前一行十二月的展示值来自不同批次，`base` 保留实际使用的值。
 
 某月没有返回原点时，`fetched_at` 使用展示该月批次的抓取时间。本机观测版本只保留在 `original`，它们不是官方首次、第二次、第三次估计。`published_at`、`revision_id` 为 null。
 

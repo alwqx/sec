@@ -72,6 +72,7 @@
 68. Refresh `README.md` to fix broken links and align the feature overview, CLI command table, Desktop descriptions, and roadmap with current capabilities.
 69. Refactor `sina.Info` by splitting HTTP fetching from response parsing (`parseInfo`), hoisting its quote-line regex to package level, and adding offline unit tests.
 70. Add the `index` security type (`types.SecurityTypeIndex`), classify A-share/BSE, Hong Kong, and US indexes in `provider/sina` (removing the `aitool` regex workaround), and allow indexes in the shared watchlist and Desktop workspace. **JSON change:** `sec search --json` and `/api/v1/search` now return `security_type: "index"` instead of `"stock"` for indexes.
+71. Add `derived_from_preliminary` to `macrodata.Observation` and `preliminary` to `macrodata.Base` for CES derived series (payrolls monthly change, earnings/weekly-hours changes and growth), propagate `derived_from_preliminary` in `aitool/macro` (including when filtering to derived series), and display preliminary badges in the Desktop Macro view.
 
 ### v0.4.8
 

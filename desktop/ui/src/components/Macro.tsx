@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { macroCatalog, macroData } from '../api'
 import { useResource } from '../hooks/useResource'
+import { observationStatus, preliminaryLabel } from '../macroStatus'
 import type { MacroCatalog, MacroDataset, MacroIndicator, MacroObservation, MacroSeries } from '../types'
 import Bond from './Bond'
 import BondChart from './BondChart'
@@ -26,14 +27,6 @@ const unitLabels: Record<string, string> = {
   USD_million: '百万美元', USD_billion: '十亿美元', USD: '美元', USD_per_hour: '美元/小时', USD_per_100_par: '美元/百元面值', CNY_per_person: '元/人',
   housing_units: '套', housing_units_thousand: '千套', hours_per_week: '小时/周', claims: '件', persons: '人', jobs_thousand: '千个', square_meters_10000: '万平方米',
 }
-const missingLabels: Record<string, string> = {
-  source_value_missing: '官方未公布', current_value_missing: '当期值缺失', source_series_unavailable: '当期目录没有此序列', report_not_found: '未检索到报告',
-  not_published: '未公布', not_surveyed: '未调查', january_exempt: '1月免报', publication_paused: '暂停发布', definition_suspended: '列报暂停',
-  baseline_missing: '计算基期缺失', previous_observation_missing: '前值缺失', window_incomplete: '累计窗口不完整', methodology_break: '口径切换，不计算',
-  nonpositive_baseline: '基期非正，不计算', zero_baseline: '基期为零，不计算', calculation_unavailable: '无法计算', official_not_computable: '官方不可计算',
-  level_ratio_not_break_adjusted: '未调整断点，不计算', level_ratio_not_comparable_scope: '范围不可比，不计算', not_applicable: '不适用',
-}
-
 const unitText = (unit: string) => unitLabels[unit] ?? unit
 // 部分序列的定义是来源代码（GDPC1、offering_amt），这时只显示口径名称，代码留在序列ID里。
 function seriesName(series: MacroSeries) {
@@ -43,7 +36,6 @@ function seriesName(series: MacroSeries) {
 }
 const valueText = (value: number | null) => value === null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
 const tickText = (value: number) => value.toLocaleString('zh-CN', { notation: 'compact', maximumFractionDigits: 2 })
-const statusText = (item: MacroObservation) => item.value !== null ? '' : (item.missing_reason && missingLabels[item.missing_reason]) || item.missing_reason || '缺失'
 
 function eventText(data: MacroDataset, id?: string) {
   if (!id) return ''
@@ -103,7 +95,7 @@ function SeriesHistory({ data, series }: { data: MacroDataset; series: MacroSeri
       ? <p className="data-note">这是事件型数据，各事件不是连续序列，因此不绘制走势，请查看下方明细。</p>
       : <BondChart key={series.id} title={seriesName(series)} points={rows.map(item => ({ label: item.period, value: item.value }))} format={value => `${valueText(value)} ${unit}`} tick={tickText} minPadding={0} emptyText="此区间暂无可用数据" valueLabel={`单位${unit}`} axisLabel="所属期" />}
     <div className="table-scroll"><table className="data-table"><thead><tr><th>所属期</th>{hasEvents && <th>事件</th>}<th>数值</th><th>状态</th><th>公布时间</th><th>说明</th></tr></thead>
-      <tbody>{shown.map((item, index) => <tr key={`${item.period}-${item.event_id ?? index}`}><td>{item.period}</td>{hasEvents && <td>{eventText(data, item.event_id)}</td>}<td>{valueText(item.value)}</td><td>{statusText(item)}</td><td>{item.published_at ?? item.published_date ?? '—'}</td><td>{item.note || ''}</td></tr>)}</tbody></table></div>
+      <tbody>{shown.map((item, index) => <tr key={`${item.period}-${item.event_id ?? index}`}><td>{item.period}</td>{hasEvents && <td>{eventText(data, item.event_id)}</td>}<td>{valueText(item.value)}</td><td>{observationStatus(item)}</td><td>{item.published_at ?? item.published_date ?? '—'}</td><td>{item.note || ''}</td></tr>)}</tbody></table></div>
     <Pagination page={page} total={rows.length} hasMore={page * pageSize < rows.length} loading={false} onPage={setPage} />
     {source && <p className="data-note">来源：{source}</p>}
   </section>
@@ -134,7 +126,7 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
       <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>口径</th></tr></thead>
         <tbody>{visible.map(series => { const entry = latest.get(series.id); return <tr key={series.id} aria-selected={series.id === selected?.id}>
           <td><button className="text-link" aria-pressed={series.id === selected?.id} title={series.id} onClick={() => onSelect(series.id)}>{seriesName(series)}</button></td>
-          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : valueText(entry.item.value)}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td>{series.value_origin === 'official' ? '官方' : '计算'}</td></tr> })}</tbody></table></div>
+          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td>{series.value_origin === 'official' ? '官方' : '计算'}</td></tr> })}</tbody></table></div>
       {!visible.length && <div className="empty-state">没有匹配的序列</div>}
     </section>
     {selected && <SeriesHistory key={selected.id} data={data} series={selected} />}

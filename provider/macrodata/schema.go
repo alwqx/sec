@@ -81,35 +81,37 @@ type Series struct {
 }
 
 type Base struct {
-	Period   string   `json:"period"`
-	Value    *float64 `json:"value"`
-	RawValue *string  `json:"raw_value"`
+	Period      string   `json:"period"`
+	Value       *float64 `json:"value"`
+	RawValue    *string  `json:"raw_value"`
+	Preliminary *bool    `json:"preliminary,omitempty"`
 }
 
 type Observation struct {
-	EventID           string     `json:"event_id,omitempty"`
-	AsOfDate          *string    `json:"as_of_date,omitempty"`
-	FiscalYear        int        `json:"fiscal_year,omitempty"`
-	Preliminary       *bool      `json:"preliminary,omitempty"`
-	Inputs            []Base     `json:"inputs,omitempty"`
-	RevisionIndicator string     `json:"revision_indicator,omitempty"`
-	SeriesID          string     `json:"series_id"`
-	Period            string     `json:"period"`
-	PeriodBegin       string     `json:"period_begin,omitempty"`
-	PeriodEnd         string     `json:"period_end,omitempty"`
-	SourceSeriesID    string     `json:"source_series_id,omitempty"`
-	Value             *float64   `json:"value"`
-	Status            string     `json:"status"`
-	MissingReason     *string    `json:"missing_reason"`
-	RawValue          *string    `json:"raw_value"`
-	Source            *string    `json:"source"`
-	FetchedAt         *time.Time `json:"fetched_at"`
-	PublishedDate     *string    `json:"published_date"`
-	PublishedAt       *time.Time `json:"published_at"`
-	RevisionID        *string    `json:"revision_id"`
-	DataVersion       string     `json:"data_version"`
-	Base              *Base      `json:"base"`
-	Note              string     `json:"note"`
+	EventID                string     `json:"event_id,omitempty"`
+	AsOfDate               *string    `json:"as_of_date,omitempty"`
+	FiscalYear             int        `json:"fiscal_year,omitempty"`
+	Preliminary            *bool      `json:"preliminary,omitempty"`
+	DerivedFromPreliminary *bool      `json:"derived_from_preliminary,omitempty"`
+	Inputs                 []Base     `json:"inputs,omitempty"`
+	RevisionIndicator      string     `json:"revision_indicator,omitempty"`
+	SeriesID               string     `json:"series_id"`
+	Period                 string     `json:"period"`
+	PeriodBegin            string     `json:"period_begin,omitempty"`
+	PeriodEnd              string     `json:"period_end,omitempty"`
+	SourceSeriesID         string     `json:"source_series_id,omitempty"`
+	Value                  *float64   `json:"value"`
+	Status                 string     `json:"status"`
+	MissingReason          *string    `json:"missing_reason"`
+	RawValue               *string    `json:"raw_value"`
+	Source                 *string    `json:"source"`
+	FetchedAt              *time.Time `json:"fetched_at"`
+	PublishedDate          *string    `json:"published_date"`
+	PublishedAt            *time.Time `json:"published_at"`
+	RevisionID             *string    `json:"revision_id"`
+	DataVersion            string     `json:"data_version"`
+	Base                   *Base      `json:"base"`
+	Note                   string     `json:"note"`
 }
 
 func text(s string) *string {

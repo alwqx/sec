@@ -82,7 +82,10 @@ func TestPayrollsKeepsLevelAndNativeChange(t *testing.T) {
 	require.Equal(t, "jobs_thousand", d.Series[1].Unit)
 	require.Equal(t, "derived", d.Series[1].ValueOrigin)
 	require.True(t, *d.Observations[0].Preliminary)
+	require.Nil(t, d.Observations[0].DerivedFromPreliminary)
 	require.Nil(t, d.Observations[1].Preliminary, "计算差值不设置初步标记")
+	require.True(t, *d.Observations[1].DerivedFromPreliminary, "当期为初步值时新增标记为由初值计算")
+	require.False(t, *d.Observations[1].Base.Preliminary)
 	require.Equal(t, 0.0, *d.Observations[1].Value, "零新增不是缺失")
 	require.Equal(t, "available", d.Observations[1].Status)
 	require.Equal(t, "202512", d.Observations[1].Base.Period)
@@ -92,11 +95,29 @@ func TestPayrollsKeepsLevelAndNativeChange(t *testing.T) {
 	require.NoError(t, json.Unmarshal(d.Original, &original))
 	require.Equal(t, r.SeriesID, original.SeriesID)
 
+	// 仅基期初步与两端均为非初步值。
+	r = payrollSample()
+	r.Observations[0].Preliminary = false
+	r.Observations[0].Previous.Preliminary = true
+	d, err = Payrolls(r)
+	require.NoError(t, err)
+	require.False(t, *d.Observations[0].Preliminary)
+	require.True(t, *d.Observations[1].DerivedFromPreliminary, "仅基期初步时仍标记为true")
+	require.True(t, *d.Observations[1].Base.Preliminary)
+
+	r.Observations[0].Previous.Preliminary = false
+	d, err = Payrolls(r)
+	require.NoError(t, err)
+	require.False(t, *d.Observations[1].DerivedFromPreliminary, "两端均非初步值时为false")
+	require.False(t, *d.Observations[1].Base.Preliminary)
+
+	r = payrollSample()
 	r.Observations[0].Previous.Employment, r.Observations[0].Change = nil, nil
 	r.Observations[0].Note = "上月岗位水平缺失，不计算新增"
 	d, err = Payrolls(r)
 	require.NoError(t, err)
 	require.Equal(t, "baseline_missing", *d.Observations[1].MissingReason)
+	require.Nil(t, d.Observations[1].DerivedFromPreliminary, "缺失计算值不设置derived_from_preliminary")
 	require.Empty(t, d.Observations[0].Note)
 	require.Equal(t, r.Observations[0].Note, d.Observations[1].Note)
 

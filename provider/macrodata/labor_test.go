@@ -38,6 +38,11 @@ func TestLaborForceRatiosAndScope(t *testing.T) {
 	require.Equal(t, "202512", d.Observations[2].Base.Period)
 	require.Equal(t, r.Observations[0].FetchedAt, *d.Observations[0].FetchedAt)
 	require.Nil(t, d.Observations[0].Preliminary)
+	require.Nil(t, d.Observations[0].DerivedFromPreliminary)
+	require.Nil(t, d.Observations[1].DerivedFromPreliminary)
+	require.Nil(t, d.Observations[1].Base.Preliminary)
+	require.Nil(t, d.Observations[2].DerivedFromPreliminary)
+	require.Nil(t, d.Observations[2].Base.Preliminary)
 	var original bls.LaborForceResult
 	require.NoError(t, json.Unmarshal(d.Original, &original))
 	require.Equal(t, *r, original)
@@ -70,8 +75,18 @@ func TestEarningsChangesFlagsAndPerPointFetchTime(t *testing.T) {
 	require.Len(t, d.Series, 4)
 	require.Len(t, d.Observations, 8)
 	require.False(t, *d.Observations[0].Preliminary)
+	require.Nil(t, d.Observations[0].DerivedFromPreliminary)
+	require.False(t, *d.Observations[1].DerivedFromPreliminary, "两端均非初步值时为false")
+	require.False(t, *d.Observations[1].Base.Preliminary)
+	require.False(t, *d.Observations[2].DerivedFromPreliminary)
+	require.False(t, *d.Observations[3].DerivedFromPreliminary)
 	require.True(t, *d.Observations[4].Preliminary)
+	require.Nil(t, d.Observations[4].DerivedFromPreliminary)
 	require.Nil(t, d.Observations[5].Preliminary)
+	require.True(t, *d.Observations[5].DerivedFromPreliminary, "当期为初步值时衍生变化标记为true")
+	require.False(t, *d.Observations[5].Base.Preliminary)
+	require.True(t, *d.Observations[6].DerivedFromPreliminary)
+	require.True(t, *d.Observations[7].DerivedFromPreliminary)
 	require.Equal(t, r.Observations[0].FetchedAt, *d.Observations[0].FetchedAt)
 	require.Equal(t, second.FetchedAt, *d.Observations[7].FetchedAt)
 	require.Equal(t, "USD_per_hour", d.Series[1].Unit)
@@ -92,17 +107,38 @@ func TestEarningsChangesFlagsAndPerPointFetchTime(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "available", d.Observations[1].Status)
 	require.Equal(t, 40.0, *d.Observations[1].Value)
+	require.False(t, *d.Observations[1].DerivedFromPreliminary)
 	require.Equal(t, "zero_baseline", *d.Observations[3].MissingReason)
+	require.Nil(t, d.Observations[3].DerivedFromPreliminary, "缺失计算值不设置derived_from_preliminary")
+	// 仅基期为初步值：月变化与环比受影响为true，同比基期非初步为false。
+	r = earningsSample()
+	r.Observations[0].MoMBase.Preliminary = true
+	d, err = EarningsHours(r)
+	require.NoError(t, err)
+	require.False(t, *d.Observations[0].Preliminary)
+	require.Nil(t, d.Observations[0].DerivedFromPreliminary)
+	require.True(t, *d.Observations[1].DerivedFromPreliminary)
+	require.True(t, *d.Observations[1].Base.Preliminary)
+	require.False(t, *d.Observations[2].DerivedFromPreliminary)
+	require.False(t, *d.Observations[2].Base.Preliminary)
+	require.True(t, *d.Observations[3].DerivedFromPreliminary)
+	require.True(t, *d.Observations[3].Base.Preliminary)
+
+	r = earningsSample()
 	r.Observations[0].Value = nil
 	r.Observations[0].RawValue = ""
 	r.Observations[0].FetchedAt = time.Time{}
 	r.Observations[0].YoY = nil
 	r.Observations[0].Change = nil
+	r.Observations[0].MoM = nil
 	d, err = EarningsHours(r)
 	require.NoError(t, err)
 	require.Nil(t, d.Observations[0].Preliminary)
 	require.Nil(t, d.Observations[0].FetchedAt)
 	require.Equal(t, "current_value_missing", *d.Observations[2].MissingReason)
+	require.Nil(t, d.Observations[1].DerivedFromPreliminary)
+	require.Nil(t, d.Observations[2].DerivedFromPreliminary)
+	require.Nil(t, d.Observations[3].DerivedFromPreliminary)
 }
 
 func TestLaborAdaptersRejectBadInputs(t *testing.T) {

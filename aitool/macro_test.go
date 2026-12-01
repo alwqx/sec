@@ -328,3 +328,55 @@ func TestMacroSchema(t *testing.T) {
 func TestMacroSource(t *testing.T) {
 	require.Equal(t, "中国人民银行、unknown.example.com", macroSource([]string{"https://www.pbc.gov.cn/a", "https://unknown.example.com/b", "https://www.pbc.gov.cn/c", "://bad"}))
 }
+
+func TestMacroSeriesPreliminary(t *testing.T) {
+	boolPtr := func(v bool) *bool { return &v }
+	dataset := func() *macrodata.Dataset {
+		return &macrodata.Dataset{
+			Region: "US",
+			Series: []macrodata.Series{
+				{ID: "us.payrolls.level", Indicator: "payrolls", Measure: "level", Unit: "jobs_thousand", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: "CES0000000001"},
+				{ID: "us.payrolls.monthly_change", Indicator: "payrolls", Measure: "monthly_change", Unit: "jobs_thousand", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "derived", Definition: "CES0000000001", Formula: ptrText("current_level - base_level")},
+			},
+			Observations: []macrodata.Observation{
+				// 2026-07: 两端均非初步值
+				{SeriesID: "us.payrolls.level", Period: "202607", Value: ptrTo(158882), Preliminary: boolPtr(false)},
+				{SeriesID: "us.payrolls.monthly_change", Period: "202607", Value: ptrTo(-10), DerivedFromPreliminary: boolPtr(false)},
+				// 2026-08: 仅基期初步（模拟）
+				{SeriesID: "us.payrolls.level", Period: "202608", Value: ptrTo(159015), Preliminary: boolPtr(false)},
+				{SeriesID: "us.payrolls.monthly_change", Period: "202608", Value: ptrTo(133), DerivedFromPreliminary: boolPtr(true)},
+				// 2026-09: 当期初步
+				{SeriesID: "us.payrolls.level", Period: "202609", Value: ptrTo(159044), Preliminary: boolPtr(true)},
+				{SeriesID: "us.payrolls.monthly_change", Period: "202609", Value: ptrTo(29), DerivedFromPreliminary: boolPtr(true)},
+			},
+		}
+	}
+	source := &fakeMacro{export: func(MacroQuery) (*macrodata.Dataset, error) { return dataset(), nil }}
+
+	// 不过滤序列：同时保留官方 preliminary 与计算 derived_from_preliminary。
+	result, data, err := callMacroJSON(t, source, `{"indicator":"cn.cpi"}`)
+	require.NoError(t, err)
+	require.Len(t, data.Rows, 3)
+	require.True(t, data.Rows[0].Preliminary)
+	require.True(t, data.Rows[0].DerivedFromPreliminary)
+	require.False(t, data.Rows[1].Preliminary)
+	require.True(t, data.Rows[1].DerivedFromPreliminary)
+	require.False(t, data.Rows[2].Preliminary)
+	require.False(t, data.Rows[2].DerivedFromPreliminary)
+	notes := strings.Join(result.Notes, "\n")
+	require.Contains(t, notes, "preliminary 为 true")
+	require.Contains(t, notes, "derived_from_preliminary 为 true")
+
+	// 仅筛选计算序列 monthly_change：仍透传 derived_from_preliminary，不再丢失初值口径。
+	result, data, err = callMacroJSON(t, source, `{"indicator":"cn.cpi","series":["monthly_change"]}`)
+	require.NoError(t, err)
+	require.Len(t, data.Series, 1)
+	require.False(t, data.Rows[0].Preliminary)
+	require.True(t, data.Rows[0].DerivedFromPreliminary)
+	require.False(t, data.Rows[1].Preliminary)
+	require.True(t, data.Rows[1].DerivedFromPreliminary)
+	require.False(t, data.Rows[2].DerivedFromPreliminary)
+	notes = strings.Join(result.Notes, "\n")
+	require.NotContains(t, notes, "preliminary 为 true 的一期是初值")
+	require.Contains(t, notes, "derived_from_preliminary 为 true")
+}
