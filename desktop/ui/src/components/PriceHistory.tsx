@@ -5,7 +5,7 @@ import ResourceState from './ResourceState'
 import CandlestickChart from './CandlestickChart'
 import { frequencies, marketToday, monthsAgo, rangeLabel, type Frequency } from '../marketDate'
 
-const adjustments = { bfq: '不复权', qfq: '前复权', hfq: '后复权' }
+const adjustments = { bfq: '不复权', ratio: '等比前复权', qfq: '前复权', hfq: '后复权' }
 const maPeriods = [5, 10, 20, 60]
 type Adjustment = keyof typeof adjustments
 
@@ -69,7 +69,7 @@ function LoadedHistory({ code }: { code: string }) {
     <div className="segmented" role="group" aria-label="K 线周期">{(Object.keys(frequencies) as Frequency[]).map(item => <button key={item} aria-pressed={freq === item} onClick={() => changeFreq(item)}>{frequencies[item].title}</button>)}</div>
     <div className="history-shortcuts" aria-label="历史行情快捷区间">{frequencies[freq].ranges.map(months => <button key={months} onClick={() => quickRange(months)}>{rangeLabel(months)}</button>)}</div>
     {validation && <p className="error" role="alert">{validation}</p>}
-    <p className="data-note">{filters.begin} 至 {filters.end} · {adjustments[filters.fq]} · {frequencies[freq].short} K 线；休市日无记录。前复权／后复权仅影响历史行情，实时行情仍为实际报价。</p>
+    <p className="data-note">{filters.begin} 至 {filters.end} · {adjustments[filters.fq]} · {frequencies[freq].short} K 线；休市日无记录。等比前复权按每次除权除息的比例缩放更早的价格，涨跌幅不受分红拆股影响，港股 ETF、指数等没有复权因子时不可用；前复权按金额减去分红，和东方财富网站一致。复权仅影响历史行情，实时行情仍为实际报价。</p>
     <div className="history-indicators" role="group" aria-label="技术指标"><span className="data-note">指标</span>{[...maPeriods.map(period => `MA${period}`), 'BOLL'].map(name => <label key={name}><input type="checkbox" checked={shown.includes(name)} onChange={() => toggle(name)} />{name === 'BOLL' ? 'BOLL(20,2)' : name}</label>)}</div>
     <ResourceState {...resource} retry={resource.reload} />
     {resource.data?.source_note && <p className="data-note">{resource.data.source_note}</p>}

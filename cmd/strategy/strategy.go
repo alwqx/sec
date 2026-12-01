@@ -173,7 +173,7 @@ type analysis struct {
 const defaultDays = 250
 
 // fetchOHLCV 查询区间行情，并往前多取预热数据，预热长度和 Desktop 技术分析一致。回测使用等比前复权价格，避免除权日出现虚假的涨跌，
-// 老股票往前很多年也不会出现非正的价格；Desktop 回测暂时还用前复权或后复权，结果会有差异。
+// 老股票往前很多年也不会出现非正的价格；Desktop 回测默认前复权，选等比前复权时和这里一致。
 func fetchOHLCV(cmd *cobra.Command, code string, required int) (*analysis, error) {
 	freqText, _ := cmd.Flags().GetString("freq")
 	freq, err := eastmoney.ParseFreq(freqText)

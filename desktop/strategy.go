@@ -194,7 +194,7 @@ func backtestNote(code string, query historyQuery) string {
 	case query.freq != eastmoney.FreqDay:
 		return "回测只支持日线。"
 	case query.fqt == eastmoney.QuoteFQTDefault:
-		return "回测需要复权价格，不复权价格在除权日会出现虚假的涨跌，请选择前复权或后复权。"
+		return "回测需要复权价格，不复权价格在除权日会出现虚假的涨跌，请选择等比前复权、前复权或后复权。"
 	}
 	return ""
 }
@@ -224,7 +224,8 @@ func (s *desktopServer) handleStrategy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.ErrorContext(ctx, "查询技术分析行情失败", "error", err)
-		writeError(w, http.StatusBadGateway, historyErrorMessage(err))
+		status, message := historyError(err, history.fqt)
+		writeError(w, status, message)
 		return
 	}
 	quotes := make([]*eastmoney.Quote, 0, len(fetched.Quotes))

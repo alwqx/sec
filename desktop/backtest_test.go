@@ -77,3 +77,14 @@ func TestStrategyBacktestNotes(t *testing.T) {
 		gock.Off()
 	}
 }
+
+// 等比前复权的日线也可以回测。
+func TestStrategyBacktestRatio(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(200).
+		BodyString(`var sh600036qfq={"total":1,"data":[{"d":"1900-01-01", "f":"1"}]}`)
+	mockStrategyCloses([]float64{10, 9.5, 9.2, 9, 8.8, 9, 9.3, 9.6, 9.9, 10.1})
+	data := backtestRequest(t, "code=SH600036&fq=ratio")
+	require.NotNil(t, data.Backtest, data.BacktestNote)
+	require.Len(t, data.Backtest.Trades, 1)
+}

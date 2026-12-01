@@ -25,7 +25,7 @@ sec strategy ma 600036 -b 20210101 -e 20251231 --backtest   # 指定区间并回
 sec quote-history 600036 --freq week --json
 ```
 
-`sec quote -r` 和 `sec kline --ma`、`--boll` 不能和 `--json` 同时使用。`sec kline`、`sec quote-history`、`sec strategy` 用 `--freq day|week|month` 选择周期，周线和月线的日期是该周期最后一个交易日。`sec strategy` 的周期参数必须大于 0，K 线少于最长周期时报数据不足。
+`sec quote -r` 和 `sec kline --ma`、`--boll` 不能和 `--json` 同时使用。`sec kline`、`sec quote-history`、`sec strategy` 用 `--freq day|week|month` 选择周期，周线和月线的日期是该周期最后一个交易日。`sec kline`、`sec quote-history` 用 `-f`／`--fq` 选择复权方式：`bfq` 不复权（默认）、`ratio` 等比前复权（按每次除权除息的比例缩放更早的价格，涨跌幅和回撤不受分红拆股影响，港股 ETF、港股指数等新浪没有复权因子时报错，见[复权口径](adjust.md)）、`qfq` 前复权（和东方财富网站一致，按金额减去分红）、`hfq` 后复权；其他值报错。`sec strategy` 的周期参数必须大于 0，K 线少于最长周期时报数据不足。
 
 `sec strategy` 用 `--begin/-b`、`--end/-e`（YYYYMMDD）指定区间，默认结束于今天、往前 250 个日历日（周线、月线按周期放大）。区间之前会多取预热数据（至少一年，长周期按周期放大），所以 `ma -s 200` 这类长周期也能从区间第一天就有值；预热数据和预热期的信号不输出。
 

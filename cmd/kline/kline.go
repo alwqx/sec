@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alwqx/sec/cmd/internal/fq"
 	"github.com/alwqx/sec/hkstock"
 	"github.com/alwqx/sec/indicator"
 	"github.com/alwqx/sec/provider/eastmoney"
@@ -95,7 +96,7 @@ func KLineHandler(cmd *cobra.Command, args []string) error {
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		result, err := history.Get(cmd.Context(), req)
 		if err != nil {
-			return err
+			return fq.Explain(err, req.FQT, sec.ExCode, sec.Name)
 		}
 		if result.Note != "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), result.Note)
@@ -132,14 +133,15 @@ func KLineHandler(cmd *cobra.Command, args []string) error {
 	}()
 	wg.Wait()
 
+	// 先报行情错误：等比复权做不了时的提示比公司资料的错误更有用。
+	if err2 != nil {
+		slog.Error("failed GetQuoteHistory", "code", req.Code, "error", err2)
+		return fq.Explain(err2, req.FQT, sec.ExCode, sec.Name)
+	}
+
 	if err1 != nil {
 		slog.Error("failed sina.Profile", "code", sec.Code, "error", err1)
 		return err1
-	}
-
-	if err2 != nil {
-		slog.Error("failed GetQuoteHistory", "code", req.Code, "error", err2)
-		return err2
 	}
 	quotes := result.Quotes
 	if result.Note != "" {
@@ -250,7 +252,7 @@ func usKline(cmd *cobra.Command, sec *sina.BasicSecurity, req *eastmoney.GetQuot
 	}()
 	wg.Wait()
 	if err != nil {
-		return err
+		return fq.Explain(err, req.FQT, sec.ExCode, sec.Name)
 	}
 	if result.Note != "" {
 		fmt.Fprintln(cmd.ErrOrStderr(), result.Note)

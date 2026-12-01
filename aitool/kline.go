@@ -176,7 +176,7 @@ func callKlineSummary(ctx context.Context, input json.RawMessage) (*Result, erro
 	}
 	switch {
 	case errors.Is(err, history.ErrRangeNotCovered) && fqName == "ratio":
-		return nil, Inputf("等比复权要用到区间之后直到最新的日线，K 线备用数据只有最近 1023 根（约 4 年），请把开始日期改到近 4 年内，或改用 fq=bfq：%v", err)
+		return nil, Inputf("东方财富暂不可用，等比复权改用新浪备用日线计算，备用数据只有最近 1023 根日线（约 4 年），请把开始日期改到近 4 年内，或改用 fq=bfq：%v", err)
 	case errors.Is(err, history.ErrRangeNotCovered):
 		return nil, Inputf("K 线备用数据覆盖不了这个区间，请缩短区间后重试：%v", err)
 	case errors.Is(err, sina.ErrNoAdjustFactors):
