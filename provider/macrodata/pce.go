@@ -29,7 +29,7 @@ func PCE(result *fred.PCEResult) (*Dataset, error) {
 	for _, o := range result.Observations {
 		items = append(items, periodicObservation{current: point(o.PCEValue), yearAgo: point(o.YoYBase), previous: point(o.MoMBase), yoy: o.YoY, change: o.MoM, note: o.Note})
 	}
-	s := Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Measure: "index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "price-index", IndexBase: result.IndexBase, Definition: id, ValueOrigin: "official"}
+	s := attrUSPCE.apply(Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Measure: "index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "price-index", IndexBase: result.IndexBase, Definition: id, ValueOrigin: "official"})
 	err = appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{})
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func RealPCE(result *fred.RealPCEResult) (*Dataset, error) {
 	for _, o := range result.Observations {
 		items = append(items, periodicObservation{current: point(o.RealPCEValue), yearAgo: point(o.YoYBase), previous: point(o.MoMBase), yoy: o.YoY, change: o.MoM, note: o.Note})
 	}
-	s := Series{ID: "us.real-pce." + result.Component, Indicator: "real-pce", Measure: "level", Unit: "USD_billion", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "real-chained", ReferenceYear: &result.ReferenceYear, Annualized: true, ComponentsAdditive: &result.ComponentsAdditive, Definition: id, ValueOrigin: "official"}
+	s := attrUSRealPCE.apply(Series{ID: "us.real-pce." + result.Component, Indicator: "real-pce", Measure: "level", Unit: "USD_billion", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "real-chained", ReferenceYear: &result.ReferenceYear, Annualized: true, ComponentsAdditive: &result.ComponentsAdditive, Definition: id, ValueOrigin: "official"})
 	err = appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{})
 	if err != nil {
 		return nil, err

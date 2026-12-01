@@ -43,7 +43,7 @@ func EFFR(result *nyfed.EFFRResult) (*Dataset, error) {
 			{"rate", "percent", &item.RatePercent}, {"previous_observation_change", "basis_points", item.ChangeBasisPoints},
 		} {
 			id := "us.effr." + method + "." + spec.measure
-			s := Series{ID: id, Indicator: "effr", Measure: spec.measure, Unit: spec.unit, Frequency: "daily", PeriodBasis: "overnight-transaction-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: item.Methodology}
+			s := attrUSEFFR.apply(Series{ID: id, Indicator: "effr", Measure: spec.measure, Unit: spec.unit, Frequency: "daily", PeriodBasis: "overnight-transaction-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: item.Methodology})
 			o := Observation{SeriesID: id, Period: date.Format("20060102"), Value: spec.value, SourceSeriesID: result.SeriesID, Source: text(result.SourceURL), FetchedAt: timestamp(item.FetchedAt), PublishedAt: item.PublishedAt, RevisionIndicator: item.RevisionIndicator, DataVersion: "current_visible_revision"}
 			reason := "previous_observation_missing"
 			if spec.measure == "previous_observation_change" {

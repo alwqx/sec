@@ -42,7 +42,7 @@ func CNPrices(items []nbs.Observation, indicator, begin, end string) (*Dataset, 
 			}
 			indexReason, changeReason = "source_series_unavailable", "source_series_unavailable"
 		}
-		base := Series{Indicator: indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "price-index", ValueOrigin: "official", Definition: definition, Coverage: coverage}
+		base := attrNBSData.apply(Series{Indicator: indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "price-index", ValueOrigin: "official", Definition: definition, Coverage: coverage})
 		observation := func() Observation {
 			return Observation{Period: item.Period, SourceSeriesID: item.SeriesID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), DataVersion: "current_visible_revision", Note: item.Note}
 		}

@@ -380,3 +380,66 @@ func TestMacroSeriesPreliminary(t *testing.T) {
 	require.NotContains(t, notes, "preliminary 为 true 的一期是初值")
 	require.Contains(t, notes, "derived_from_preliminary 为 true")
 }
+
+func TestMacroSeriesAttributionAndCopyright(t *testing.T) {
+	narCopyright := "Copyright, 2016, National Association of Realtors. FRED: Reprinted with permission. Copyrighted: Citation Required."
+	// 1. 异构序列（新房 Census/HUD vs 成屋 NAR）：优先使用规范 Publisher/Distributor/Copyright，不再只映射为 FRED，且不截断 NAR 版权声明。
+	housingSource := &fakeMacro{export: func(MacroQuery) (*macrodata.Dataset, error) {
+		fredURL := "https://fred.stlouisfed.org/graph/fredgraph.csv?id=HSN1F,EXHOSLUSM495S"
+		return &macrodata.Dataset{
+			Region: "US",
+			Series: []macrodata.Series{
+				{ID: "us.housing.new-sales.level", Indicator: "new-sales", Measure: "level", Unit: "housing_units_thousand", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: "HSN1F", Publisher: "美国人口普查局（U.S. Census Bureau）、美国住房和城市发展部（HUD）", Distributor: "圣路易斯联储 FRED", Copyright: "Public Domain: Citation Requested"},
+				{ID: "us.housing.existing-sales.level", Indicator: "existing-sales", Measure: "level", Unit: "housing_units", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: "EXHOSLUSM495S", Publisher: "全美房地产经纪人协会（National Association of Realtors, NAR）", Distributor: "圣路易斯联储 FRED", Copyright: narCopyright},
+			},
+			Observations: []macrodata.Observation{
+				{SeriesID: "us.housing.new-sales.level", Period: "202609", Value: ptrTo(738), Source: &fredURL},
+				{SeriesID: "us.housing.existing-sales.level", Period: "202609", Value: ptrTo(4060000), Source: &fredURL},
+			},
+		}, nil
+	}}
+	result, data, err := callMacroJSON(t, housingSource, `{"indicator":"cn.cpi"}`)
+	require.NoError(t, err)
+	require.Equal(t, "美国人口普查局（U.S. Census Bureau）、美国住房和城市发展部（HUD）（分发：圣路易斯联储 FRED）、全美房地产经纪人协会（National Association of Realtors, NAR）（分发：圣路易斯联储 FRED）", result.Source)
+	require.Equal(t, "圣路易斯联储 FRED", data.Distributor, "所有序列相同的 distributor 提升到 data 顶层")
+	require.Empty(t, data.Publisher, "序列 publisher 不同时保留在各序列上")
+	require.Empty(t, data.Copyright, "序列 copyright 不同时保留在各序列上")
+	require.Equal(t, narCopyright, data.Series[1].Copyright)
+	notes := strings.Join(result.Notes, "\n")
+	require.Contains(t, notes, "版权与引用："+narCopyright, "超过 100 字符的版权声明不得被截断")
+
+	// 仅筛选 existing-sales 时，全部序列署名一致，提升到 data 顶层，且来源不含被筛掉的 Census/HUD。
+	result, data, err = callMacroJSON(t, housingSource, `{"indicator":"cn.cpi","series":["existing-sales"]}`)
+	require.NoError(t, err)
+	require.Equal(t, "全美房地产经纪人协会（National Association of Realtors, NAR）（分发：圣路易斯联储 FRED）", result.Source)
+	require.Equal(t, "全美房地产经纪人协会（National Association of Realtors, NAR）", data.Publisher)
+	require.Equal(t, narCopyright, data.Copyright)
+	require.Empty(t, data.Series[0].Publisher)
+
+	// 2. 海关总署货物贸易托管在 fdi.mofcom.gov.cn 时，使用规范 Publisher=海关总署，不再被域名粗略映射为商务部；无观测的事件窗口仍能给出机构署名。
+	customsSource := &fakeMacro{export: func(q MacroQuery) (*macrodata.Dataset, error) {
+		if q.Command == "rrr" {
+			return &macrodata.Dataset{
+				Region: "CN",
+				Series: []macrodata.Series{{ID: "cn.rrr.change_lower", Measure: "change_lower", Frequency: "event", ValueOrigin: "official", Publisher: "中国人民银行", Copyright: "中国人民银行公开统计与政策公告；引用须注明来源为中国人民银行（www.pbc.gov.cn）。"}},
+			}, nil
+		}
+		fdiURL := "https://fdi.mofcom.gov.cn/cipa-api/statistics/web/get?id=1"
+		return &macrodata.Dataset{
+			Region: "CN",
+			Series: []macrodata.Series{{ID: "cn.goods-trade.cny.total.level", Measure: "level", Frequency: "monthly", ValueOrigin: "official", Publisher: "海关总署", Distributor: "商务部投资促进事务局"}},
+			Observations: []macrodata.Observation{
+				{SeriesID: "cn.goods-trade.cny.total.level", Period: "202608", Value: ptrTo(37500), Source: &fdiURL},
+			},
+		}, nil
+	}}
+	result, data, err = callMacroJSON(t, customsSource, `{"indicator":"cn.cpi"}`)
+	require.NoError(t, err)
+	require.Equal(t, "海关总署（分发：商务部投资促进事务局）", result.Source)
+	require.Equal(t, "海关总署", data.Publisher)
+	require.Equal(t, "商务部投资促进事务局", data.Distributor)
+
+	result, _, err = callMacroJSON(t, customsSource, `{"indicator":"cn.rrr"}`)
+	require.NoError(t, err)
+	require.Equal(t, "中国人民银行", result.Source, "窗口无观测时仍从序列元数据保留发布机构")
+}

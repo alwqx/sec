@@ -106,7 +106,7 @@ func LPR(items []pbc.LPRObservation, begin, end string) (*Dataset, error) {
 			if !released {
 				rate.Note = item.Note
 			}
-			if err := d.appendNBSReason(cnRateSeries("cn.lpr."+tenor.id+".rate", "lpr."+tenor.id, "rate", "percent", "monthly", "month", tenor.name, coverage), rate, false, "", missing); err != nil {
+			if err := d.appendNBSReason(attrLPR.apply(cnRateSeries("cn.lpr."+tenor.id+".rate", "lpr."+tenor.id, "rate", "percent", "monthly", "month", tenor.name, coverage)), rate, false, "", missing); err != nil {
 				return nil, err
 			}
 			if tenor.change != nil {
@@ -138,7 +138,7 @@ func LPR(items []pbc.LPRObservation, begin, end string) (*Dataset, error) {
 			case tenor.change == nil:
 				change.Note = item.Note
 			}
-			s := cnRateSeries("cn.lpr."+tenor.id+".change", "lpr."+tenor.id, "previous_month_change", "basis_points", "monthly", "month", tenor.name+"相邻月变化", coverage)
+			s := attrLPR.apply(cnRateSeries("cn.lpr."+tenor.id+".change", "lpr."+tenor.id, "previous_month_change", "basis_points", "monthly", "month", tenor.name+"相邻月变化", coverage))
 			s.ValueOrigin, s.Formula, s.ChangeMethod = "derived", text("(current_rate - previous_month_rate) * 100"), "difference-of-adjacent-monthly-releases"
 			if err := d.appendNBSReason(s, change, false, "", reason); err != nil {
 				return nil, err
@@ -161,8 +161,8 @@ func ReverseRepo(result *pbc.ReverseRepoResult) (*Dataset, error) {
 		return nil, err
 	}
 	coverage := "人民银行公开市场7天逆回购操作利率调整公告，2024年7月固定利率机制以来；每条观测是一次调整，不展开成日度利率"
-	rate := cnRateSeries("cn.reverse-repo.7d.rate", "reverse-repo.7d", "rate", "percent", "event", "effective-date", "7天期逆回购操作利率", coverage)
-	change := cnRateSeries("cn.reverse-repo.7d.change", "reverse-repo.7d", "adjustment_change", "basis_points", "event", "effective-date", "7天期逆回购操作利率调整幅度", coverage)
+	rate := attrReverseRepo.apply(cnRateSeries("cn.reverse-repo.7d.rate", "reverse-repo.7d", "rate", "percent", "event", "effective-date", "7天期逆回购操作利率", coverage))
+	change := attrReverseRepo.apply(cnRateSeries("cn.reverse-repo.7d.change", "reverse-repo.7d", "adjustment_change", "basis_points", "event", "effective-date", "7天期逆回购操作利率调整幅度", coverage))
 	change.ValueOrigin, change.Formula = "derived", text("(rate - previous_rate) * 100")
 	d.Series = append(d.Series, rate, change)
 	previous := result.PreviousEvent
@@ -217,7 +217,7 @@ func ReverseRepoHistory(result *pbc.ReverseRepoHistoryResult) (*Dataset, error) 
 	if err != nil {
 		return nil, err
 	}
-	s := cnRateSeries("cn.reverse-repo-history.7d.awarded_rate", "reverse-repo-history.7d", "awarded_rate", "percent", "event", "publication-date", "7天期逆回购中标利率", "固定利率机制前逐次公开市场操作的中标利率；不是政策利率调整事件，未操作的日期没有观测")
+	s := attrReverseRepoHistory.apply(cnRateSeries("cn.reverse-repo-history.7d.awarded_rate", "reverse-repo-history.7d", "awarded_rate", "percent", "event", "publication-date", "7天期逆回购中标利率", "固定利率机制前逐次公开市场操作的中标利率；不是政策利率调整事件，未操作的日期没有观测"))
 	d.Series = append(d.Series, s)
 	seen := map[string]bool{}
 	for _, event := range result.Events {
@@ -225,7 +225,7 @@ func ReverseRepoHistory(result *pbc.ReverseRepoHistoryResult) (*Dataset, error) 
 		if err := validatePeriod(period, "event"); err != nil {
 			return nil, err
 		}
-		if event.SourceURL == "" || event.Term != "7天" || event.RatePercent < 0 {
+		if event.SourceURL == "" || event.Term != "7天" || event.RatePercent < 0 || (event.Publisher != "" && event.Publisher != publisherPBCOMO) || (event.Host != "" && event.Host != distributorChinaMoney) {
 			return nil, fmt.Errorf("逆回购操作缺少来源或期限不符: %s", event.PublicationDate)
 		}
 		// 源时间是北京时间，精确到分钟，且须和公布日一致。
@@ -263,8 +263,8 @@ func RRR(result *pbc.RRRResult) (*Dataset, error) {
 		return nil, err
 	}
 	coverage := "人民币法定存款准备金率调整幅度，负值为下调；区间幅度不取均值，不代表每家银行的具体幅度，也不是准备金率水平"
-	lower := cnRateSeries("cn.rrr.change_lower", "rrr", "change_lower", "percentage_points", "event", "effective-date", "调整幅度下界", coverage)
-	upper := cnRateSeries("cn.rrr.change_upper", "rrr", "change_upper", "percentage_points", "event", "effective-date", "调整幅度上界", coverage)
+	lower := attrRRR.apply(cnRateSeries("cn.rrr.change_lower", "rrr", "change_lower", "percentage_points", "event", "effective-date", "调整幅度下界", coverage))
+	upper := attrRRR.apply(cnRateSeries("cn.rrr.change_upper", "rrr", "change_upper", "percentage_points", "event", "effective-date", "调整幅度上界", coverage))
 	d.Series = append(d.Series, lower, upper)
 	seen := map[string]bool{}
 	for _, event := range result.Events {
@@ -327,7 +327,7 @@ func CNTreasury(result *chinabond.GetChinaBondResp, source string, fetchedAt tim
 		{"30y", func(i *chinabond.ChinaBondItem) string { return i.ThirtyYear }},
 	}
 	for _, tenor := range tenors {
-		d.Series = append(d.Series, cnRateSeries("cn.treasury."+tenor.id+".yield", "treasury."+tenor.id, "yield_to_maturity", "percent", "daily", "valuation-date", "中债国债收益率曲线"+tenor.id+"到期收益率", "中债国债收益率曲线（qxmc=1）；无记录的日期不补"))
+		d.Series = append(d.Series, attrChinaBond.apply(cnRateSeries("cn.treasury."+tenor.id+".yield", "treasury."+tenor.id, "yield_to_maturity", "percent", "daily", "valuation-date", "中债国债收益率曲线"+tenor.id+"到期收益率", "中债国债收益率曲线（qxmc=1）；无记录的日期不补")))
 	}
 	items := append([]*chinabond.ChinaBondItem{}, result.HeList...)
 	for _, item := range items {

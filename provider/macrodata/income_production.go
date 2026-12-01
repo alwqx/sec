@@ -25,7 +25,7 @@ func RealIncome(result *fred.RealIncomeResult) (*Dataset, error) {
 	for _, o := range result.Observations {
 		items = append(items, periodicObservation{current: point(o.RealIncomeValue), yearAgo: point(o.YoYBase), previous: point(o.MoMBase), yoy: o.YoY, change: o.MoM, note: o.Note})
 	}
-	s := Series{ID: "us.real-income", Indicator: "real-income", Measure: "level", Unit: "USD_billion", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "real-chained", ReferenceYear: &result.ReferenceYear, Annualized: true, ValueOrigin: "official", Definition: result.SeriesID, Coverage: "实际可支配个人收入总量（税后、扣除价格影响），非人均"}
+	s := attrUSRealIncome.apply(Series{ID: "us.real-income", Indicator: "real-income", Measure: "level", Unit: "USD_billion", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "real-chained", ReferenceYear: &result.ReferenceYear, Annualized: true, ValueOrigin: "official", Definition: result.SeriesID, Coverage: "实际可支配个人收入总量（税后、扣除价格影响），非人均"})
 	if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{}); err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func Production(result *fred.ProductionResult) (*Dataset, error) {
 		return nil, err
 	}
 	points := result.Indicator == "capacity-utilization"
-	s := Series{ID: "us." + result.Indicator + "." + result.Sector, Indicator: result.Indicator, Measure: "index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "volume-index", ValueOrigin: "official", Definition: id, Coverage: result.Coverage, IndexBase: "2017=100", ReferenceYear: result.ReferenceYear}
+	s := attrUSProduction.apply(Series{ID: "us." + result.Indicator + "." + result.Sector, Indicator: result.Indicator, Measure: "index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "volume-index", ValueOrigin: "official", Definition: id, Coverage: result.Coverage, IndexBase: "2017=100", ReferenceYear: result.ReferenceYear})
 	if points {
 		if result.ChangeUnit != "percentage-points" || result.ReferenceYear != nil {
 			return nil, fmt.Errorf("利用率必须使用百分点变化，不设置指数参考年")

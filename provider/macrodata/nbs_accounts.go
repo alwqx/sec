@@ -50,7 +50,7 @@ func CNGDP(result *nbs.GDPResult) (*Dataset, error) {
 		if !ok {
 			return nil, fmt.Errorf("GDP缺少序列: %s", spec.key)
 		}
-		s := Series{ID: "cn.gdp." + spec.measure, Indicator: "gdp", Measure: spec.measure, Unit: spec.unit, Frequency: "quarterly", PeriodBasis: "quarter", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: spec.price, ValueOrigin: "official", Definition: strings.TrimSpace(source.SeriesName), Coverage: strings.TrimSpace(source.Annotation)}
+		s := attrNBSData.apply(Series{ID: "cn.gdp." + spec.measure, Indicator: "gdp", Measure: spec.measure, Unit: spec.unit, Frequency: "quarterly", PeriodBasis: "quarter", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: spec.price, ValueOrigin: "official", Definition: strings.TrimSpace(source.SeriesName), Coverage: strings.TrimSpace(source.Annotation)})
 		if spec.cumulative {
 			s.PeriodBasis = "year-to-date"
 		}
@@ -130,7 +130,7 @@ func Household(result *nbs.HouseholdResult) (*Dataset, error) {
 		if !ok || source.PriceBasis != spec.sourceBasis {
 			return nil, fmt.Errorf("居民收支序列口径不符合统一导出契约: %s", spec.key)
 		}
-		d.Series = append(d.Series, Series{ID: spec.id, Indicator: spec.indicator, Measure: spec.measure, Unit: spec.unit, Frequency: "quarterly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: spec.price, ValueOrigin: "official", Definition: strings.TrimSpace(source.SeriesName), Coverage: result.Population + "人均平均数；" + result.SurveyMethod + "；不是中位数或部门总额", Survey: result.SurveyMethod})
+		d.Series = append(d.Series, attrNBSData.apply(Series{ID: spec.id, Indicator: spec.indicator, Measure: spec.measure, Unit: spec.unit, Frequency: "quarterly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: spec.price, ValueOrigin: "official", Definition: strings.TrimSpace(source.SeriesName), Coverage: result.Population + "人均平均数；" + result.SurveyMethod + "；不是中位数或部门总额", Survey: result.SurveyMethod}))
 	}
 	seen := map[string]bool{}
 	for _, item := range result.Observations {
@@ -217,7 +217,7 @@ func CNInvestment(result *nbs.InvestmentResult, begin, end string) (*Dataset, er
 			measure, unit, note string
 			value               *float64
 		}{{"ytd_level", "CNY_100_million", levelNote, item.YTDAmount}, {"ytd_yoy_percent", "percent", growthNote, item.YTDGrowth}} {
-			s := Series{ID: "cn.investment." + key + "." + spec.measure, Indicator: "investment." + item.Sector, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: "official-monthly-release", Coverage: coverage[key]}
+			s := attrNBSReleases.apply(Series{ID: "cn.investment." + key + "." + spec.measure, Indicator: "investment." + item.Sector, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: "official-monthly-release", Coverage: coverage[key]})
 			o := Observation{Period: item.Period, Value: spec.value, Source: text(item.Source), PublishedAt: item.PublishedAt, RevisionID: item.HistoricalVersion, DataVersion: "current_visible_revision", Note: spec.note}
 			if item.FetchedAt != nil {
 				o.FetchedAt = timestamp(*item.FetchedAt)
@@ -278,7 +278,7 @@ func CNEnterprise(result *nbs.EnterpriseResult, begin, end string) (*Dataset, er
 			measure, unit, sourceID, name string
 			value                         *float64
 		}{{level, "CNY_100_million", metric.ValueSeries.ID, metric.ValueSeries.Name, item.Value}, {change, "percent", metric.GrowthSeries.ID, metric.GrowthSeries.Name, item.YoY}} {
-			s := Series{ID: prefix + "." + spec.measure, Indicator: "enterprise." + item.Metric, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: strings.TrimSpace(spec.name), Coverage: item.SurveyScope}
+			s := attrNBSData.apply(Series{ID: prefix + "." + spec.measure, Indicator: "enterprise." + item.Metric, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: strings.TrimSpace(spec.name), Coverage: item.SurveyScope})
 			o := Observation{Period: item.Period, Value: spec.value, AsOfDate: item.AsOfDate, SourceSeriesID: spec.sourceID, Source: text(result.Source), FetchedAt: timestamp(result.FetchedAt), PublishedAt: item.PublishedAt, RevisionID: result.HistoricalVersion, DataVersion: "current_visible_revision"}
 			missingReason := reason
 			// provider的整行备注说明缺失原因，有值的观测不带；同比不可计算只属于同比。

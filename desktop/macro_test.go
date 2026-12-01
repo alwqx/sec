@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -49,7 +50,33 @@ func TestMacroData(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &dataset))
 	require.NotContains(t, dataset, "original")
 	require.Contains(t, dataset, "series")
+	require.Contains(t, string(dataset["series"]), "美国财政部")
 	require.Contains(t, string(dataset["observations"]), "us.treasury.10y.yield")
+
+	// 删除 original 后，NAR 成屋销售等带版权序列仍完整保留真实发布机构、分发渠道与版权声明。
+	housingCSV, err := os.ReadFile("../provider/fred/testdata/us-housing-sales.csv")
+	require.NoError(t, err)
+	gock.New("https://fred.stlouisfed.org").Get("/graph/fredgraph.csv").MatchParam("id", "HSN1F,EXHOSLUSM495S").Reply(200).BodyString(string(housingCSV))
+	rr = macroRequest(t, "/api/v1/macro/data?region=us&command=housing&component=existing-sales&begin=202608&end=202609&refresh=true")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	dataset = nil
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &dataset))
+	require.NotContains(t, dataset, "original")
+	var series []struct {
+		ID          string `json:"id"`
+		Publisher   string `json:"publisher"`
+		Distributor string `json:"distributor"`
+		SourceURL   string `json:"source_url"`
+		Copyright   string `json:"copyright"`
+	}
+	require.NoError(t, json.Unmarshal(dataset["series"], &series))
+	require.NotEmpty(t, series)
+	for _, s := range series {
+		require.Contains(t, s.Publisher, "National Association of Realtors")
+		require.Equal(t, "圣路易斯联储 FRED", s.Distributor)
+		require.Contains(t, s.SourceURL, "nar.realtor")
+		require.Equal(t, "Copyright, 2016, National Association of Realtors. FRED: Reprinted with permission. Copyrighted: Citation Required.", s.Copyright)
+	}
 }
 
 func TestMacroDataErrors(t *testing.T) {

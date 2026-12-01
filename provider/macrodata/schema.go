@@ -56,6 +56,10 @@ type PolicyEvent struct {
 }
 
 type Series struct {
+	Publisher          string  `json:"publisher"`
+	Distributor        string  `json:"distributor,omitempty"`
+	SourceURL          string  `json:"source_url,omitempty"`
+	Copyright          string  `json:"copyright,omitempty"`
 	Methodology        string  `json:"methodology,omitempty"`
 	ChangeMethod       string  `json:"change_method,omitempty"`
 	TaxBasis           string  `json:"tax_basis,omitempty"`

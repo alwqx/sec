@@ -43,7 +43,7 @@ func CPI(result *bls.CPIResult) (*Dataset, error) {
 		{"sa.mom_percent", "mom_percent", sa, "seasonally-adjusted", true},
 	}
 	for _, spec := range specs {
-		s := Series{ID: "us." + result.Indicator + "." + spec.key, Indicator: result.Indicator, Measure: spec.measure, Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: spec.adjustment, PriceBasis: "price-index", IndexBase: result.IndexBase, Definition: spec.id, ValueOrigin: "official"}
+		s := attrBLSCPI.apply(Series{ID: "us." + result.Indicator + "." + spec.key, Indicator: result.Indicator, Measure: spec.measure, Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: spec.adjustment, PriceBasis: "price-index", IndexBase: result.IndexBase, Definition: spec.id, ValueOrigin: "official"})
 		if spec.derived {
 			s.Unit, s.ValueOrigin, s.Formula = "percent", "derived", text("(current_index / base_index - 1) * 100")
 		}

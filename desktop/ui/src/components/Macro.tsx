@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { macroCatalog, macroData } from '../api'
 import { useResource } from '../hooks/useResource'
-import { observationStatus, preliminaryLabel } from '../macroStatus'
+import { isRestrictedCopyright, observationStatus, preliminaryLabel, seriesAttribution, seriesPublisherShort } from '../macroStatus'
 import type { MacroCatalog, MacroDataset, MacroIndicator, MacroObservation, MacroSeries } from '../types'
 import Bond from './Bond'
 import BondChart from './BondChart'
@@ -85,10 +85,17 @@ function SeriesHistory({ data, series }: { data: MacroDataset; series: MacroSeri
   const rows = useMemo(() => data.observations.filter(item => item.series_id === series.id).sort((a, b) => a.period.localeCompare(b.period)), [data, series.id])
   const unit = unitText(series.unit)
   const hasEvents = rows.some(item => item.event_id)
-  const source = rows[rows.length - 1]?.source
+  const source = [...rows].reverse().find(item => item.source)?.source
+  const attribution = seriesAttribution(series)
+  const restricted = isRestrictedCopyright(series.copyright)
   const pageSize = 30, shown = [...rows].reverse().slice((page - 1) * pageSize, page * pageSize)
   return <section className="page-panel" aria-label="序列走势与明细">
     <div className="section-caption"><span>{seriesName(series)}（{unit}）</span><span>{series.value_origin === 'official' ? '官方值' : '计算值'} · {series.id}</span></div>
+    {attribution && <p className="data-note">发布机构：{attribution}{series.source_url ? ` · 官方说明：${series.source_url}` : ''}</p>}
+    {!attribution && series.source_url && <p className="data-note">官方说明：{series.source_url}</p>}
+    {series.copyright && (restricted
+      ? <div className="macro-copyright-notice" role="note"><strong>版权与引用声明：</strong>{series.copyright}</div>
+      : <p className="data-note">版权与引用说明：{series.copyright}</p>)}
     {series.formula && <p className="data-note">计算方式：{series.formula}</p>}
     {series.coverage && <p className="data-note">范围：{series.coverage}</p>}
     {isEventSeries(data, rows)
@@ -97,7 +104,7 @@ function SeriesHistory({ data, series }: { data: MacroDataset; series: MacroSeri
     <div className="table-scroll"><table className="data-table"><thead><tr><th>所属期</th>{hasEvents && <th>事件</th>}<th>数值</th><th>状态</th><th>公布时间</th><th>说明</th></tr></thead>
       <tbody>{shown.map((item, index) => <tr key={`${item.period}-${item.event_id ?? index}`}><td>{item.period}</td>{hasEvents && <td>{eventText(data, item.event_id)}</td>}<td>{valueText(item.value)}</td><td>{observationStatus(item)}</td><td>{item.published_at ?? item.published_date ?? '—'}</td><td>{item.note || ''}</td></tr>)}</tbody></table></div>
     <Pagination page={page} total={rows.length} hasMore={page * pageSize < rows.length} loading={false} onPage={setPage} />
-    {source && <p className="data-note">来源：{source}</p>}
+    {source && <p className="data-note">抓取来源：{source}</p>}
   </section>
 }
 
@@ -123,10 +130,10 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
     <section className="page-panel" aria-label="序列列表">
       <div className="section-toolbar"><h2>序列</h2><span className="data-note">{data.begin} 至 {data.end} · {withData.length} 条序列 · {data.observations.length} 条观测</span>
         {withData.length > 8 && <input aria-label="筛选序列" placeholder="筛选序列名称" value={filter} onChange={event => onFilter(event.target.value)} />}</div>
-      <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>口径</th></tr></thead>
+      <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>发布机构</th><th>口径</th></tr></thead>
         <tbody>{visible.map(series => { const entry = latest.get(series.id); return <tr key={series.id} aria-selected={series.id === selected?.id}>
-          <td><button className="text-link" aria-pressed={series.id === selected?.id} title={series.id} onClick={() => onSelect(series.id)}>{seriesName(series)}</button></td>
-          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td>{series.value_origin === 'official' ? '官方' : '计算'}</td></tr> })}</tbody></table></div>
+          <td><button className="text-link" aria-pressed={series.id === selected?.id} title={series.id} onClick={() => onSelect(series.id)}>{seriesName(series)}</button>{isRestrictedCopyright(series.copyright) && <span className="macro-copyright-badge">版权声明</span>}</td>
+          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td className="macro-publisher-cell">{seriesPublisherShort(series)}</td><td>{series.value_origin === 'official' ? '官方' : '计算'}</td></tr> })}</tbody></table></div>
       {!visible.length && <div className="empty-state">没有匹配的序列</div>}
     </section>
     {selected && <SeriesHistory key={selected.id} data={data} series={selected} />}

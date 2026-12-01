@@ -14,10 +14,11 @@ func Credit(result *fred.CreditResult) (*Dataset, error) {
 	specs := map[string]struct {
 		indicator, id, frequency, unit, measurement, basis, price, changeUnit, method, methodology string
 		adjusted                                                                                   bool
+		attr                                                                                       attribution
 	}{
-		"bank":         {"bank-credit", "LOANINV", "monthly", "十亿美元", "monthly_average_stock", "pro_rata_average_of_weekly_levels", "current_dollars", "percent", "level_ratio_not_break_adjusted", "current_h8_monthly_levels", true},
-		"standards":    {"lending-standards", "DRTSCILM", "quarterly", "%", "net_tightening_share", "survey_quarter", "not_applicable", "percentage_points", "difference", "sloos_domestic_banks_large_middle_market_ci", false},
-		"debt-service": {"debt-service", "TDSP", "quarterly", "%", "required_payments_to_disposable_income", "calendar_quarter", "not_applicable", "percentage_points", "difference", "credit_bureau_based_dsr", true},
+		"bank":         {"bank-credit", "LOANINV", "monthly", "十亿美元", "monthly_average_stock", "pro_rata_average_of_weekly_levels", "current_dollars", "percent", "level_ratio_not_break_adjusted", "current_h8_monthly_levels", true, attrUSBankCredit},
+		"standards":    {"lending-standards", "DRTSCILM", "quarterly", "%", "net_tightening_share", "survey_quarter", "not_applicable", "percentage_points", "difference", "sloos_domestic_banks_large_middle_market_ci", false, attrUSLendingStandards},
+		"debt-service": {"debt-service", "TDSP", "quarterly", "%", "required_payments_to_disposable_income", "calendar_quarter", "not_applicable", "percentage_points", "difference", "credit_bureau_based_dsr", true, attrUSDebtService},
 	}
 	spec, ok := specs[result.Metric]
 	if !ok || result.SeriesID != spec.id || result.Frequency != spec.frequency || result.Unit != spec.unit || result.Measurement != spec.measurement || result.PeriodBasis != spec.basis || result.PriceBasis != spec.price || result.ChangeUnit != spec.changeUnit || result.ChangeMethod != spec.method || result.Methodology != spec.methodology || result.SeasonallyAdjusted != spec.adjusted || result.LevelAnnualized || result.GrowthAnnualized || result.Definition == "" {
@@ -27,7 +28,7 @@ func Credit(result *fred.CreditResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := Series{ID: "us." + spec.indicator, Indicator: spec.indicator, Measure: "rate", Unit: "percent", Frequency: spec.frequency, PeriodBasis: spec.basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", Definition: spec.id, Coverage: result.Definition, Methodology: result.Methodology, ValueOrigin: "official"}
+	s := spec.attr.apply(Series{ID: "us." + spec.indicator, Indicator: spec.indicator, Measure: "rate", Unit: "percent", Frequency: spec.frequency, PeriodBasis: spec.basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", Definition: spec.id, Coverage: result.Definition, Methodology: result.Methodology, ValueOrigin: "official"})
 	if spec.adjusted {
 		s.SeasonalAdjustment = "seasonally-adjusted"
 	}
@@ -60,7 +61,7 @@ func Investment(result *fred.InvestmentResult) (*Dataset, error) {
 	if result == nil {
 		return nil, fmt.Errorf("投资结果不能为空")
 	}
-	s := Series{ID: "us.investment." + result.Component, Indicator: result.Component, Measure: "level", Unit: "housing_units_thousand", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Annualized: true, ValueOrigin: "official", Definition: result.SeriesID}
+	s := attrUSHousingStarts.apply(Series{ID: "us.investment." + result.Component, Indicator: result.Component, Measure: "level", Unit: "housing_units_thousand", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Annualized: true, ValueOrigin: "official", Definition: result.SeriesID})
 	valid := result.Indicator == "investment" && result.Frequency == "monthly" && result.Measure == "housing_units" && result.PriceBasis == "not_applicable" && result.Unit == "千套（季调折年）" && result.ReferenceYear == nil && result.BEAAccountCode == ""
 	switch result.Component {
 	case "housing-starts":
@@ -71,6 +72,7 @@ func Investment(result *fred.InvestmentResult) (*Dataset, error) {
 		s.Coverage = "签发许可地区获准新建的私人住房单元；非许可证张数，不含无需许可地区"
 	case "equipment":
 		valid = result.Indicator == "equipment_investment" && result.Frequency == "quarterly" && result.Measure == "investment_flow"
+		s = attrUSEquipmentInvestment.apply(s)
 		s.ID, s.Indicator, s.Frequency, s.PeriodBasis, s.Unit = "us.equipment-investment."+result.PriceBasis, "equipment-investment", "quarterly", "quarter", "USD_billion"
 		s.Coverage = "NIPA私人非住宅固定投资中的设备；不含建筑、知识产权产品或家庭耐用品"
 		s.PriceBasis = "nominal"

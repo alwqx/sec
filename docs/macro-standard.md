@@ -87,6 +87,18 @@ sec macro us treasury --begin 20260901 --end 20260930 --standard-json
 | `annualized` | 水平与增速各自标记；US GDP／实际消费／实际收入／企业利润／住宅建设／设备投资／住宅销售／实际贸易水平、实际贸易差额变化和US GDP官方环比年化增速为 true，其余当前序列为 false |
 | `value_origin` | `official` 或 `derived`，不以计算值冒充官方公布值 |
 | `definition`、`formula` | 统计口径标识；计算增速保留公式，官方值公式为 null |
+| `publisher` | 真实统计编制或政策发布机构（必填），如 `国家统计局`、`中国人民银行`、`海关总署`、`全国银行间同业拆借中心`、`中国人民银行公开市场业务操作室`、`中央国债登记结算有限责任公司（中债）`、`美国经济分析局（BEA）`、`美国劳工统计局（BLS）`、`全美房地产经纪人协会（National Association of Realtors, NAR）` 等 |
+| `distributor` | 分发或托管平台（可选，与发布机构相同时省略），如 `圣路易斯联储 FRED`、`中国货币网`、`商务部投资促进事务局`、`商务部数据中心`、`中国人民银行`（授权公布 LPR 目录） |
+| `source_url` | 官方数据目录、统计发布栏目或方法说明页链接（可选），与逐条观测抓取地址 `observations[].source` 互补，当某期报告缺失或窗口内无事件观测时仍可追溯官方说明页 |
+| `copyright` | 经核对的数据版权、使用条款或必需引用声明（可选），在剥离顶层 `original` 后仍保留逐序列署名与使用限制 |
+
+### 逐序列来源、发布机构与版权使用条件
+
+Desktop 宏观接口（`/api/v1/macro/data`）在返回前端前会删除体积较大的 `original` 字段；AI 工具 `get_macro_series` 也按筛选后的 `series` 输出精简视图。全部 61 个已迁移指标（25 个 `macro cn`、36 个 `macro us`）均在 `series` 层携带规范化的 `publisher`、`distributor`、`source_url` 与 `copyright`，不再依赖 `original` 或仅靠抓取 URL 域名做粗粒度推断：
+
+- **FRED 分发与上游编制机构分离**：所有经 FRED 抓取的美国序列均设 `distributor="圣路易斯联储 FRED"`，并在 `publisher` 与 `source_url` 中分别保留真实上游机构及官方说明页（BEA、U.S. Census Bureau、HUD、DOL/ETA、美联储委员会、美国财政部财政服务局、FHFA、NAR）。其中联邦政府及 FHFA 序列标注 `Public Domain: Citation Requested`；NAR 成屋销售（`us.housing.existing-sales.*`）保留专有版权声明 `Copyright, 2016, National Association of Realtors. FRED: Reprinted with permission. Copyrighted: Citation Required.`，衍生增速序列同样继承该声明。
+- **BLS、纽约联储与美联储／财政部直连条款**：BLS 直连序列（CPI、核心 CPI、非农、失业率、参与率、时薪、工时）按 BLS Public Data API 服务条款附带 `BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.` 声明；纽约联储 EFFR 保留 `© Federal Reserve Bank of New York. Content from the New York Fed subject to the Terms of Use at newyorkfed.org.`；美联储委员会目标利率、财政部 Fiscal Data（DTS 记账／现金与国债拍卖）及美债平价收益率曲线均为美国联邦政府公有领域数据（`Public Domain: Citation Requested`）。
+- **国内编制机构与托管渠道分离、专有曲线限制**：海关总署货物贸易（`cn.goods-trade.*`）统一标注 `publisher="海关总署"`，人民币月报与人民币伙伴标注 `distributor="商务部投资促进事务局"`，美元月值与美元伙伴标注 `distributor="商务部数据中心"`，与商务部自行编制的服务贸易（`cn.services-trade.*`，`publisher="商务部"`）严格区分；LPR 标注 `publisher="全国银行间同业拆借中心"`、`distributor="中国人民银行"`；固定利率机制前的七天逆回购中标历史标注 `publisher="中国人民银行公开市场业务操作室"`、`distributor="中国货币网"`；中债国债收益率曲线（`cn.treasury.*`）明确标注中债金融估值中心有限公司知识产权及非商业参考限制；国家统计局、人民银行、财政部公开统计序列均附带注明来源与不得曲解原意的引用说明。
 
 CN 官方同比直接保留，不用展示余额重新计算。M1 在 2025 年 1 月处分成 `cn.m1.original.*` 与 `cn.m1.revised-2025.*`；M2 为 `cn.m2.pbc-m2.*`。M1 修订前后不共用序列 ID，不计算跨口径变化。US 使用 `us.m2.level`、`us.m2.yoy_percent`、`us.m2.mom_percent`，定义为 `M2SL`；同比和月环比为计算值。
 
