@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/alwqx/sec/provider/sina"
@@ -50,7 +49,7 @@ type searchItem struct {
 	// Market 是 sse、szse、bse、hk、us 或 fund，A 股和港股与 types 的交易所常量一致。
 	// 新浪不区分美股交易所，美股一律是 us；基金不区分场内场外，ETF 也是 fund。
 	Market string `json:"market"`
-	// Type 是 stock、index 或 fund。指数由代码判断，新浪把它和股票归为一类。
+	// Type 是 stock、index 或 fund，与 provider 返回的证券类型一致。
 	Type string `json:"type"`
 }
 
@@ -84,7 +83,7 @@ func callSearch(ctx context.Context, input json.RawMessage) (*Result, error) {
 			break
 		}
 		item := newSearchItem(sec)
-		hkIndex = hkIndex || item.Market == types.ExChangeHKex && item.Type == "index"
+		hkIndex = hkIndex || item.Market == types.ExChangeHKex && sec.SecurityType == types.SecurityTypeIndex
 		data.Results = append(data.Results, item)
 	}
 	if hkIndex {
@@ -98,9 +97,6 @@ func callSearch(ctx context.Context, input json.RawMessage) (*Result, error) {
 	}
 	return result, nil
 }
-
-// indexCode 匹配指数代码：沪市 000 开头、深市 399 开头、北交所 899 开头，港股指数是字母代码如 HKhsi（新浪原样返回小写）。
-var indexCode = regexp.MustCompile(`^(SH000\d{3}|SZ399\d{3}|BJ899\d{3}|HK(?i:[a-z][a-z0-9\-]*))$`)
 
 func newSearchItem(sec *sina.BasicSecurity) searchItem {
 	item := searchItem{ExCode: sec.ExCode, Name: sec.Name, Type: string(sec.SecurityType)}
@@ -117,9 +113,6 @@ func newSearchItem(sec *sina.BasicSecurity) searchItem {
 		item.Market = types.ExChangeSzse
 	case strings.HasPrefix(sec.ExCode, "BJ"):
 		item.Market = types.ExChangeBse
-	}
-	if item.Type == string(types.SecurityTypeStock) && indexCode.MatchString(sec.ExCode) {
-		item.Type = "index"
 	}
 	return item
 }

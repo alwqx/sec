@@ -15,6 +15,7 @@ import (
 
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/watchlist"
 )
@@ -82,7 +83,7 @@ func validateWorkspace(state workspaceState) bool {
 	}
 	seen := make(map[string]bool)
 	for _, item := range state.Watchlist {
-		if !workspaceCode.MatchString(item.ExCode) || item.Code == "" || len(item.Code) > 40 || item.Name == "" || len(item.Name) > 200 || len(item.ExChange) > 20 || (item.SecurityType != "stock" && item.SecurityType != "fund") || seen[item.ExCode] {
+		if !workspaceCode.MatchString(item.ExCode) || item.Code == "" || len(item.Code) > 40 || item.Name == "" || len(item.Name) > 200 || len(item.ExChange) > 20 || (item.SecurityType != types.SecurityTypeStock && item.SecurityType != types.SecurityTypeFund && item.SecurityType != types.SecurityTypeIndex) || seen[item.ExCode] {
 			return false
 		}
 		seen[item.ExCode] = true

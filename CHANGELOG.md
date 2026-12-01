@@ -71,6 +71,7 @@
 67. Update the Desktop settings About summary, `TODO.md` completion status and HK tab notes, `AGENTS.md` CI guide, and stale capability/coverage notes in `docs/`.
 68. Refresh `README.md` to fix broken links and align the feature overview, CLI command table, Desktop descriptions, and roadmap with current capabilities.
 69. Refactor `sina.Info` by splitting HTTP fetching from response parsing (`parseInfo`), hoisting its quote-line regex to package level, and adding offline unit tests.
+70. Add the `index` security type (`types.SecurityTypeIndex`), classify A-share/BSE, Hong Kong, and US indexes in `provider/sina` (removing the `aitool` regex workaround), and allow indexes in the shared watchlist and Desktop workspace. **JSON change:** `sec search --json` and `/api/v1/search` now return `security_type: "index"` instead of `"stock"` for indexes.
 
 ### v0.4.8
 

@@ -198,7 +198,7 @@ func callFilings(ctx context.Context, input json.RawMessage) (*Result, error) {
 
 // filingsSupported 判断是不是 A 股或美股的公司：基金、指数和港股没有公告或申报列表。
 func filingsSupported(sec *sina.BasicSecurity) bool {
-	if sec.SecurityType != types.SecurityTypeStock || indexCode.MatchString(sec.ExCode) {
+	if sec.SecurityType != types.SecurityTypeStock {
 		return false
 	}
 	return strings.HasPrefix(sec.ExCode, "$") || types.IsACode(sec.ExCode)

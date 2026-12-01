@@ -179,6 +179,10 @@ func TestFinancialsErrors(t *testing.T) {
 		require.True(t, IsInputError(err), key)
 		require.ErrorContains(t, err, "暂不支持财报", key)
 	}
+	suggestKey("SH000300").Reply(503)
+	_, _, err = callFinancialsJSON(t, `{"code":"SH000300"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "SH000300 暂不支持财报")
 
 	// SEC 没有这家公司是参数问题，其他失败是上游问题。
 	suggestKey(`\$TEST`).Persist().Reply(200).BodyString(testSuggest)

@@ -141,7 +141,7 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 		return nil, Inputf("没有找到证券 %s，请检查代码，或先用 search_security 搜索", code)
 	}
 	sec := secs[0]
-	if sec.SecurityType != types.SecurityTypeStock || indexCode.MatchString(sec.ExCode) || !(types.IsACode(sec.ExCode) || strings.HasPrefix(sec.ExCode, "$")) {
+	if sec.SecurityType != types.SecurityTypeStock || !(types.IsACode(sec.ExCode) || strings.HasPrefix(sec.ExCode, "$")) {
 		return nil, Inputf("%s 暂不支持财报，只支持 A 股和美股的公司", securityLabel(sec.ExCode, sec.Name))
 	}
 

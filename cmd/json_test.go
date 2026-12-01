@@ -63,6 +63,29 @@ func TestSearchJSON(t *testing.T) {
 	data, _, err = runJSON(t, "search", "没有", "--json")
 	require.NoError(t, err)
 	require.Equal(t, []any{}, data["results"], "没有结果时是空数组，不是 null")
+
+	indexSuggest := `var suggestvalue="上证指数,11,000001,sh000001,上证指数,,上证指数,99,1,,,,;深证成指,11,399001,sz399001,深证成指,,深证成指,99,1,,,,;北证50,11,899050,bj899050,北证50,,北证50,99,1,,,,;HSI,33,hsi,hsi,恒生指数,,恒生指数,99,1,,,,";`
+	mockSearch(indexSuggest)
+	data, _, err = runJSON(t, "search", "指数", "--json")
+	require.NoError(t, err)
+	results := data["results"].([]any)
+	require.Len(t, results, 4)
+	for i, code := range []string{"SH000001", "SZ399001", "BJ899050", "HKhsi"} {
+		item := results[i].(map[string]any)
+		require.Equal(t, code, item["ex_code"])
+		require.Equal(t, "index", item["security_type"], code)
+	}
+
+	mockSearch(indexSuggest)
+	root := NewCLI()
+	var tableOut bytes.Buffer
+	root.SetOut(&tableOut)
+	root.SetArgs([]string{"search", "指数"})
+	require.NoError(t, root.Execute())
+	for _, code := range []string{"SH000001", "SZ399001", "BJ899050", "HKhsi"} {
+		require.Contains(t, tableOut.String(), code)
+	}
+	require.Contains(t, tableOut.String(), "index")
 }
 
 // 找不到证券或上游失败时 stdout 为空，退出码由错误决定。

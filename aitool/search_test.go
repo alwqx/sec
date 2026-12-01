@@ -29,7 +29,9 @@ func TestSearch(t *testing.T) {
 		`腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,;` +
 		`腾讯济安,11,000847,sh000847,腾讯济安,,腾讯济安,99,1,,,,;` +
 		`I300,11,399416,sz399416,I300,,I300,99,1,,,,;` +
+		`北证50,11,899050,bj899050,北证50,,北证50,99,1,,,,;` +
 		`HSI,33,hsi,hsi,恒生指数,,恒生指数,99,1,,,,;` +
+		`道琼斯,41,.dji,.dji,道琼斯,,道琼斯,99,1,,,,;` +
 		`立讯精密,11,002475,sz002475,立讯精密,,立讯精密,99,1,ESG,,,;` +
 		`沪深300ETF华泰柏瑞,22,510300,of510300,沪深300ETF华泰柏瑞,,沪深300ETF华泰柏瑞,99,1,,,,;` +
 		`已退市,11,600001,sh600001,已退市,,已退市,99,0,,,,";`)
@@ -41,12 +43,14 @@ func TestSearch(t *testing.T) {
 	require.Equal(t, "新浪财经搜索", result.Source)
 	require.Empty(t, result.AsOf, "搜索结果没有数据日期")
 	require.Equal(t, "tx", data.Query)
-	require.Equal(t, 7, data.Total, "不在市的不算")
+	require.Equal(t, 9, data.Total, "不在市的不算")
 	require.Equal(t, []searchItem{
 		{ExCode: "HK00700", Name: "腾讯控股", Market: "hk", Type: "stock"},
 		{ExCode: "SH000847", Name: "腾讯济安", Market: "sse", Type: "index"},
 		{ExCode: "SZ399416", Name: "I300", Market: "szse", Type: "index"},
+		{ExCode: "BJ899050", Name: "北证50", Market: "bse", Type: "index"},
 		{ExCode: "HKhsi", Name: "恒生指数", Market: "hk", Type: "index"},
+		{ExCode: "$.DJI", Name: "道琼斯", Market: "us", Type: "index"},
 		{ExCode: "SZ002475", Name: "立讯精密", Market: "szse", Type: "stock"},
 		{ExCode: "OF510300", Name: "沪深300ETF华泰柏瑞", Market: "fund", Type: "fund"},
 		{ExCode: "$TCEHY", Name: "腾讯(ADR)", Market: "us", Type: "stock"},

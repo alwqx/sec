@@ -33,7 +33,30 @@ func TestParseBasicSecuritys(t *testing.T) {
 	// 证券
 	body2 := `var suggestvalue="汇泉兴至未来一年持有混合C,21,014826,of014826,汇泉兴至未来一年持有混合C,,汇泉兴至未来一年持有混合C,99,1,,,";`
 	res = parseBasicSecurity(body2)
-	fmt.Println(res)
+	require.Len(t, res, 1)
+	require.Equal(t, types.SecurityTypeFund, res[0].SecurityType)
+
+	// 沪深北指数、港股指数（类型 33）和美股点号前缀指数均标为 index；同数字深市个股仍为 stock。
+	indexBody := `var suggestvalue="` +
+		`上证指数,11,000001,sh000001,上证指数,,上证指数,99,1,,,,;` +
+		`平安银行,11,000001,sz000001,平安银行,,平安银行,99,1,ESG,,,;` +
+		`深证成指,11,399001,sz399001,深证成指,,深证成指,99,1,,,,;` +
+		`北证50,11,899050,bj899050,北证50,,北证50,99,1,,,,;` +
+		`HSI,33,hsi,hsi,恒生指数,,恒生指数,99,1,,,,;` +
+		`道琼斯,41,.dji,.dji,道琼斯,,道琼斯,99,1,,,,;` +
+		`标普500,41,.inx,.inx,标普500指数,,标普500指数,99,1,,,,;` +
+		`纳斯达克,41,.ixic,.ixic,纳斯达克,,纳斯达克,99,1,,,,";`
+	res = parseBasicSecurity(indexBody)
+	require.Equal(t, []*BasicSecurity{
+		{Name: "上证指数", Code: "000001", ExCode: "SH000001", ExChange: "sh", SecurityType: types.SecurityTypeIndex},
+		{Name: "平安银行", Code: "000001", ExCode: "SZ000001", ExChange: "sz", SecurityType: types.SecurityTypeStock},
+		{Name: "深证成指", Code: "399001", ExCode: "SZ399001", ExChange: "sz", SecurityType: types.SecurityTypeIndex},
+		{Name: "北证50", Code: "899050", ExCode: "BJ899050", ExChange: "bj", SecurityType: types.SecurityTypeIndex},
+		{Name: "恒生指数", Code: "hsi", ExCode: "HKhsi", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex},
+		{Name: "道琼斯", Code: ".dji", ExCode: "$.DJI", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex},
+		{Name: "标普500指数", Code: ".inx", ExCode: "$.INX", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex},
+		{Name: "纳斯达克", Code: ".ixic", ExCode: "$.IXIC", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex},
+	}, res)
 }
 
 // 搜索只依赖前 9 列；新浪会增减后面的可选字段，不能按固定总列数丢掉有效证券。
@@ -417,10 +440,14 @@ func TestResolveFallsBackToCode(t *testing.T) {
 		want BasicSecurity
 	}{
 		{"sh600519", BasicSecurity{Code: "600519", ExCode: "SH600519", ExChange: "sh", SecurityType: types.SecurityTypeStock}},
+		{"sh000001", BasicSecurity{Code: "000001", ExCode: "SH000001", ExChange: "sh", SecurityType: types.SecurityTypeIndex}},
 		{" SZ000001 ", BasicSecurity{Code: "000001", ExCode: "SZ000001", ExChange: "sz", SecurityType: types.SecurityTypeStock}},
+		{"sz399001", BasicSecurity{Code: "399001", ExCode: "SZ399001", ExChange: "sz", SecurityType: types.SecurityTypeIndex}},
 		{"BJ920000", BasicSecurity{Code: "920000", ExCode: "BJ920000", ExChange: "bj", SecurityType: types.SecurityTypeStock}},
+		{"bj899050", BasicSecurity{Code: "899050", ExCode: "BJ899050", ExChange: "bj", SecurityType: types.SecurityTypeIndex}},
 		{"hk00700", BasicSecurity{Code: "00700", ExCode: "HK00700", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeStock}},
 		{"$brk.b", BasicSecurity{Code: "brk.b", ExCode: "$BRK.B", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeStock}},
+		{"$.dji", BasicSecurity{Code: ".dji", ExCode: "$.DJI", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex}},
 	} {
 		gock.New("https://suggest3.sinajs.cn").Reply(503)
 		secs, err := Resolve(ctx, tc.key)

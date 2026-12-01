@@ -6,3 +6,10 @@ export function securityFromCode(code: string, name: string): BasicSecurity | nu
   const exchange = /^(6|900)/.test(code) ? 'SH' : /^(4|8|92)/.test(code) ? 'BJ' : 'SZ'
   return { name, code, ex_code: exchange + code, security_type: 'stock', exchange: { SH: 'sse', SZ: 'szse', BJ: 'bse' }[exchange] }
 }
+
+export function sameSecurity(
+  a: Pick<BasicSecurity, 'ex_code'> | null | undefined,
+  b: Pick<BasicSecurity, 'ex_code'> | null | undefined,
+): boolean {
+  return Boolean(a && b && a.ex_code.toUpperCase() === b.ex_code.toUpperCase())
+}
