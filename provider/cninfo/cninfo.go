@@ -6,6 +6,7 @@ package cninfo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -162,6 +163,35 @@ func plateForCode(code string) string {
 	}
 }
 
+// ErrStockNotFound 表示巨潮资讯的证券列表里没有这个代码（已按限频规则重新下载过列表）。
+var ErrStockNotFound = errors.New("巨潮资讯没有这只证券")
+
+const (
+	// stockListTTL 是本地证券列表缓存的有效期。
+	stockListTTL = 24 * time.Hour
+	// stockListRefreshCooldown 是缓存里查不到代码时两次重新下载之间的最短间隔，
+	// 避免反复查询不存在的代码时每次都下载几 MB 的列表。
+	stockListRefreshCooldown = 10 * time.Minute
+)
+
+// 以下变量在测试中替换：缓存路径和时钟。
+var (
+	stockListCacheFile = stockListCachePath
+	nowFunc            = time.Now
+)
+
+var (
+	// refreshSem 串行化缓存未命中时的重新下载（容量 1 的信号量，等待时能响应 ctx 取消）。
+	refreshSem = make(chan struct{}, 1)
+	// lastRefreshAttempt 是进程内上次尝试重新下载的时间，上游故障没能更新缓存文件时也能限频；
+	// lastRefreshErr 是那次下载的错误，冷却期内原样返回，不把上游故障误报为 ErrStockNotFound。
+	// 两者只在持有 refreshSem 时读写。
+	lastRefreshAttempt time.Time
+	lastRefreshErr     error
+	// fetchStockListFunc 在测试中替换。
+	fetchStockListFunc = fetchStockList
+)
+
 // stockListCachePath returns the path for caching the stock list JSON.
 // Uses ~/.sec/cache/ directory, falling back to os.TempDir if unavailable.
 func stockListCachePath() (path string) {
@@ -176,29 +206,43 @@ func stockListCachePath() (path string) {
 	return
 }
 
-// loadStockListCache tries to load cached stock list data.
-func loadStockListCache() ([]byte, bool) {
-	path := stockListCachePath()
+// stockListPayload 是巨潮资讯证券列表接口和本地缓存文件的格式。
+type stockListPayload struct {
+	StockList []*StockInfo `json:"stockList"`
+}
+
+// parseStockList 解析证券列表，空列表视为无效，避免把异常响应当成有效数据。
+func parseStockList(data []byte) ([]*StockInfo, error) {
+	var payload stockListPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, fmt.Errorf("parse stock list: %w", err)
+	}
+	if len(payload.StockList) == 0 {
+		return nil, errors.New("parse stock list: empty stockList")
+	}
+	return payload.StockList, nil
+}
+
+// loadStockListCache 读取未过期的本地证券列表缓存，同时返回缓存文件的修改时间。
+func loadStockListCache(ctx context.Context) ([]*StockInfo, time.Time, bool) {
+	path := stockListCacheFile()
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
-	// Cache valid for 24 hours
-	if time.Since(info.ModTime()) > 24*time.Hour {
-		return nil, false
+	if nowFunc().Sub(info.ModTime()) > stockListTTL {
+		return nil, info.ModTime(), false
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, false
+		return nil, info.ModTime(), false
 	}
-	return data, true
-}
-
-// saveStockListCache saves stock list data to cache.
-func saveStockListCache(data []byte) {
-	if err := writeStockListCache(stockListCachePath(), data); err != nil {
-		slog.Warn("failed to cache stock list", "error", err)
+	stocks, err := parseStockList(data)
+	if err != nil {
+		slog.ErrorContext(ctx, "GetStockList invalid cache", "path", path, "error", err)
+		return nil, info.ModTime(), false
 	}
+	return stocks, info.ModTime(), true
 }
 
 // writeStockListCache 先写临时文件再改名，同时查询公告的调用（如问答同一轮查两家公司）不会读到写了一半的缓存。
@@ -222,58 +266,130 @@ func writeStockListCache(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-// GetStockList fetches the full stock-to-orgId mapping from CNINFO.
-func GetStockList(ctx context.Context) ([]*StockInfo, error) {
-	// Try cache first
-	if cached, ok := loadStockListCache(); ok {
-		var payload struct {
-			StockList []*StockInfo `json:"stockList"`
-		}
-		err := json.Unmarshal(cached, &payload)
-		if err == nil {
-			slog.DebugContext(ctx, "GetStockList get cache")
-			return payload.StockList, nil
-		} else {
-			slog.ErrorContext(ctx, "GetStockList failed json.Unmarshal cache", "error", err)
-		}
-	}
-
+// fetchStockList 从巨潮资讯下载证券列表。只有 HTTP 200 且解析出非空列表时才写入缓存，
+// 上游返回错误页或拦截页时不会覆盖本地有效的缓存。
+func fetchStockList(ctx context.Context) ([]*StockInfo, error) {
 	resp, err := utils.MakeRequest(ctx, http.MethodGet, stockListURL, nil, nil, 0)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stock list: %w", err)
 	}
 	defer resp.Body.Close()
+	if err := utils.CheckStatus(resp); err != nil {
+		return nil, fmt.Errorf("fetch stock list: %w", err)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
+		return nil, fmt.Errorf("fetch stock list: %w", err)
+	}
+	stocks, err := parseStockList(body)
+	if err != nil {
 		return nil, err
 	}
-
-	saveStockListCache(body)
-
-	var stockList struct {
-		StockList []*StockInfo `json:"stockList"`
+	if err := writeStockListCache(stockListCacheFile(), body); err != nil {
+		slog.WarnContext(ctx, "failed to cache stock list", "error", err)
 	}
-	if err := json.Unmarshal(body, &stockList); err != nil {
-		return nil, fmt.Errorf("parse stock list: %w", err)
-	}
+	return stocks, nil
+}
 
-	return stockList.StockList, nil
+// GetStockList fetches the full stock-to-orgId mapping from CNINFO.
+// 本地缓存有效期 24 小时，过期或无效时重新下载。
+func GetStockList(ctx context.Context) ([]*StockInfo, error) {
+	stocks, _, _, err := getStockList(ctx)
+	return stocks, err
+}
+
+// getStockList 返回证券列表、缓存文件修改时间，以及列表是否是本次刚下载的。
+func getStockList(ctx context.Context) (stocks []*StockInfo, modTime time.Time, fetched bool, err error) {
+	if stocks, modTime, ok := loadStockListCache(ctx); ok {
+		slog.DebugContext(ctx, "GetStockList get cache")
+		return stocks, modTime, false, nil
+	}
+	stocks, err = fetchStockListFunc(ctx)
+	return stocks, time.Time{}, true, err
+}
+
+func findStock(stocks []*StockInfo, code string) *StockInfo {
+	for _, s := range stocks {
+		if s != nil && s.Code == code {
+			return s
+		}
+	}
+	return nil
+}
+
+func stockNotFound(code string) error {
+	return fmt.Errorf("%w: %s", ErrStockNotFound, code)
 }
 
 // LookupOrgID finds the orgId for a given stock code.
+// 缓存里没有这个代码时绕过缓存重新下载一次列表（刚上市的股票），重新下载受冷却时间限制：
+// 缓存文件修改时间（跨进程）和进程内上次尝试时间都要超过 stockListRefreshCooldown。
+// 列表里确实没有这个代码时返回包装了 ErrStockNotFound 的错误；下载失败（包括冷却期内上次下载失败）返回上游错误。
 func LookupOrgID(ctx context.Context, code string) (string, string, error) {
-	stocks, err := GetStockList(ctx)
+	stocks, modTime, fetched, err := getStockList(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "LookupOrgID", "error", err)
 		return "", "", err
 	}
-	for _, s := range stocks {
-		if s.Code == code {
-			return s.OrgID, s.Name, nil
+	if s := findStock(stocks, code); s != nil {
+		return s.OrgID, s.Name, nil
+	}
+	// 列表是刚下载的，不用再下载一次。
+	if fetched {
+		return "", "", stockNotFound(code)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	select {
+	case refreshSem <- struct{}{}:
+	case <-ctx.Done():
+		return "", "", ctx.Err()
+	}
+	defer func() { <-refreshSem }()
+
+	// 等待期间其他调用可能已经更新了缓存：文件修改时间变了才重新读取。
+	if info, err := os.Stat(stockListCacheFile()); err == nil && !info.ModTime().Equal(modTime) {
+		if cached, mt, ok := loadStockListCache(ctx); ok {
+			modTime = mt
+			if s := findStock(cached, code); s != nil {
+				return s.OrgID, s.Name, nil
+			}
 		}
 	}
-	return "", "", fmt.Errorf("stock code %s not found in CNINFO stock list", code)
+
+	now := nowFunc()
+	if !lastRefreshAttempt.IsZero() && now.Sub(lastRefreshAttempt) < stockListRefreshCooldown {
+		if lastRefreshErr != nil {
+			return "", "", fmt.Errorf("巨潮资讯证券列表刷新失败，%s 内不再重试：%w", stockListRefreshCooldown, lastRefreshErr)
+		}
+		return "", "", stockNotFound(code)
+	}
+	if now.Sub(modTime) < stockListRefreshCooldown {
+		return "", "", stockNotFound(code)
+	}
+
+	prevAttempt := lastRefreshAttempt
+	lastRefreshAttempt = now
+	slog.InfoContext(ctx, "LookupOrgID code not in cached stock list, refreshing", "code", code)
+	stocks, err = fetchStockListFunc(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			// 调用方取消或超时不是上游故障，不占用冷却时间。
+			lastRefreshAttempt = prevAttempt
+			return "", "", err
+		}
+		lastRefreshErr = err
+		slog.ErrorContext(ctx, "LookupOrgID refresh", "error", err)
+		return "", "", err
+	}
+	lastRefreshErr = nil
+	if s := findStock(stocks, code); s != nil {
+		return s.OrgID, s.Name, nil
+	}
+	return "", "", stockNotFound(code)
 }
 
 // QueryIPOs 查询指定股票的 IPO 相关公告（招股书、发行公告等）。

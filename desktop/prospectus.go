@@ -90,7 +90,11 @@ func (s *desktopServer) handleProspectuses(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	org, name, err := cninfo.LookupOrgID(ctx, code)
-	if err != nil || org == "" {
+	if err != nil {
+		writeLookupOrgIDError(w, err)
+		return
+	}
+	if org == "" {
 		writeError(w, 502, "证券公告信息获取失败，请确认代码或稍后重试")
 		return
 	}

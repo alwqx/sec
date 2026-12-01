@@ -197,7 +197,7 @@ func (s *desktopServer) handleAnnualReports(w http.ResponseWriter, r *http.Reque
 	org, _, err := cninfo.LookupOrgID(ctx, code)
 	if err != nil {
 		slog.ErrorContext(ctx, "定期报告证券查询失败", "error", err)
-		writeError(w, 502, "证券公告信息获取失败，请稍后重试")
+		writeLookupOrgIDError(w, err)
 		return
 	}
 	results, more, err := queryPeriodicReports(ctx, code+","+org, startYear, endYear, page, reportType)
