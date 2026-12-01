@@ -78,7 +78,7 @@
 
 ## CLI
 
-- [ ] `provider/sina/sina.go` 中标注待拆分的函数拆成 2 个函数。
+- [x] `provider/sina/sina.go` 中标注待拆分的函数拆成 2 个函数。
 - [ ] 港股指数行情：搜索能找到恒生指数（`HKhsi`）等港股指数，但 `sec quote` 报 `invalid HK stock quote line`，行情接口和解析都不支持港股指数。
 - [ ] 搜索结果标出指数：`parseBasicSecurity` 把指数都当成 `stock`，`search_security` 只能在 `aitool/search.go` 的 `indexCode` 里按代码规则（`SH000`、`SZ399`、`BJ899` 开头、港股字母代码）判断。港股指数在新浪有单独的类型 33，可以直接用；A 股指数和股票同为 11，仍要按代码判断。把判断移到 provider，新增 `index` 类型（`types.SecurityType`），再删掉 `indexCode`。会改变 `sec search --json` 的 `security_type`，`watchlist/store.go` 目前只接受 `stock` 和 `fund`，要一起改。
 - [ ] 等比复权：东方财富的前复权（`fqt=1`）把分红金额直接从更早的价格里减去，不是按比例缩小，区间越长，早期价格越接近 0 甚至为负，百分比都会失真。例如招商银行（SH600036）2002 年起的前复权月线，第一根收盘价是 −13.24；2007 年高点到 2016 年的回撤按前复权算是 −99.26%，实际 2007—2008 年约 −70%。受影响的有 `get_kline_summary`（默认前复权，目前只在 `notes` 里提示）、`sec strategy` 回测（固定前复权，长区间收益率失真）、`sec kline -f qfq`、`sec quote-history -f qfq` 和 Desktop 的 `fq=qfq`。已核实：后复权（`fqt=2`）也按金额调整，港股、美股同样如此，长区间前复权负价格更多（腾讯到 2012 年、苹果到 2010 年都是负数）；现有分红数据没有配股，不能用来自己算。改用新浪复权因子算等比复权，作为新的复权方式加入，`qfq`、`hfq` 保持和东方财富网站一致。核对记录和计划见 [复权口径](docs/adjust.md)。拆成以下几个 PR：

@@ -12,6 +12,7 @@ import (
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/text/encoding/simplifiedchinese"
 	"gopkg.in/h2non/gock.v1"
 )
 
@@ -119,6 +120,115 @@ func TestParseSinaInfoQuote(t *testing.T) {
 	quote2, err := parseSecQuote(exCode2, body2)
 	require.Equal(t, fmt.Errorf("unsupported code %s", exCode2), err)
 	require.Nil(t, quote2)
+}
+
+func TestParseInfo(t *testing.T) {
+	t.Run("A股", func(t *testing.T) {
+		body := []byte(`var hq_str_sh688047="龙芯中科,106.000,99.680,119.620,119.620,104.500,119.620,0.000,8256723,938310086.000,25600,119.620,7255,119.610,3033,119.600,1767,119.570,6300,119.550,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,2024-09-30,15:00:01,00,";
+var hq_str_sh688047_i="A,lxzk,-0.8200,-1.1566,-0.5900,8.2671,94.6804,40100,27964.4729,27964.4729,0,CNY,-3.2944,-4.6378,60.0600,1,-6.9400,2.1959,-2.3813,133.21,67.89,0.2,龙芯中科,K|D|0|40100|4100,119.62|79.74,20240630|-119064971.81,700.7400|90.1790,|,,1/1,EQA,,0.00,110.610|119.620|99.680,半导体,龙芯中科,7,417392977.82";
+`)
+		quote, part, err := parseInfo("SH688047", body)
+		require.NoError(t, err)
+		require.NotNil(t, quote)
+		require.NotNil(t, part)
+
+		require.Equal(t, "SH688047", quote.ExCode)
+		require.Equal(t, "龙芯中科", quote.Name)
+		require.EqualValues(t, 119.62, quote.Current)
+		require.Equal(t, "2024-09-30", quote.TradeDate)
+
+		require.False(t, part.BShare)
+		require.EqualValues(t, 8.2671, part.VPS)
+		require.EqualValues(t, 40100, part.Cap)
+		require.EqualValues(t, 27964.4729, part.TradeCap)
+		require.EqualValues(t, -4.6378, part.Profit)
+		require.Equal(t, "半导体", part.Category)
+	})
+
+	t.Run("港股", func(t *testing.T) {
+		body := []byte(`var hq_str_hk00700="TENCENT,腾讯控股,508.500,510.000,514.500,507.000,512.000,2.000,0.392,512.00000,512.50000,7662280393,14986877,0.000,0.000,542.266,345.980,2025/05/27,16:08";
+var hq_str_hk00700_i="EQTY,MAIN,542.266,345.980,2.9127,0,0,9189794319,0,9189794319,0,195076015710.40,51819945047.20,5.69,1,腾讯控股,3.700,0.5,100,腾讯控股,50028.230,209573020603.860,216730058624.020,1216841671768.900,,,0.8788,122.528696,,413.391|473.070|518.000,4.756824,2.589747,51,HKD";
+`)
+		quote, part, err := parseInfo("HK00700", body)
+		require.NoError(t, err)
+		require.NotNil(t, quote)
+		require.NotNil(t, part)
+
+		require.Equal(t, "HK00700", quote.ExCode)
+		require.Equal(t, "腾讯控股", quote.Name)
+		require.EqualValues(t, 512.0, quote.Current)
+		require.Equal(t, "2025-05-27", quote.TradeDate)
+
+		require.EqualValues(t, 122.528696, part.VPS)
+		require.EqualValues(t, 9189794319, part.Cap)
+		require.EqualValues(t, 9189794319, part.TradeCap)
+		require.EqualValues(t, 51819945047.20, part.Profit)
+		require.Equal(t, "51", part.Category)
+		require.Equal(t, "EQTY", part.HKType)
+		require.Equal(t, "HKD", part.Currency)
+	})
+
+	t.Run("代码不存在返回ErrNotFound", func(t *testing.T) {
+		body := []byte("var hq_str_sh999999=\"\";\nvar hq_str_sh999999_i=\"\";\n")
+		quote, part, err := parseInfo("SH999999", body)
+		require.ErrorIs(t, err, ErrNotFound)
+		require.ErrorContains(t, err, "SH999999")
+		require.Nil(t, quote)
+		require.Nil(t, part)
+	})
+
+	t.Run("异常行数", func(t *testing.T) {
+		cases := []struct {
+			name string
+			body string
+		}{
+			{name: "空响应", body: ""},
+			{name: "无双引号错误页", body: "<html>503 Service Unavailable</html>"},
+			{name: "仅1行", body: "var hq_str_sh688047=\"龙芯中科,106.000\";\n"},
+			{name: "超过2行", body: "var a=\"1\";\nvar b=\"2\";\nvar c=\"3\";\n"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				quote, part, err := parseInfo("SH688047", []byte(tc.body))
+				require.Error(t, err)
+				require.NotErrorIs(t, err, ErrNotFound)
+				require.Nil(t, quote)
+				require.Nil(t, part)
+			})
+		}
+	})
+
+	t.Run("解析失败透传错误", func(t *testing.T) {
+		// 第 1 行行情字段不足
+		_, _, err := parseInfo("SH688047", []byte("var a=\"bad\";\nvar b=\"A,lxzk\";\n"))
+		require.Error(t, err)
+
+		// 第 2 行股本字段不足
+		validQuote := `var hq_str_sh688047="龙芯中科,106.000,99.680,119.620,119.620,104.500,119.620,0.000,8256723,938310086.000,25600,119.620,7255,119.610,3033,119.600,1767,119.570,6300,119.550,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,2024-09-30,15:00:01,00,";`
+		_, _, err = parseInfo("SH688047", []byte(validQuote+"\nvar hq_str_sh688047_i=\"too,short\";\n"))
+		require.Error(t, err)
+	})
+}
+
+func TestInfo(t *testing.T) {
+	defer gock.Off()
+
+	raw := `var hq_str_sh688047="龙芯中科,106.000,99.680,119.620,119.620,104.500,119.620,0.000,8256723,938310086.000,25600,119.620,7255,119.610,3033,119.600,1767,119.570,6300,119.550,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,2024-09-30,15:00:01,00,";
+var hq_str_sh688047_i="A,lxzk,-0.8200,-1.1566,-0.5900,8.2671,94.6804,40100,27964.4729,27964.4729,0,CNY,-3.2944,-4.6378,60.0600,1,-6.9400,2.1959,-2.3813,133.21,67.89,0.2,龙芯中科,K|D|0|40100|4100,119.62|79.74,20240630|-119064971.81,700.7400|90.1790,|,,1/1,EQA,,0.00,110.610|119.620|99.680,半导体,龙芯中科,7,417392977.82";
+`
+	gb, err := simplifiedchinese.GBK.NewEncoder().String(raw)
+	require.NoError(t, err)
+	gock.New("https://hq.sinajs.cn").
+		Get("/list=sh688047,sh688047_i").
+		Reply(200).
+		SetHeader("Content-Type", "application/javascript; charset=GBK").
+		BodyString(gb)
+
+	quote, part, err := Info(context.Background(), "SH688047")
+	require.NoError(t, err)
+	require.Equal(t, "龙芯中科", quote.Name)
+	require.Equal(t, "半导体", part.Category)
+	require.True(t, gock.IsDone())
 }
 
 func TestDefaultHttpHeaders(t *testing.T) {
