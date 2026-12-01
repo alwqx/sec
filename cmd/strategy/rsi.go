@@ -27,7 +27,7 @@ func ComputeRSI(quotes []*eastmoney.Quote, period int, overbought, oversold floa
 		if i >= period {
 			rsiStr = fmt.Sprintf("%.1f", rsiValues[i])
 		}
-		data[i] = []string{dates[i], fmt.Sprintf("%.2f", prices[i]), rsiStr, labels[i]}
+		data[i] = []string{dates[i], priceText(prices[i]), rsiStr, labels[i]}
 	}
 	return headers, data, signals
 }

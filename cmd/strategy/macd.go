@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/alwqx/sec/indicator"
 	"github.com/alwqx/sec/provider/eastmoney"
@@ -27,14 +28,18 @@ func ComputeMACD(quotes []*eastmoney.Quote, fast, slow, signal int) (headers []s
 	headers = []string{"日期", "收盘", "MACD", "信号线", "柱", "信号"}
 	data = make([][]string, len(prices))
 	for i := range prices {
-		data[i] = []string{dates[i], fmt.Sprintf("%.2f", prices[i]), fv2(macdLine[i]), fv2(signalLine[i]), fv2(histogram[i]), labels[i]}
+		data[i] = []string{dates[i], priceText(prices[i]), fv2(macdLine[i], prices[i]), fv2(signalLine[i], prices[i]), fv2(histogram[i], prices[i]), labels[i]}
 	}
 	return headers, data, signals
 }
 
-func fv2(v float64) string {
+// fv2 显示 MACD、信号线和柱，小数位跟着当天价格：价格低于 1 时保留 4 位（等比复权后老股票早期的价格），否则 2 位。
+func fv2(v, price float64) string {
 	if v == 0 {
 		return "-"
+	}
+	if math.Abs(price) < 1 {
+		return fmt.Sprintf("%.4f", v)
 	}
 	return fmt.Sprintf("%.2f", v)
 }

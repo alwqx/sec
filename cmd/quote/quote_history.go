@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"sort"
 	"strconv"
 
@@ -36,7 +37,7 @@ func NewQuoteHistoryCLI() *cobra.Command {
 	rootCmd.Flags().StringP("begin", "b", "", "Begin date 20250101")
 	rootCmd.Flags().StringP("end", "e", "", "End date 20250131")
 	rootCmd.Flags().String("freq", "day", "K-line frequency: day, week, month")
-	rootCmd.Flags().StringP("fq", "f", "", "FuQuan type choice: bfq none, qfq front, hfq post")
+	rootCmd.Flags().StringP("fq", "f", "", history.FQUsage)
 
 	return rootCmd
 }
@@ -46,6 +47,12 @@ func QuoteHistoryHandler(cmd *cobra.Command, args []string) error {
 
 	// 查询参数由逗号分隔
 	key := args[0]
+	// 复权方式写错时先报错，不用等联网查询。
+	fqText, _ := cmd.Flags().GetString("fq")
+	fqt, err := history.ParseFQ(fqText)
+	if err != nil {
+		return err
+	}
 	secs, err := sina.Resolve(cmd.Context(), key)
 	if err != nil {
 		return fmt.Errorf("搜索证券失败: %w", err)
@@ -67,24 +74,7 @@ func QuoteHistoryHandler(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	req := &eastmoney.GetQuoteHistoryReq{Code: sec.Code, MarketCode: market}
-
-	// 复权类型
-	fqt, err := cmd.Flags().GetString("fq")
-	if err != nil {
-		return err
-	}
-	switch fqt {
-	case "bfq":
-		req.FQT = eastmoney.QuoteFQTDefault
-	case "qfq":
-		req.FQT = eastmoney.QuoteFQTFront
-	case "hfq":
-		req.FQT = eastmoney.QuoteFQTPost
-	default:
-		slog.Debug("QuoteHistoryHandler use default fqt", "fqt", fqt)
-		req.FQT = eastmoney.QuoteFQTDefault
-	}
+	req := &eastmoney.GetQuoteHistoryReq{Code: sec.Code, MarketCode: market, FQT: fqt}
 
 	beginStr, _ := cmd.Flags().GetString("begin")
 	endStr, _ := cmd.Flags().GetString("end")
@@ -132,6 +122,15 @@ func QuoteHistoryHandler(cmd *cobra.Command, args []string) error {
 }
 
 // 没有前一日收盘价时涨跌和振幅未知，不能显示成 0。
+// historyPriceText 显示 K 线的开盘、最高、最低价：1 以上最多 3 位小数，和东方财富的原始价格一致；
+// 低于 1 时保留 4 位有效数字，等比复权后老股票早期的价格可能只有几分钱，复权价本身有 6 位小数。
+func historyPriceText(price float64) string {
+	if math.Abs(price) >= 1 {
+		return strconv.FormatFloat(math.Round(price*1000)/1000, 'f', -1, 64)
+	}
+	return strconv.FormatFloat(price, 'g', 4, 64)
+}
+
 func closeText(quote *eastmoney.Quote) string {
 	if quote.NoChange {
 		return fmt.Sprintf("%-.5g", quote.Close)
@@ -177,9 +176,9 @@ func printQuoteHistory(out io.Writer, quotes []*eastmoney.Quote) {
 			utils.TimeYYMMDDString(quote.Date),
 			quote.Name,
 			combineClose,
-			strconv.FormatFloat(quote.Open, 'g', -1, 64),
-			strconv.FormatFloat(quote.High, 'g', -1, 64),
-			strconv.FormatFloat(quote.Low, 'g', -1, 64),
+			historyPriceText(quote.Open),
+			historyPriceText(quote.High),
+			historyPriceText(quote.Low),
 			turnoverText(quote),
 			utils.HumanNum(float64(quote.Volume)),
 			amplitudeText(quote),

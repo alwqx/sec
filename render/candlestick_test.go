@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -201,8 +202,34 @@ func TestPriceToRowSingleValue(t *testing.T) {
 }
 
 func TestYAxisLabelWidth(t *testing.T) {
-	w := yAxisLabelWidth(123.45)
+	w := yAxisLabelWidth(123.45, 2)
 	require.True(t, w >= 8) // " 123.45 ┤"
+	require.Equal(t, w+2, yAxisLabelWidth(123.45, 4))
+}
+
+func TestAxisDecimals(t *testing.T) {
+	for _, tc := range []struct {
+		low, high  float64
+		rows, want int
+	}{
+		{10, 50, 20, 2},
+		{40, 43, 20, 2},       // 普通 A 股，相邻标签差约 0.16
+		{0.10, 0.20, 20, 3},   // 区间正好 0.1，相邻标签差约 0.005，两位小数会重复
+		{0.10, 0.20, 41, 2},   // 每 4 行一个标签，相邻标签差 0.01，两位小数已经不重复
+		{0.098, 0.103, 20, 4}, // 苹果 2003 年附近的等比复权价
+		{1e-9, 2e-9, 20, 6},
+		{5, 5, 20, 2},
+	} {
+		require.Equal(t, tc.want, axisDecimals(tc.low, tc.high, tc.rows), "%v-%v rows %d", tc.low, tc.high, tc.rows)
+	}
+
+	// 相邻标签按选出的小数位显示时不重复。
+	for _, span := range []float64{0.1, 0.05, 1, 0.3} {
+		decimals := axisDecimals(0.1, 0.1+span, 20)
+		step := span / 19
+		a, b := fmt.Sprintf("%.*f", decimals, 0.1+span), fmt.Sprintf("%.*f", decimals, 0.1+span-step)
+		require.NotEqual(t, a, b, "span %v", span)
+	}
 }
 
 func TestMergePairBothEmpty(t *testing.T) {

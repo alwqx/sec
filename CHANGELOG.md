@@ -74,6 +74,7 @@
 70. Add the `index` security type (`types.SecurityTypeIndex`), classify A-share/BSE, Hong Kong, and US indexes in `provider/sina` (removing the `aitool` regex workaround), and allow indexes in the shared watchlist and Desktop workspace. **JSON change:** `sec search --json` and `/api/v1/search` now return `security_type: "index"` instead of `"stock"` for indexes.
 71. Add `derived_from_preliminary` to `macrodata.Observation` and `preliminary` to `macrodata.Base` for CES derived series (payrolls monthly change, earnings/weekly-hours changes and growth), propagate `derived_from_preliminary` in `aitool/macro` (including when filtering to derived series), and display preliminary badges in the Desktop Macro view.
 72. Support Hong Kong index quotes (`HKHSI`, `HKHSI-UTL`, `HKVHSI`, etc.) across `sec quote`, `sec watch`, `get_quote`, and Desktop: normalize HK index `ex_code` to uppercase, resolve `HK`-prefixed index codes in search, fix Sina quote key casing (`hkHSI`), convert thousand-HKD index turnover amounts (`× 1000`) to HKD while tolerating blank numeric columns, return `sina.ErrNotFound` (HTTP 404 in Desktop `/api/v1/quote`) on empty Sina quote lines, and remove the stale `search_security` HK index limitation note. **JSON change:** `sec search --json`, `/api/v1/search`, and `search_security` now normalize HK index `ex_code` to uppercase (e.g. `HKHSI` instead of `HKhsi`).
+73. Add `-f ratio` to `sec kline` and `sec quote-history`, reject unknown `-f` values, and show more decimals for prices below 1.
 
 ### v0.4.8
 

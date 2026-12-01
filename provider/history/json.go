@@ -1,6 +1,9 @@
 package history
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/alwqx/sec/provider/eastmoney"
 )
 
@@ -31,7 +34,7 @@ type Output struct {
 
 // NewOutput 组装 --json 输出。
 func NewOutput(exCode, name string, req *eastmoney.GetQuoteHistoryReq, result *Result, quotes []*eastmoney.Quote) Output {
-	output := Output{ExCode: exCode, Name: name, Freq: string(req.Freq), FQ: fqName(req.FQT), SourceNote: result.Note, Results: make([]Row, 0, len(quotes))}
+	output := Output{ExCode: exCode, Name: name, Freq: string(req.Freq), FQ: FQName(req.FQT), SourceNote: result.Note, Results: make([]Row, 0, len(quotes))}
 	if output.Freq == "" {
 		output.Freq = string(eastmoney.FreqDay)
 	}
@@ -50,7 +53,26 @@ func NewOutput(exCode, name string, req *eastmoney.GetQuoteHistoryReq, result *R
 
 func number(value float64) *float64 { return &value }
 
-func fqName(fqt eastmoney.FuQuanType) string {
+// FQUsage 是命令行 -f 参数的说明。
+const FQUsage = "FuQuan type: bfq none (default), qfq front, hfq post, ratio proportional front (see docs/adjust.md)"
+
+// ParseFQ 解析命令行的复权方式，空字符串是不复权。sec kline 和 sec quote-history 共用。
+func ParseFQ(text string) (eastmoney.FuQuanType, error) {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "", "bfq":
+		return eastmoney.QuoteFQTDefault, nil
+	case "qfq":
+		return eastmoney.QuoteFQTFront, nil
+	case "hfq":
+		return eastmoney.QuoteFQTPost, nil
+	case "ratio":
+		return eastmoney.QuoteFQTRatio, nil
+	}
+	return eastmoney.QuoteFQTDefault, fmt.Errorf("不支持的复权方式 %s，可选 bfq、qfq、hfq、ratio", text)
+}
+
+// FQName 返回复权方式的名字，如 qfq、ratio，用于 JSON 输出。
+func FQName(fqt eastmoney.FuQuanType) string {
 	switch fqt {
 	case eastmoney.QuoteFQTFront:
 		return "qfq"

@@ -1,12 +1,13 @@
 package quote
 
 import (
-	"github.com/stretchr/testify/require"
+	"io"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/alwqx/sec/provider/eastmoney"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPrintQuoteHistory(t *testing.T) {
@@ -64,4 +65,19 @@ func TestFallbackQuoteHidesMissingTurnover(t *testing.T) {
 	quote = &eastmoney.Quote{Close: 11, Change: 1, ChangeRate: 10, Amplitude: 2}
 	require.Equal(t, "11 1 10%", closeText(quote))
 	require.Equal(t, "2", amplitudeText(quote))
+}
+
+// 复权方式写错时在联网查询之前报错，不再悄悄当成不复权。
+func TestQuoteHistoryRejectsUnknownFQ(t *testing.T) {
+	cmd := NewQuoteHistoryCLI()
+	cmd.SetArgs([]string{"600036", "-f", "xyz"})
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	require.ErrorContains(t, cmd.Execute(), "不支持的复权方式 xyz")
+}
+
+func TestHistoryPriceText(t *testing.T) {
+	require.Equal(t, "30.19", historyPriceText(30.19), "东方财富原始价格不变")
+	require.Equal(t, "33.598", historyPriceText(33.598304), "等比复权价 1 以上最多 3 位小数")
+	require.Equal(t, "0.1025", historyPriceText(0.102512), "低于 1 时保留 4 位有效数字")
 }

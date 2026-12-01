@@ -233,3 +233,16 @@ func TestMarket(t *testing.T) {
 		require.ErrorIs(t, err, ErrUnsupportedMarket, exchange)
 	}
 }
+
+func TestParseFQ(t *testing.T) {
+	for text, want := range map[string]eastmoney.FuQuanType{
+		"": eastmoney.QuoteFQTDefault, "bfq": eastmoney.QuoteFQTDefault, "qfq": eastmoney.QuoteFQTFront,
+		"HFQ": eastmoney.QuoteFQTPost, " ratio ": eastmoney.QuoteFQTRatio,
+	} {
+		got, err := ParseFQ(text)
+		require.NoError(t, err, text)
+		require.Equal(t, want, got, text)
+	}
+	_, err := ParseFQ("xyz")
+	require.ErrorContains(t, err, "可选 bfq、qfq、hfq、ratio", "以前不认识的值会悄悄当成不复权")
+}

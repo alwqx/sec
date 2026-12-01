@@ -69,4 +69,5 @@
 
 - `get_kline_summary` 默认 `fq=ratio`，来源写作「东方财富 K 线、新浪复权因子」，`notes` 说明价格以最新交易日为基准，区间结束日不是最新交易日时它的价格也不是当时的成交价。`qfq` 仍可选，和东方财富网站一致，`notes` 说明它按金额减去分红、区间长时失真。没指定 `fq` 时用 `GetPreferRatio`，改用 `qfq` 时在 `notes` 里说明，第一根收盘价 ≤ 0 时建议缩短区间或改用 `bfq`，不再建议改回 `ratio`；指定 `fq=ratio` 时：没有因子或核对不上返回参数错误，提示改用 `bfq` 或 `qfq`。备用数据覆盖不了时提示把开始日期改到近 4 年内，因为等比复权要用到之后的日线，缩短区间没有用。
 - `sec strategy --backtest` 用 `GetPreferRatio`，默认等比前复权日线，改用前复权时在标准错误输出说明原因，回测结果写明实际用的复权方式。除权日开盘相对前收盘的涨跌是真实涨跌，涨跌停判断更准确，老股票往前很多年也不会出现非正的价格。
-- 还没接入：`sec kline`、`sec quote-history` 的 `-f` 和 Desktop 的复权选项（含 Desktop 回测），进度见 [TODO](../TODO.md#cli)。
+- `sec kline`、`sec quote-history` 的 `-f ratio`（默认仍是不复权 `bfq`），`--json` 的 `fq` 是 `ratio`；`-f` 写错时在联网查询之前报错，以前会悄悄当成不复权。等比复权后老股票早期价格可能低于 1：K 线图纵轴按相邻标签的价差选小数位（2 到 6 位，相邻标签不重复），`sec quote-history` 表格的开高低价 1 以上最多 3 位小数、低于 1 保留 4 位有效数字，`sec strategy` 表格低于 1 的价格和这些行的 MACD 保留 4 位小数。
+- 还没接入：Desktop 的复权选项（含 Desktop 回测），进度见 [TODO](../TODO.md#cli)。

@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/alwqx/sec/indicator"
 	"github.com/alwqx/sec/provider/eastmoney"
@@ -24,7 +25,7 @@ func ComputeMA(quotes []*eastmoney.Quote, fastPeriod, slowPeriod int) (headers [
 	headers = []string{"日期", "收盘", fmt.Sprintf("MA%d", fastPeriod), fmt.Sprintf("MA%d", slowPeriod), "信号"}
 	data = make([][]string, len(prices))
 	for i := range prices {
-		data[i] = []string{dates[i], fmt.Sprintf("%.2f", prices[i]), fv(fastMA[i]), fv(slowMA[i]), labels[i]}
+		data[i] = []string{dates[i], priceText(prices[i]), fv(fastMA[i]), fv(slowMA[i]), labels[i]}
 	}
 	return headers, data, signals
 }
@@ -32,6 +33,14 @@ func ComputeMA(quotes []*eastmoney.Quote, fastPeriod, slowPeriod int) (headers [
 func fv(v float64) string {
 	if v == 0 {
 		return "-"
+	}
+	return priceText(v)
+}
+
+// priceText 显示价格：一般保留 2 位小数；低于 1 时保留 4 位，等比复权后老股票早期的价格可能只有几毛钱。
+func priceText(v float64) string {
+	if math.Abs(v) < 1 {
+		return fmt.Sprintf("%.4f", v)
 	}
 	return fmt.Sprintf("%.2f", v)
 }

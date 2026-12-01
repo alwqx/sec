@@ -56,6 +56,9 @@ sec kline 600036 --no-volume
 # With 复权 type
 sec kline 600036 -f qfq
 
+# 等比前复权：长区间的涨跌幅和回撤不受分红影响（见 adjust.md）
+sec kline 600036 -f ratio --freq month -b 20020101
+
 # MA overlays (comma-separated periods)
 sec kline 600036 --ma 5,20,60
 
@@ -79,7 +82,7 @@ sec kl 600036
 | `--half-block` |       | false       | Use `▀`/`▄` half-block chars for 2x vertical resolution  |
 | `--paging`     |       | false       | Fixed 5-col candle width; navigate via `--begin`/`--end` |
 | `--no-volume`  |       | false       | Hide volume subgraph                                     |
-| `--fq`         | `-f`  | bfq         | 复权：bfq (none), qfq (front), hfq (post)                |
+| `--fq`         | `-f`  | bfq         | 复权：bfq (none), qfq (front), hfq (post), ratio (proportional front)；其他值报错 |
 | `--ma`         |       | —           | MA periods, comma-separated (e.g. `5,20,60`)             |
 | `--boll`       |       | —           | Bollinger Bands: `period,k` (e.g. `20,2.0`)              |
 
