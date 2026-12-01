@@ -16,6 +16,7 @@ import (
 	"github.com/alwqx/sec/provider/cninfo"
 	"github.com/alwqx/sec/provider/eastmoney"
 	quotehistory "github.com/alwqx/sec/provider/history"
+	"github.com/alwqx/sec/provider/sina"
 )
 
 func requestPage(w http.ResponseWriter, r *http.Request) int {
@@ -351,24 +352,38 @@ func parseHistoryQuery(w http.ResponseWriter, r *http.Request) (historyQuery, bo
 	case "", "bfq":
 	case "qfq":
 		fqt = eastmoney.QuoteFQTFront
+	case "ratio":
+		fqt = eastmoney.QuoteFQTRatio
 	case "hfq":
 		fqt = eastmoney.QuoteFQTPost
 	default:
-		writeError(w, 400, "复权方式必须为 bfq、qfq 或 hfq")
+		writeError(w, 400, "复权方式必须为 bfq、ratio、qfq 或 hfq")
 		return historyQuery{}, false
 	}
 	return historyQuery{symbol, market, beginTime, endTime, fqt, freq}, true
 }
 
-// historyErrorMessage 在只有复权行情失败时提示可以切换，备用数据源只有不复权行情。
-func historyErrorMessage(err error) string {
-	if errors.Is(err, quotehistory.ErrAdjustedUnavailable) {
-		return "复权行情暂时获取失败，可切换为不复权"
+// historyError 把历史行情错误换成状态码和提示。重试没有用的情况返回 404，页面不显示重新加载按钮；
+// 只有复权行情失败时提示可以切换，备用数据源只有不复权行情。
+func historyError(err error, fqt eastmoney.FuQuanType) (int, string) {
+	switch {
+	case errors.Is(err, sina.ErrNoAdjustFactors):
+		return http.StatusNotFound, "新浪没有这只证券的复权因子（港股 ETF、港股指数等），不能等比前复权，可切换为前复权或不复权"
+	case errors.Is(err, quotehistory.ErrAdjustMismatch):
+		return http.StatusNotFound, "新浪复权因子和东方财富前复权对不上，等比前复权价格不可信，可切换为前复权或不复权"
+	case errors.Is(err, quotehistory.ErrRangeNotCovered) && fqt == eastmoney.QuoteFQTRatio:
+		return http.StatusBadGateway, "东方财富行情暂不可用，等比前复权改用新浪备用日线计算，备用数据只有最近 1023 根日线（约 4 年），请把开始日期改到近 4 年内，或切换为不复权"
+	case errors.Is(err, quotehistory.ErrRangeNotCovered):
+		return http.StatusBadGateway, "东方财富行情暂不可用，备用数据只有最近 1023 根 K 线，请缩短查询区间"
+	case errors.Is(err, quotehistory.ErrAdjustedUnavailable) && fqt == eastmoney.QuoteFQTRatio:
+		return http.StatusBadGateway, "东方财富行情暂不可用，无法核对新浪复权因子，等比前复权暂时获取失败，可稍后重试或切换为不复权"
+	case errors.Is(err, quotehistory.ErrAdjustedUnavailable):
+		return http.StatusBadGateway, "复权行情暂时获取失败，可切换为不复权"
+	case fqt == eastmoney.QuoteFQTRatio:
+		// 没有因子、对不上以外的失败（复权因子或核对用的前复权请求失败），重试可能有用。
+		return http.StatusBadGateway, "等比前复权暂时获取失败，可稍后重试或切换为前复权、不复权"
 	}
-	if errors.Is(err, quotehistory.ErrRangeNotCovered) {
-		return "东方财富行情暂不可用，备用数据只有最近 1023 根 K 线，请缩短查询区间"
-	}
-	return "历史行情获取失败，请稍后重试"
+	return http.StatusBadGateway, "历史行情获取失败，请稍后重试"
 }
 
 // turnoverValue 在数据源没有成交额时返回 null，不返回 0。
@@ -398,7 +413,8 @@ func (s *desktopServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}, beginTime.Format("20060102"))
 	if err != nil {
 		slog.ErrorContext(ctx, "查询历史行情失败", "error", err)
-		writeError(w, http.StatusBadGateway, historyErrorMessage(err))
+		status, message := historyError(err, query.fqt)
+		writeError(w, status, message)
 		return
 	}
 	quotes := make([]*eastmoney.Quote, 0, len(fetched.Quotes))

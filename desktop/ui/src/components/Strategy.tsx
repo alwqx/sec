@@ -13,7 +13,7 @@ const kinds = {
   boll: { title: '布林带', params: [['period', '周期', '20'], ['k', '倍数', '2']], rule: '收盘价从下轨外回升为买入，从上轨外回落为卖出。' },
 } as const
 type Kind = keyof typeof kinds
-const adjustments = { qfq: '前复权', bfq: '不复权', hfq: '后复权' }
+const adjustments = { qfq: '前复权', ratio: '等比前复权', bfq: '不复权', hfq: '后复权' }
 const lineClasses = ['strategy-line-0', 'strategy-line-1', 'strategy-line-2']
 
 function StrategyChart({ data, name }: { data: StrategyResult; name: string }) {
@@ -144,7 +144,7 @@ function LoadedStrategy({ code }: { code: string }) {
         <tbody>{signals.map(item => <tr key={item.date}><td>{item.date}</td><td className={item.type === 'buy' ? 'up' : 'down'}>{item.type === 'buy' ? '买入' : '卖出'}</td><td>{item.price.toFixed(2)}</td><td>{item.reason}</td></tr>)}</tbody></table></div> : <div className="empty-state">所选区间没有触发信号。</div>}
       <Backtest result={data.backtest} note={data.backtest_note} draft={backtestDraft} setDraft={setBacktestDraft} apply={() => setBacktestParams({ ...backtestDraft })} />
     </>)}
-    <p className="data-note">信号由规则机械生成，信号表未计入交易成本，交易成本和成交规则见上方回测。默认前复权，避免除权缺口产生假信号；命令行 sec strategy 默认使用不复权价格，加 --backtest 时使用前复权，结果可能和这里不同。</p>
+    <p className="data-note">信号由规则机械生成，信号表未计入交易成本，交易成本和成交规则见上方回测。默认前复权，避免除权缺口产生假信号；可选等比前复权，涨跌幅和回撤不受分红拆股影响，更适合长区间回测（港股 ETF、指数等没有复权因子时不可用）。命令行 sec strategy 默认使用不复权价格，加 --backtest 时使用等比前复权，选等比前复权时结果和这里一致。</p>
   </div>
 }
 

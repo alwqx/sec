@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,9 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/provider/cninfo"
+	"github.com/alwqx/sec/provider/eastmoney"
+	quotehistory "github.com/alwqx/sec/provider/history"
+	"github.com/alwqx/sec/provider/sina"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -179,4 +183,73 @@ func TestHistoryDoesNotTruncateRange(t *testing.T) {
 	require.Len(t, data.Results, 70)
 	require.Equal(t, "2024-01-01", data.Results[0]["date"])
 	require.Equal(t, 10000.0, data.Results[0]["volume"])
+}
+
+// fq=ratio 用不复权日线和新浪复权因子计算：2026-07-01 每股分红 1 元，之前的价格乘以 0.9。
+func TestHistoryRatio(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(200).
+		BodyString(`var sh600036qfq={"total":2,"data":[{"d":"2026-07-01", "f":"1"},{"d":"1900-01-01", "f":"1.1111111111111112"}]}`)
+	gock.New("https://push2his.eastmoney.com").Get("/api/qt/stock/kline/get").MatchParam("fqt", "0").Reply(200).
+		BodyString(`{"data":{"code":"600036","market":1,"klines":["2026-06-29,10,10,11,10,1,100,0,0,0,0.1","2026-06-30,10,10,10,9.5,1,100,0,0,0,0.1","2026-07-01,9,9.9,9.5,8.5,1,100,0,0,0,0.1"]}}`)
+	rr := httptest.NewRecorder()
+	(&desktopServer{dev: true}).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/history?code=SH600036&begin=2026-06-30&end=2026-07-01&fq=ratio", nil))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var data struct {
+		Results []struct {
+			Close float64 `json:"close"`
+		} `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &data))
+	require.Len(t, data.Results, 2)
+	require.InDelta(t, 9.0, data.Results[0].Close, 1e-9)
+	require.InDelta(t, 9.9, data.Results[1].Close, 1e-9)
+}
+
+// 港股 ETF 在新浪没有复权因子，重试没有用，返回 404 让页面不显示重新加载按钮。
+func TestRatioWithoutFactorsIsNotFound(t *testing.T) {
+	defer gock.Off()
+	for _, path := range []string{"/api/v1/history", "/api/v1/strategy"} {
+		gock.New("https://finance.sina.com.cn").Get("/stock/hkstock/02800/qfq.js").Reply(404)
+		rr := httptest.NewRecorder()
+		(&desktopServer{dev: true}).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path+"?code=HK02800&begin=2026-01-01&end=2026-01-31&fq=ratio", nil))
+		require.Equal(t, http.StatusNotFound, rr.Code, path)
+		require.Contains(t, rr.Body.String(), "没有这只证券的复权因子", path)
+		require.Contains(t, rr.Body.String(), "可切换为前复权或不复权", path)
+	}
+}
+
+// 东方财富不可用时，等比复权要用备用数据从开始日期一直覆盖到最新，覆盖不了时提示改开始日期。
+func TestRatioRangeNotCovered(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(200).
+		BodyString(`var sh600036qfq={"total":1,"data":[{"d":"1900-01-01", "f":"1"}]}`)
+	gock.New("https://push2his.eastmoney.com").Get("/api/qt/stock/kline/get").Persist().Reply(503)
+	gock.New("https://money.finance.sina.com.cn").Get("/quotes_service").Reply(200).BodyString(fullSinaBars(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)))
+	rr := httptest.NewRecorder()
+	(&desktopServer{dev: true}).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/history?code=SH600036&begin=2021-01-01&end=2026-01-01&fq=ratio", nil))
+	require.Equal(t, http.StatusBadGateway, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "近 4 年内")
+}
+
+func TestHistoryErrorRatioMessages(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		fqt    eastmoney.FuQuanType
+		status int
+		text   string
+	}{
+		{fmt.Errorf("%w: %w", quotehistory.ErrRatioUnavailable, sina.ErrNoAdjustFactors), eastmoney.QuoteFQTRatio, 404, "没有这只证券的复权因子"},
+		{fmt.Errorf("%w: %w", quotehistory.ErrRatioUnavailable, quotehistory.ErrAdjustMismatch), eastmoney.QuoteFQTRatio, 404, "对不上"},
+		{quotehistory.ErrRangeNotCovered, eastmoney.QuoteFQTRatio, 502, "近 4 年内"},
+		{quotehistory.ErrRangeNotCovered, eastmoney.QuoteFQTDefault, 502, "请缩短查询区间"},
+		{quotehistory.ErrAdjustedUnavailable, eastmoney.QuoteFQTRatio, 502, "无法核对新浪复权因子"},
+		{quotehistory.ErrAdjustedUnavailable, eastmoney.QuoteFQTFront, 502, "复权行情暂时获取失败"},
+		{fmt.Errorf("等比复权核对: %w", errors.New("EOF")), eastmoney.QuoteFQTRatio, 502, "等比前复权暂时获取失败"},
+		{errors.New("EOF"), eastmoney.QuoteFQTFront, 502, "历史行情获取失败"},
+	} {
+		status, text := historyError(tc.err, tc.fqt)
+		require.Equal(t, tc.status, status, tc.err.Error())
+		require.Contains(t, text, tc.text, tc.err.Error())
+	}
 }

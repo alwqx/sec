@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/alwqx/sec/cmd/internal/fq"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/history"
@@ -92,7 +93,7 @@ func QuoteHistoryHandler(cmd *cobra.Command, args []string) error {
 	result, err := history.Get(cmd.Context(), req)
 	if err != nil {
 		slog.Error("failed QuoteHistoryHandler", "code", req.Code, "error", err)
-		return err
+		return fq.Explain(err, req.FQT, sec.ExCode, sec.Name)
 	}
 	quotes := result.Quotes
 	if result.Note != "" {

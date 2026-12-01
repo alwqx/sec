@@ -352,3 +352,34 @@ func TestStrategyBacktestFlagsCheckedFirst(t *testing.T) {
 		gock.Off()
 	}
 }
+
+// -f ratio 用不复权日线和新浪复权因子算等比前复权：2026-07-01 每股分红 1 元，之前的价格乘以 0.9。
+func TestQuoteHistoryRatioJSON(t *testing.T) {
+	defer gock.Off()
+	mockSearch(suggestBody)
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(200).
+		BodyString(`var sh600036qfq={"total":2,"data":[{"d":"2026-07-01", "f":"1"},{"d":"1900-01-01", "f":"1.1111111111111112"}]}`)
+	gock.New("https://push2his.eastmoney.com").Get("/api/qt/stock/kline/get").MatchParam("fqt", "0").Reply(200).BodyString(klineBody(
+		"2026-06-29,10,10,11,10,1,100,0,0,0,0.1", "2026-06-30,10,10,10,9.5,1,100,0,0,0,0.1",
+		"2026-07-01,9,9.9,9.5,8.5,1,100,0,0,0,0.1", "2026-07-02,9.9,9.9,10,9.8,1,100,0,0,0,0.1"))
+	data, _, err := runJSON(t, "quote-history", "600036", "--json", "-f", "ratio", "--begin", "20260630", "--end", "20260702")
+	require.NoError(t, err)
+	require.Equal(t, "ratio", data["fq"])
+	results := data["results"].([]any)
+	require.Len(t, results, 3)
+	require.InDelta(t, 9.0, results[0].(map[string]any)["close"], 1e-9, "除权日之前乘以 0.9")
+	require.InDelta(t, 9.9, results[2].(map[string]any)["close"], 1e-9, "最新价不变")
+}
+
+// -f ratio 没有复权因子时提示改用 qfq 或 bfq。
+func TestRatioWithoutFactorsJSON(t *testing.T) {
+	for _, command := range []string{"quote-history", "kline"} {
+		mockSearch(suggestBody)
+		gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh600036/qfq.js").Reply(404)
+		_, output, err := runJSON(t, command, "600036", "--json", "-f", "ratio")
+		require.ErrorContains(t, err, "新浪没有 SH600036（招商银行）的复权因子", command)
+		require.ErrorContains(t, err, "-f qfq", command)
+		require.Empty(t, output)
+		gock.Off()
+	}
+}
