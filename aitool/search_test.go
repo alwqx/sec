@@ -49,13 +49,13 @@ func TestSearch(t *testing.T) {
 		{ExCode: "SH000847", Name: "腾讯济安", Market: "sse", Type: "index"},
 		{ExCode: "SZ399416", Name: "I300", Market: "szse", Type: "index"},
 		{ExCode: "BJ899050", Name: "北证50", Market: "bse", Type: "index"},
-		{ExCode: "HKhsi", Name: "恒生指数", Market: "hk", Type: "index"},
+		{ExCode: "HKHSI", Name: "恒生指数", Market: "hk", Type: "index"},
 		{ExCode: "$.DJI", Name: "道琼斯", Market: "us", Type: "index"},
 		{ExCode: "SZ002475", Name: "立讯精密", Market: "szse", Type: "stock"},
 		{ExCode: "OF510300", Name: "沪深300ETF华泰柏瑞", Market: "fund", Type: "fund"},
 		{ExCode: "$TCEHY", Name: "腾讯(ADR)", Market: "us", Type: "stock"},
 	}, data.Results, "场外 ADR 排到最后")
-	require.Equal(t, []string{"get_quote 目前查不到港股指数（如 HKhsi）的行情"}, result.Notes)
+	require.Empty(t, result.Notes)
 }
 
 func TestSearchTruncated(t *testing.T) {

@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,10 +89,8 @@ func formatQuoteKeys(keys []string) []string {
 	res := make([]string, 0, len(keys))
 	for _, key := range keys {
 		var newKey string
-		if strings.HasPrefix(key, "hk") {
-			reg := regexp.MustCompile("^hk")
-			tmp := reg.ReplaceAllString(key, "")
-			newKey = "hk" + strings.ToUpper(tmp)
+		if types.IsHCode(key) {
+			newKey = "hk" + strings.ToUpper(key[2:])
 		} else if strings.HasPrefix(key, "$") {
 			newKey = strings.ReplaceAll(key, "$", "gb_")
 			newKey = strings.ToLower(newKey)
@@ -120,8 +117,8 @@ func QuerySecQuote(ctx context.Context, exCode string) (*SecurityQuote, error) {
 		return quotes[0], nil
 	}
 	// 复用 formatQuoteKeys 做行情 key 归一化：
-	// 美股 $AMD -> gb_amd，港股 HK00700 -> hk00700，A 股 SH600036 -> sh600036。
-	// 直接 strings.ToLower 会把 $ 前缀漏掉，导致新浪返回空行情。
+	// 美股 $AMD -> gb_amd，港股 HK00700 -> hk00700，港股指数 HKHSI -> hkHSI，A 股 SH600036 -> sh600036。
+	// 直接 strings.ToLower 会把 $ 前缀漏掉或把港股指数转成全小写，导致新浪返回空行情。
 	key := formatQuoteKeys([]string{exCode})[0]
 	reqUrl := fmt.Sprintf("https://hq.sinajs.cn/list=%s", key)
 	resp, err := utils.MakeRequest(ctx, http.MethodGet, reqUrl, defaultHTTPHeaders(), nil, 0)
@@ -143,11 +140,13 @@ func QuerySecQuote(ctx context.Context, exCode string) (*SecurityQuote, error) {
 	}
 
 	// var hq_str_sh688047=\"龙芯中科,106.000,99.680,119.620,119.620,104.500,119.620,0.000,8256723,938310086.000,25600,119.620,7255,119.610,3033,119.600,1767,119.570,6300,119.550,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,2024-09-30,15:00:01,00,\";\n
-	regstr := regexp.MustCompile(`\"(.*)\"`)
-	lines := regstr.FindAll(body, -1)
+	lines := infoQuotedLine.FindAll(body, -1)
 	if len(lines) != 1 {
 		slog.ErrorContext(ctx, "get invalid body", "url", reqUrl, "body", body)
 		return nil, fmt.Errorf("body result num not 1, body %s", body)
+	}
+	if string(lines[0]) == `""` {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, exCode)
 	}
 	quote, err := parseSecQuote(exCode, string(lines[0]))
 
@@ -161,7 +160,11 @@ func parseSecQuote(exCode, quoteLine string) (quote *SecurityQuote, err error) {
 	if types.IsACode(exCode) {
 		quote, err = parseSecQuoteOfAstock(quoteLine)
 	} else if types.IsHCode(exCode) {
-		quote, err = parseSecQuoteOfHstock(quoteLine)
+		if IsIndexCode(exCode) {
+			quote, err = parseSecQuoteOfHKIndex(quoteLine)
+		} else {
+			quote, err = parseSecQuoteOfHstock(quoteLine)
+		}
 	} else if types.IsMCode(exCode) {
 		quote, err = parseSecQuoteOfMstock(quoteLine)
 	} else {
@@ -286,6 +289,84 @@ func parseSecQuoteOfHstock(quoteLine string) (*SecurityQuote, error) {
 		return nil, err
 	}
 	// 港股日期是 2025/05/27，统一成和其他市场一样的格式。
+	res.TradeDate = strings.ReplaceAll(strings.TrimSpace(items[17]), "/", "-")
+	res.Time = strings.TrimSpace(items[18])
+	res.Timezone = types.TimezoneHongKong
+
+	return res, nil
+}
+
+// parseSecQuoteOfHKIndex 从港股指数返回结果解析到结构化数据。
+// 港股指数第 12 列（items[11]）成交额单位为千港元，需 × 1000 换算为港元；
+// 部分行业或波幅指数（如 hkHSI-UTL、hkVHSI）的部分数值列为空字符串，按 0 处理。
+// "HSI,恒生指数,22640.950,22902.430,22805.430,22596.770,22800.889,-101.541,-0.443,0.00000,0.00000,204099907,16728313879,0.000,0.000,28056.100,21915.880,2026/12/01,16:08"
+// "HSI-UTL,HSI-UTL,40538.8900,40609.7100,41131.5900,40480.8400,41131.5900,521.8800,1.2851,,,1551903.0410,0,,,,,2026/12/01,16:08"
+func parseSecQuoteOfHKIndex(quoteLine string) (*SecurityQuote, error) {
+	newQuote := strings.TrimPrefix(quoteLine, "\"")
+	newQuote = strings.TrimSuffix(newQuote, "\"")
+	items := strings.Split(newQuote, ",")
+	if len(items) < 19 {
+		return nil, fmt.Errorf("invalid HK index quote line: %q", quoteLine)
+	}
+	if strings.TrimSpace(items[6]) == "" && strings.TrimSpace(items[3]) == "" {
+		return nil, fmt.Errorf("invalid HK index quote line: %q", quoteLine)
+	}
+	parseFloat := func(text string) (float64, error) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return 0, nil
+		}
+		return strconv.ParseFloat(text, 64)
+	}
+	parseInt := func(text string) (int64, error) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return 0, nil
+		}
+		return strconv.ParseInt(text, 10, 64)
+	}
+
+	res := new(SecurityQuote)
+	res.Name = strings.TrimSpace(items[1])
+	slog.Debug("parseSecQuoteOfHKIndex quote string", "quoteLine", quoteLine, "items", newQuote)
+
+	var err error
+	res.Current, err = parseFloat(items[6])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
+	res.Open, err = parseFloat(items[2])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
+	res.YClose, err = parseFloat(items[3])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
+	res.High, err = parseFloat(items[4])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
+	res.Low, err = parseFloat(items[5])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
+	vol, err := parseFloat(items[11])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
+	res.Volume = vol * 1000
+	res.TurnOver, err = parseInt(items[12])
+	if err != nil {
+		slog.Error(err.Error())
+		return nil, err
+	}
 	res.TradeDate = strings.ReplaceAll(strings.TrimSpace(items[17]), "/", "-")
 	res.Time = strings.TrimSpace(items[18])
 	res.Timezone = types.TimezoneHongKong

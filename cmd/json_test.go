@@ -70,7 +70,7 @@ func TestSearchJSON(t *testing.T) {
 	require.NoError(t, err)
 	results := data["results"].([]any)
 	require.Len(t, results, 4)
-	for i, code := range []string{"SH000001", "SZ399001", "BJ899050", "HKhsi"} {
+	for i, code := range []string{"SH000001", "SZ399001", "BJ899050", "HKHSI"} {
 		item := results[i].(map[string]any)
 		require.Equal(t, code, item["ex_code"])
 		require.Equal(t, "index", item["security_type"], code)
@@ -82,7 +82,7 @@ func TestSearchJSON(t *testing.T) {
 	root.SetOut(&tableOut)
 	root.SetArgs([]string{"search", "指数"})
 	require.NoError(t, root.Execute())
-	for _, code := range []string{"SH000001", "SZ399001", "BJ899050", "HKhsi"} {
+	for _, code := range []string{"SH000001", "SZ399001", "BJ899050", "HKHSI"} {
 		require.Contains(t, tableOut.String(), code)
 	}
 	require.Contains(t, tableOut.String(), "index")

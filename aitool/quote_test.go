@@ -61,6 +61,23 @@ func TestQuote(t *testing.T) {
 	require.False(t, quote.PriceIsYClose)
 }
 
+func TestQuoteHKIndex(t *testing.T) {
+	defer gock.Off()
+	hsiSuggest := `var suggestvalue="HSI,33,hsi,hsi,恒生指数,,恒生指数,99,1,,,,;HSI-UTL,33,hsi-utl,hsi-utl,HSI-UTL,,HSI-UTL,99,1,,,,";`
+	hsiLine := `var hq_str_hkHSI="HSI,恒生指数,22640.950,22902.430,22805.430,22596.770,22800.889,-101.541,-0.443,0.00000,0.00000,204099907,16728313879,0.000,0.000,28056.100,21915.880,2026/12/01,16:08";`
+	suggestKey("hsi").Times(2).Reply(200).BodyString(hsiSuggest)
+	gock.New("https://hq.sinajs.cn").Get("/list=hkHSI").Reply(200).BodyString(hsiLine)
+
+	result, data, err := callQuoteJSON(t, `{"codes":["HKhsi","hsi"]}`)
+	require.NoError(t, err)
+	require.True(t, gock.IsDone())
+	require.Len(t, data.Quotes, 1)
+	require.Equal(t, "HKHSI", data.Quotes[0].ExCode)
+	require.Equal(t, "恒生指数", data.Quotes[0].Name)
+	require.Equal(t, 204099907000.0, *data.Quotes[0].Amount)
+	require.Equal(t, []string{"hsi 和 HKhsi 是同一只证券（HKHSI），已合并为一条"}, result.Notes)
+}
+
 func TestQuoteBeforeOpen(t *testing.T) {
 	defer gock.Off()
 	suggestKey("600036").Reply(200).BodyString(cmbSuggest)
