@@ -42,9 +42,9 @@ func TestFormatQuoteKeys(t *testing.T) {
 	res = formatQuoteKeys([]string{})
 	require.Equal(t, 0, len(res))
 
-	// 2. common
-	res = formatQuoteKeys([]string{"SH600036", "SZ000001", "hk00700", "hkhsi", "$AMD"})
-	exp := []string{"sh600036", "sz000001", "hk00700", "hkHSI", "gb_amd"}
+	// 2. common（兼容大小写 hk 前缀：港股个股与港股指数）
+	res = formatQuoteKeys([]string{"SH600036", "SZ000001", "hk00700", "HK00700", "hkhsi", "HKhsi", "HKHSI", "HKHSI-UTL", "HKVHSI", "$AMD"})
+	exp := []string{"sh600036", "sz000001", "hk00700", "hk00700", "hkHSI", "hkHSI", "hkHSI", "hkHSI-UTL", "hkVHSI", "gb_amd"}
 	require.EqualValues(t, strings.Join(exp, ","), strings.Join(res, ","))
 }
 
@@ -241,4 +241,78 @@ func TestParseSecQuoteTimezone(t *testing.T) {
 	q, err = parseSecQuote("HK00700", `"TENCENT,腾讯控股,508.500,510.000,514.500,507.000,512.000,2.000,0.392,512.00000,512.50000,7662280393,14986877,0.000,0.000,542.266,345.980,2025/05/27,16:08"`)
 	require.NoError(t, err)
 	require.Equal(t, types.TimezoneHongKong, q.Timezone)
+}
+
+func TestParseSecQuoteHKIndex(t *testing.T) {
+	// 恒生指数：第 12 列（items[11]）单位为千港元，换算为港元（× 1000）。
+	hsiLine := `"HSI,恒生指数,22640.950,22902.430,22805.430,22596.770,22800.889,-101.541,-0.443,0.00000,0.00000,204099907,16728313879,0.000,0.000,28056.100,21915.880,2026/12/01,16:08"`
+	q, err := parseSecQuote("HKHSI", hsiLine)
+	require.NoError(t, err)
+	require.Equal(t, "HKHSI", q.ExCode)
+	require.Equal(t, "恒生指数", q.Name)
+	require.Equal(t, 22800.889, q.Current)
+	require.Equal(t, 22640.95, q.Open)
+	require.Equal(t, 22902.43, q.YClose)
+	require.Equal(t, 22805.43, q.High)
+	require.Equal(t, 22596.77, q.Low)
+	require.Equal(t, 204099907000.0, q.Volume, "千港元 × 1000 换算为港元")
+	require.Equal(t, int64(16728313879), q.TurnOver)
+	require.Equal(t, "2026-12-01", q.TradeDate)
+	require.Equal(t, "16:08", q.Time)
+	require.Equal(t, types.TimezoneHongKong, q.Timezone)
+
+	// 兼容小写后缀写法 HKhsi。
+	qMixed, err := parseSecQuote("HKhsi", hsiLine)
+	require.NoError(t, err)
+	require.Equal(t, 204099907000.0, qMixed.Volume)
+
+	// 行业指数（hkHSI-UTL）：部分数值列为空字符串，成交股数为 0。
+	utlLine := `"HSI-UTL,HSI-UTL,40538.8900,40609.7100,41131.5900,40480.8400,41131.5900,521.8800,1.2851,,,1551903.0410,0,,,,,2026/12/01,16:08"`
+	utl, err := parseSecQuote("HKHSI-UTL", utlLine)
+	require.NoError(t, err)
+	require.Equal(t, "HKHSI-UTL", utl.ExCode)
+	require.Equal(t, "HSI-UTL", utl.Name)
+	require.Equal(t, 41131.59, utl.Current)
+	require.Equal(t, 1551903041.0, utl.Volume)
+	require.Equal(t, int64(0), utl.TurnOver)
+
+	// 波幅指数（hkVHSI）：成交额与成交量均为 0。
+	vhsiLine := `"VHSI,恒指波幅指数,21.380,21.310,21.420,19.660,19.680,-1.630,-7.649,0.00000,0.00000,0,0,0.000,0.000,33.150,16.350,2026/12/01,16:00"`
+	vhsi, err := parseSecQuote("HKVHSI", vhsiLine)
+	require.NoError(t, err)
+	require.Equal(t, "恒指波幅指数", vhsi.Name)
+	require.Equal(t, 19.68, vhsi.Current)
+	require.Equal(t, 0.0, vhsi.Volume)
+	require.Equal(t, int64(0), vhsi.TurnOver)
+
+	// 异常行校验：空行、字段不足或全空字段应报错。
+	for _, bad := range []string{`""`, `"HSI,恒生指数,22640.950"`, `",,,,,,,,,,,,,,,,,,"`} {
+		_, err := parseSecQuote("HKHSI", bad)
+		require.Error(t, err, bad)
+	}
+}
+
+func TestQuerySecQuoteHKIndexAndNotFound(t *testing.T) {
+	defer gock.Off()
+	ctx := context.Background()
+
+	hsiBody := `var hq_str_hkHSI="HSI,恒生指数,22640.950,22902.430,22805.430,22596.770,22800.889,-101.541,-0.443,0.00000,0.00000,204099907,16728313879,0.000,0.000,28056.100,21915.880,2026/12/01,16:08";`
+	for _, exCode := range []string{"HKhsi", "HKHSI"} {
+		gock.New("https://hq.sinajs.cn").Get("/list=hkHSI").
+			Reply(200).BodyString(hsiBody).
+			Header.Add("content-type", "application/javascript; charset=utf-8")
+		q, err := QuerySecQuote(ctx, exCode)
+		require.NoError(t, err, exCode)
+		require.Equal(t, exCode, q.ExCode)
+		require.Equal(t, "恒生指数", q.Name)
+		require.Equal(t, 204099907000.0, q.Volume)
+	}
+
+	gock.New("https://hq.sinajs.cn").Get("/list=hkNOPE").
+		Reply(200).BodyString(`var hq_str_hkNOPE="";`).
+		Header.Add("content-type", "application/javascript; charset=utf-8")
+	_, err := QuerySecQuote(ctx, "HKNOPE")
+	require.ErrorIs(t, err, ErrNotFound)
+	require.ErrorContains(t, err, "HKNOPE")
+	require.True(t, gock.IsDone())
 }

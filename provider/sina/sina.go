@@ -38,29 +38,48 @@ var ErrNotFound = errors.New("没有这只证券的行情")
 // hkCode 匹配带 HK 前缀的港股代码，如 hk00700、HK700。
 var hkCode = regexp.MustCompile(`^(?i)hk(\d{1,5})$`)
 
+// hkIndexCode 匹配带 HK 前缀的港股指数代码，如 HKhsi、HKHSI、HKHSI-UTL（至少 2 个字符，避免把 hkd 误判成指数）。
+var hkIndexCode = regexp.MustCompile(`^(?i)hk([a-z][a-z0-9\-]+)$`)
+
 // Search 根据关键字查询证券信息。没有匹配时返回空列表和 nil，请求失败时返回错误。结果的顺序见 rankResults。
-// 新浪搜索不认 hk00700 这样带前缀的港股代码，这时改用补足 5 位的数字搜索，只留下代码完全相同的港股。
+// 新浪搜索不认 hk00700、HKhsi 这样带 HK 前缀的港股或港股指数代码：港股数字代码补足 5 位后精确匹配；
+// 命中 hkIndexCode 时先剥离 hk 精确查找港股指数，未命中港股指数（如 hkws 海康威视拼音、hkit 美股代码）则回退按原关键字搜索。
 func Search(ctx context.Context, key string) ([]*BasicSecurity, error) {
-	m := hkCode.FindStringSubmatch(strings.TrimSpace(key))
-	if m == nil {
-		secs, err := search(ctx, key)
+	trimmed := strings.TrimSpace(key)
+	if m := hkCode.FindStringSubmatch(trimmed); m != nil {
+		code := strings.Repeat("0", 5-len(m[1])) + m[1]
+		secs, err := search(ctx, code)
 		if err != nil {
 			return nil, err
 		}
-		return rankResults(key, secs), nil
+		var res []*BasicSecurity
+		for _, sec := range secs {
+			if sec.ExCode == "HK"+code {
+				res = append(res, sec)
+			}
+		}
+		return res, nil
 	}
-	code := strings.Repeat("0", 5-len(m[1])) + m[1]
-	secs, err := search(ctx, code)
+	if m := hkIndexCode.FindStringSubmatch(trimmed); m != nil {
+		secs, err := search(ctx, strings.ToLower(m[1]))
+		if err != nil {
+			return nil, err
+		}
+		var res []*BasicSecurity
+		for _, sec := range secs {
+			if sec.SecurityType == types.SecurityTypeIndex && strings.EqualFold(sec.ExCode, trimmed) {
+				res = append(res, sec)
+			}
+		}
+		if len(res) > 0 {
+			return res, nil
+		}
+	}
+	secs, err := search(ctx, key)
 	if err != nil {
 		return nil, err
 	}
-	var res []*BasicSecurity
-	for _, sec := range secs {
-		if sec.ExCode == "HK"+code {
-			res = append(res, sec)
-		}
-	}
-	return res, nil
+	return rankResults(key, secs), nil
 }
 
 // usOTC 匹配美股场外交易的外国公司代码：5 个字母，以 F（普通股）或 Y（ADR）结尾，如 TCEHY、TCTZF。
@@ -119,11 +138,12 @@ func search(ctx context.Context, key string) ([]*BasicSecurity, error) {
 	return parseBasicSecurity(string(resBytes)), nil
 }
 
-// fullCode 匹配带市场前缀的完整代码：SH600519、sz000001、BJ920000、HK00700、$AAPL、$BRK.B、$.DJI。
-var fullCode = regexp.MustCompile(`^(?i:(sh|sz|bj)(\d{6})|hk(\d{5})|\$(\.?[a-z][a-z0-9.\-]*))$`)
+// fullCode 匹配带市场前缀的完整代码：SH600519、sz000001、BJ920000、HK00700、HKHSI、HKhsi、$AAPL、$BRK.B、$.DJI。
+// 港股指数离线兜底要求显式大写 HK 前缀，避免搜索接口故障时把 hkws 等小写拼音误兜底成不存在的港股指数。
+var fullCode = regexp.MustCompile(`^(?i:(sh|sz|bj)(\d{6})|hk(\d{5})|(?-i:HK)([a-z][a-z0-9\-]+)|\$(\.?[a-z][a-z0-9.\-]*))$`)
 
-// indexCode 匹配按代码即可识别的指数：沪市 000 开头、深市 399 开头、北交所 899 开头、港股字母代码（如 HKhsi）和美股点号前缀指数（如 $.DJI）。
-var indexCode = regexp.MustCompile(`^(?i:sh000\d{3}|sz399\d{3}|bj899\d{3}|hk[a-z][a-z0-9\-]*|\$\.[a-z][a-z0-9.\-]*)$`)
+// indexCode 匹配按代码即可识别的指数：沪市 000 开头、深市 399 开头、北交所 899 开头、港股字母代码（如 HKHSI）和美股点号前缀指数（如 $.DJI）。
+var indexCode = regexp.MustCompile(`^(?i:sh000\d{3}|sz399\d{3}|bj899\d{3}|hk[a-z][a-z0-9\-]+|\$\.[a-z][a-z0-9.\-]*)$`)
 
 // IsIndexCode 报告 exCode 是否为指数代码。
 func IsIndexCode(exCode string) bool {
@@ -230,8 +250,10 @@ func securityFromCode(key string) *BasicSecurity {
 		sec = &BasicSecurity{Code: m[2], ExCode: strings.ToUpper(market) + m[2], ExChange: market, SecurityType: types.SecurityTypeStock}
 	case m[3] != "":
 		sec = &BasicSecurity{Code: m[3], ExCode: "HK" + m[3], ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeStock}
+	case m[4] != "":
+		sec = &BasicSecurity{Code: strings.ToLower(m[4]), ExCode: "HK" + strings.ToUpper(m[4]), ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex}
 	default:
-		sec = &BasicSecurity{Code: strings.ToLower(m[4]), ExCode: formatUSCode(m[4]), ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeStock}
+		sec = &BasicSecurity{Code: strings.ToLower(m[5]), ExCode: formatUSCode(m[5]), ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeStock}
 	}
 	if IsIndexCode(sec.ExCode) {
 		sec.SecurityType = types.SecurityTypeIndex
@@ -472,7 +494,7 @@ func parseBasicSecurity(body string) []*BasicSecurity {
 		case "33":
 			secType = types.SecurityTypeIndex
 			exChange = types.ExChangeHKex
-			exCode = "HK" + ss[3]
+			exCode = "HK" + strings.ToUpper(ss[3])
 		case "41":
 			secType = types.SecurityTypeStock
 			exChange = types.ExChangeNasdaq

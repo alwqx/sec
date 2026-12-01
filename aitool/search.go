@@ -77,17 +77,11 @@ func callSearch(ctx context.Context, input json.RawMessage) (*Result, error) {
 
 	data := searchData{Query: query, Results: []searchItem{}, Total: len(secs)}
 	result := NewResult("search_security", "新浪财经搜索", &data)
-	hkIndex := false
 	for _, sec := range secs {
 		if len(data.Results) == maxSearchResults {
 			break
 		}
-		item := newSearchItem(sec)
-		hkIndex = hkIndex || item.Market == types.ExChangeHKex && sec.SecurityType == types.SecurityTypeIndex
-		data.Results = append(data.Results, item)
-	}
-	if hkIndex {
-		result.Notes = append(result.Notes, "get_quote 目前查不到港股指数（如 HKhsi）的行情")
+		data.Results = append(data.Results, newSearchItem(sec))
 	}
 	switch {
 	case len(secs) == 0:

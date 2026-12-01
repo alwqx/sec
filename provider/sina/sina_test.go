@@ -52,7 +52,7 @@ func TestParseBasicSecuritys(t *testing.T) {
 		{Name: "平安银行", Code: "000001", ExCode: "SZ000001", ExChange: "sz", SecurityType: types.SecurityTypeStock},
 		{Name: "深证成指", Code: "399001", ExCode: "SZ399001", ExChange: "sz", SecurityType: types.SecurityTypeIndex},
 		{Name: "北证50", Code: "899050", ExCode: "BJ899050", ExChange: "bj", SecurityType: types.SecurityTypeIndex},
-		{Name: "恒生指数", Code: "hsi", ExCode: "HKhsi", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex},
+		{Name: "恒生指数", Code: "hsi", ExCode: "HKHSI", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex},
 		{Name: "道琼斯", Code: ".dji", ExCode: "$.DJI", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex},
 		{Name: "标普500指数", Code: ".inx", ExCode: "$.INX", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex},
 		{Name: "纳斯达克", Code: ".ixic", ExCode: "$.IXIC", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex},
@@ -350,7 +350,7 @@ func TestSearchHKPrefix(t *testing.T) {
 	_, err = Search(context.Background(), "hk00700")
 	require.ErrorContains(t, err, "HTTP 503", "搜索失败仍然报错")
 
-	// 不是 hk 加数字的关键字照常搜索。
+	// 不是 hk 加数字或港股指数代码的关键字照常搜索（包括 3 字母 hkd，不能误拦截）。
 	for _, key := range []string{"hk", "hk123456", "hkd", "腾讯"} {
 		var got string
 		searchURL().AddMatcher(func(req *http.Request, _ *gock.Request) (bool, error) {
@@ -360,7 +360,96 @@ func TestSearchHKPrefix(t *testing.T) {
 		_, err := Search(context.Background(), key)
 		require.NoError(t, err, key)
 		require.False(t, strings.HasSuffix(got, "key=00700"), key)
+		require.False(t, strings.HasSuffix(got, "key=d"), key)
 		require.Contains(t, got, "key=", key)
+	}
+
+	// 带 HK 前缀的港股指数代码剥离 hk 后按裸代码搜索，并只保留精确匹配的港股指数。
+	hsiBody := `var suggestvalue="HSI,33,hsi,hsi,恒生指数,,恒生指数,99,1,,,,;HSI-UTL,33,hsi-utl,hsi-utl,HSI-UTL,,HSI-UTL,99,1,,,,;HSIC,41,hsic,hsic,亨利香恩服务,,亨利香恩服务,99,1,ESG,,,";`
+	for _, key := range []string{"HKhsi", "HKHSI", " hkhsi "} {
+		var got string
+		searchURL().AddMatcher(func(req *http.Request, _ *gock.Request) (bool, error) {
+			got = req.URL.EscapedPath()
+			return true, nil
+		}).Reply(200).BodyString(hsiBody)
+		secs, err := Search(context.Background(), key)
+		require.NoError(t, err, key)
+		require.True(t, strings.HasSuffix(got, "key=hsi"), "%s -> %s", key, got)
+		require.Len(t, secs, 1, key)
+		require.Equal(t, "HKHSI", secs[0].ExCode, key)
+		require.Equal(t, "恒生指数", secs[0].Name, key)
+		require.Equal(t, types.SecurityTypeIndex, secs[0].SecurityType, key)
+	}
+
+	for _, tc := range []struct {
+		key      string
+		wantKey  string
+		body     string
+		wantCode string
+	}{
+		{"HKHSI-UTL", "key=hsi-utl", hsiBody, "HKHSI-UTL"},
+		{"HKVHSI", "key=vhsi", `var suggestvalue="VHSI,33,vhsi,vhsi,恒指波幅指数,,恒指波幅指数,99,1,,,,";`, "HKVHSI"},
+	} {
+		var got string
+		searchURL().AddMatcher(func(req *http.Request, _ *gock.Request) (bool, error) {
+			got = req.URL.EscapedPath()
+			return true, nil
+		}).Reply(200).BodyString(tc.body)
+		secs, err := Search(context.Background(), tc.key)
+		require.NoError(t, err, tc.key)
+		require.True(t, strings.HasSuffix(got, tc.wantKey), "%s -> %s", tc.key, got)
+		require.Len(t, secs, 1, tc.key)
+		require.Equal(t, tc.wantCode, secs[0].ExCode, tc.key)
+	}
+
+	// 以 hk 开头但不是港股指数的拼音（hkws 海康威视）或美股代码（hkit $HKIT），在裸后缀未匹配到同名港股指数时回退到原关键字搜索。
+	for _, tc := range []struct {
+		key       string
+		bareKey   string
+		bareBody  string
+		rawBody   string
+		wantCode  string
+		wantName  string
+		wantTypes types.SecurityType
+	}{
+		{
+			key:       "hkws",
+			bareKey:   "key=ws",
+			bareBody:  `var suggestvalue="维萨卡,41,v,v,维萨卡,,维萨卡,99,1,ESG,,,";`,
+			rawBody:   `var suggestvalue="海康威视,11,002415,sz002415,海康威视,,海康威视,99,1,ESG,,,";`,
+			wantCode:  "SZ002415",
+			wantName:  "海康威视",
+			wantTypes: types.SecurityTypeStock,
+		},
+		{
+			key:       "hkit",
+			bareKey:   "key=it",
+			bareBody:  `var suggestvalue="IT,41,it,it,加特纳,,加特纳,99,1,ESG,,,;HSCI-ITC,33,hsci-itc,hsci-itc,HSCI-ITC,,HSCI-ITC,99,1,,,,";`,
+			rawBody:   `var suggestvalue="HKIT,41,hkit,hkit,海天网络,,海天网络,99,1,,,,";`,
+			wantCode:  "$HKIT",
+			wantName:  "海天网络",
+			wantTypes: types.SecurityTypeStock,
+		},
+	} {
+		var paths []string
+		searchURL().AddMatcher(func(req *http.Request, _ *gock.Request) (bool, error) {
+			paths = append(paths, req.URL.EscapedPath())
+			return true, nil
+		}).Reply(200).BodyString(tc.bareBody)
+		searchURL().AddMatcher(func(req *http.Request, _ *gock.Request) (bool, error) {
+			paths = append(paths, req.URL.EscapedPath())
+			return true, nil
+		}).Reply(200).BodyString(tc.rawBody)
+
+		secs, err := Search(context.Background(), tc.key)
+		require.NoError(t, err, tc.key)
+		require.Len(t, paths, 2, tc.key)
+		require.True(t, strings.HasSuffix(paths[0], tc.bareKey), "%s first -> %s", tc.key, paths[0])
+		require.True(t, strings.HasSuffix(paths[1], "key="+tc.key), "%s fallback -> %s", tc.key, paths[1])
+		require.Len(t, secs, 1, tc.key)
+		require.Equal(t, tc.wantCode, secs[0].ExCode, tc.key)
+		require.Equal(t, tc.wantName, secs[0].Name, tc.key)
+		require.Equal(t, tc.wantTypes, secs[0].SecurityType, tc.key)
 	}
 }
 
@@ -446,6 +535,9 @@ func TestResolveFallsBackToCode(t *testing.T) {
 		{"BJ920000", BasicSecurity{Code: "920000", ExCode: "BJ920000", ExChange: "bj", SecurityType: types.SecurityTypeStock}},
 		{"bj899050", BasicSecurity{Code: "899050", ExCode: "BJ899050", ExChange: "bj", SecurityType: types.SecurityTypeIndex}},
 		{"hk00700", BasicSecurity{Code: "00700", ExCode: "HK00700", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeStock}},
+		{"HKhsi", BasicSecurity{Code: "hsi", ExCode: "HKHSI", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex}},
+		{"HKHSI-UTL", BasicSecurity{Code: "hsi-utl", ExCode: "HKHSI-UTL", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex}},
+		{"HKVHSI", BasicSecurity{Code: "vhsi", ExCode: "HKVHSI", ExChange: types.ExChangeHKex, SecurityType: types.SecurityTypeIndex}},
 		{"$brk.b", BasicSecurity{Code: "brk.b", ExCode: "$BRK.B", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeStock}},
 		{"$.dji", BasicSecurity{Code: ".dji", ExCode: "$.DJI", ExChange: types.ExChangeNasdaq, SecurityType: types.SecurityTypeIndex}},
 	} {
@@ -456,7 +548,7 @@ func TestResolveFallsBackToCode(t *testing.T) {
 		require.Equal(t, tc.want, *secs[0], tc.key)
 	}
 
-	for _, key := range []string{"茅台", "mt", "AAPL", "600519", "SH60051", "HK0070"} {
+	for _, key := range []string{"茅台", "mt", "AAPL", "600519", "SH60051", "HK0070", "hkd", "hkws", "hkit"} {
 		gock.New("https://suggest3.sinajs.cn").Reply(503)
 		_, err := Resolve(ctx, key)
 		require.ErrorContains(t, err, "HTTP 503", key)

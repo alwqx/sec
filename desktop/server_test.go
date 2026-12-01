@@ -28,6 +28,31 @@ func TestHandleQuote(t *testing.T) {
 	require.Contains(t, rr.Body.String(), `"ex_code":"SH688047"`)
 }
 
+func TestHandleQuoteHKIndexAndNotFound(t *testing.T) {
+	defer gock.Off()
+
+	hsiBody := `var hq_str_hkHSI="HSI,恒生指数,22640.950,22902.430,22805.430,22596.770,22800.889,-101.541,-0.443,0.00000,0.00000,204099907,16728313879,0.000,0.000,28056.100,21915.880,2026/12/01,16:08";`
+	gock.New("https://hq.sinajs.cn").Get("/list=hkHSI").
+		Reply(200).BodyString(hsiBody).
+		Header.Add("content-type", "application/javascript; charset=utf-8")
+
+	srv := &desktopServer{dev: true}
+	rr := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/quote?code=HKHSI", nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Contains(t, rr.Body.String(), `"ex_code":"HKHSI"`)
+	require.Contains(t, rr.Body.String(), `"volume":204099907000`)
+
+	gock.New("https://hq.sinajs.cn").Get("/list=hkNOPE").
+		Reply(200).BodyString(`var hq_str_hkNOPE="";`).
+		Header.Add("content-type", "application/javascript; charset=utf-8")
+
+	rr = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/quote?code=HKNOPE", nil))
+	require.Equal(t, http.StatusNotFound, rr.Code)
+	require.True(t, gock.IsDone())
+}
+
 func TestHandleQuoteRequiresToken(t *testing.T) {
 	srv := &desktopServer{token: "secret"}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/quote?code=SH688047", nil)

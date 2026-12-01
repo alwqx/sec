@@ -30,11 +30,11 @@ const quoteSchema = `{
   "additionalProperties": false
 }`
 
-// QuoteTool 返回 get_quote：A 股、港股、美股和基金的最新行情。
+// QuoteTool 返回 get_quote：A 股、港股、美股、指数和基金的最新行情。
 func QuoteTool() Tool {
 	return Tool{
 		Name: "get_quote",
-		Description: "查询 A 股、港股、美股和基金的最新行情：价格、涨跌、涨跌幅、开高低、成交量和成交额，以及行情的日期、时间和时区。" +
+		Description: "查询 A 股、港股、美股、指数和基金的最新行情：价格、涨跌、涨跌幅、开高低、成交量和成交额，以及行情的日期、时间和时区。" +
 			"一次 1 到 5 只，代码或名称都可以。查不到的证券列在 data.missing 里，其他证券照常返回。" +
 			"基金的 nav 为 true 时价格是单位净值。只是当前快照，历史走势请用 K 线工具。",
 		InputSchema: json.RawMessage(quoteSchema),

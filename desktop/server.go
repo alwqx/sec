@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -220,6 +221,10 @@ func (s *desktopServer) handleQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, err := sina.QuerySecQuote(r.Context(), code)
+	if errors.Is(err, sina.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "query quote", "code", code, "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
