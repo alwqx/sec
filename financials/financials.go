@@ -71,6 +71,8 @@ type Period struct {
 	Cash    *Bridge `json:"cash"`
 	Assets  []Item  `json:"assets"` // 资产构成，只有一般企业和银行，拆不平时为 nil
 	Metrics Metrics `json:"metrics"`
+	// Standard 是这一期的会计准则，只有拼接了转用 IFRS 之前 US GAAP 年报的美股才标注（见 edgar.Report.Transition），跨准则的同比不可直接比较。
+	Standard string `json:"standard,omitempty"`
 }
 
 // Analysis 是一家公司的多期财务数据，Periods 按日期升序。Source 是数据来源：A 股为空（东方财富），美股为 sec（见 FromSEC）；
@@ -82,6 +84,8 @@ type Analysis struct {
 	Source       string   `json:"source,omitempty"`
 	CurrencyName string   `json:"currency_name,omitempty"`
 	Periods      []Period `json:"periods"`
+	// Transition 是美股会计准则切换的说明，比如「FY2020 起按 IFRS 列报，之前为 US GAAP」，没有切换时为空。
+	Transition string `json:"transition,omitempty"`
 }
 
 var companyTypeNames = map[eastmoney.CompanyType]string{

@@ -20,7 +20,8 @@ func FromSEC(ticker string, facts *edgar.Facts, quarterly bool) (*Analysis, erro
 	if quarterly && facts.Standard == edgar.IFRS {
 		return nil, ErrIFRSQuarterly
 	}
-	income := facts.Build(edgar.Income, quarterly, 0).Periods
+	incomeReport := facts.Build(edgar.Income, quarterly, 0)
+	income := incomeReport.Periods
 	balance := map[string]edgar.Period{}
 	for _, p := range facts.Build(edgar.Balance, quarterly, 0).Periods {
 		balance[p.End] = p
@@ -34,6 +35,10 @@ func FromSEC(ticker string, facts *edgar.Facts, quarterly bool) (*Analysis, erro
 		kind = "bank"
 	}
 	analysis := &Analysis{Code: ticker, CompanyType: kind, Quarterly: quarterly, Source: "sec", CurrencyName: edgar.CurrencyName(facts.Currency), Periods: []Period{}}
+	// 只在画出的报告期里同时有两种准则时说明切换。
+	if t := incomeReport.Transition; t != nil && len(income) > 0 && income[min(limit, len(income))-1].Standard == t.From {
+		analysis.Transition = TransitionNote(t)
+	}
 	// Build 的报告期从新到旧，图表按日期升序。
 	for i := min(limit, len(income)) - 1; i >= 0; i-- {
 		p := income[i]
@@ -49,14 +54,15 @@ func FromSEC(ticker string, facts *edgar.Facts, quarterly bool) (*Analysis, erro
 		// 期初现金是紧挨着的上一期末的现金：上一个报告期和本期相隔一年（单季一个季度），而且有资产负债表；
 		// 中间缺期时不画现金瀑布图，否则缺的那一期的变化都会落进差额。
 		var previous *edgar.Period
-		if i+1 < len(income) && adjacent(income[i+1].End, p.End, quarterly) {
+		// 跨会计准则（比如丰田 FY2020 由 US GAAP 转为 IFRS）时上期末现金和本期现金流口径不同，差额会混进「其他」，也不画。
+		if i+1 < len(income) && adjacent(income[i+1].End, p.End, quarterly) && income[i+1].Standard == p.Standard {
 			if q, ok := balance[income[i+1].End]; ok {
 				previous = &q
 			}
 		}
 		analysis.Periods = append(analysis.Periods, Period{
 			Date: p.End, Label: label, Income: secIncome(p.Values), Cash: secCash(previous, b.Values, c.Values),
-			Assets: secAssets(b.Values), Metrics: secMetrics(p.Values, b.Values, c.Values),
+			Assets: secAssets(b.Values), Metrics: secMetrics(p.Values, b.Values, c.Values), Standard: string(p.Standard),
 		})
 	}
 	if len(analysis.Periods) == 0 {
@@ -71,6 +77,11 @@ var (
 	// ErrIFRSQuarterly 表示按 IFRS 申报的公司没有季度数据。
 	ErrIFRSQuarterly = errors.New("按 IFRS 申报的外国公司在 SEC 只提交 20-F 年报，没有季度数据，请查看年度图表")
 )
+
+// TransitionNote 返回会计准则切换的说明。
+func TransitionNote(t *edgar.Transition) string {
+	return fmt.Sprintf("FY%d 起按 %s 列报，之前为 %s，两种准则的口径不同，跨准则的同比不可直接比较", t.FiscalYear, t.To, t.From)
+}
 
 // adjacent 判断 prev 是不是 end 的上一个报告期：年度相隔 350—380 天，单季 80—100 天，和 edgar 判断全年、单季的范围一致。
 func adjacent(prev, end string, quarterly bool) bool {

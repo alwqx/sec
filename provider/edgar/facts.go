@@ -140,6 +140,9 @@ type Facts struct {
 	concepts   map[string]map[string][]fact
 	dei        map[string]map[string][]fact // 封面信息，比如流通股数
 	resolved   map[Statement][]LineItem     // 按 Currency 换好单位的各报表行，见 resolveLines
+	// legacy 是转用 IFRS 之前的 US GAAP 数据（比如丰田 FY2020 起转用 IFRS），只在主准则是 IFRS、us-gaap 里有同一列报币种的
+	// 全年数据时才有。年度报表把早于首个 IFRS 财年的 US GAAP 年报接在后面，见 Build。
+	legacy *Facts
 }
 
 type factConcept struct {
@@ -438,7 +441,7 @@ func parseFacts(cik int, body []byte) (*Facts, error) {
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, fmt.Errorf("SEC XBRL 数据格式无效：%w", err)
 	}
-	// 最近的报告期按 IFRS 申报时用 IFRS（比如 2021 年转用 IFRS 的丰田），不回退到更早的 US GAAP 数据。
+	// 最近的报告期按 IFRS 申报时用 IFRS（比如 2021 年转用 IFRS 的丰田），更早的 US GAAP 年报留在 legacy，年度报表接在 IFRS 之后。
 	gaap, ifrs := raw.Facts["us-gaap"], raw.Facts["ifrs-full"]
 	if len(gaap) == 0 && len(ifrs) == 0 {
 		return nil, ErrNoXBRL
@@ -456,18 +459,29 @@ func parseFacts(cik int, body []byte) (*Facts, error) {
 		f.dei[name] = concept.Units
 	}
 	f.resolveLines()
+	// 转用 IFRS 之前的 US GAAP 年报只在列报币种相同时拼接：币种不同（比如以前用美元便利折算）的金额不能和 IFRS 报表并列。
+	if standard == IFRS && len(gaapFiling.years[f.Currency]) > 0 {
+		legacy := &Facts{CIK: cik, Name: raw.EntityName, Standard: USGAAP, Currency: f.Currency, AnnualForm: f.AnnualForm, concepts: map[string]map[string][]fact{}, dei: f.dei}
+		for name, concept := range gaap {
+			legacy.concepts[name] = concept.Units
+		}
+		legacy.resolveLines()
+		f.legacy = legacy
+	}
 	return f, nil
 }
 
 // Period 是一个报告期。Values 中没有的行是公司没有报告或这一期不适用；Derived 列出推算的行：
 // 第四季度的期间数用全年减前三季度累计，自由现金流用经营现金流减资本支出，没有申报的归母股东权益用合计减少数股东权益。
 type Period struct {
-	End          string              `json:"end"`
-	Start        string              `json:"start,omitempty"` // 期间数的起始日，资产负债表为空
-	FiscalYear   int                 `json:"fiscal_year"`     // 截止日所在财年，用截止日的年份
-	FiscalPeriod string              `json:"fiscal_period"`   // FY、Q1、Q2、Q3、Q4
-	Values       map[string]*float64 `json:"values"`
-	Derived      []string            `json:"derived,omitempty"`
+	End          string `json:"end"`
+	Start        string `json:"start,omitempty"` // 期间数的起始日，资产负债表为空
+	FiscalYear   int    `json:"fiscal_year"`     // 截止日所在财年，用截止日的年份
+	FiscalPeriod string `json:"fiscal_period"`   // FY、Q1、Q2、Q3、Q4
+	// Standard 是这一期的会计准则，只在报表拼接了转用 IFRS 之前的 US GAAP 年报时标注（见 Report.Transition），否则为空，和 Report.Standard 相同。
+	Standard Standard            `json:"standard,omitempty"`
+	Values   map[string]*float64 `json:"values"`
+	Derived  []string            `json:"derived,omitempty"`
 	// Filed 是每一行数值第一次披露的日期（推算值取用到的数值中最晚的），在这天之后才能看到；
 	// 估值历史据此避免用到当时还没公布的数据。按行记录，后来才补报的其他行不会推迟这一行。
 	Filed map[string]string `json:"-"`
@@ -486,7 +500,21 @@ type Report struct {
 	CurrencyName string     `json:"currency_name"`
 	Lines        []LineItem `json:"lines"`
 	Periods      []Period   `json:"periods"`
+	// Transition 是会计准则切换：年度报表在 IFRS 报告期之后接上转用 IFRS 之前的 US GAAP 年报时才有，两种准则的数值口径不同，
+	// 跨过切换的同比要提示或不算。
+	Transition *Transition `json:"transition,omitempty"`
 }
+
+// Transition 是报表中的会计准则切换：FiscalYear（截止日 End）起按 To 列报，之前的报告期按 From 列报。
+type Transition struct {
+	From       Standard `json:"from"`
+	To         Standard `json:"to"`
+	FiscalYear int      `json:"fiscal_year"`
+	End        string   `json:"end"`
+}
+
+// SameStandard 判断两个报告期是否按同一会计准则列报，跨准则的同比、增长率不能直接比较。
+func SameStandard(a, b Period) bool { return a.Standard == b.Standard }
 
 func days(start, end string) int {
 	a, err1 := time.Parse(time.DateOnly, start)
@@ -812,7 +840,68 @@ func (f *Facts) quarterValue(item LineItem, end, prevEnd, fyStart string) (float
 
 // Build 生成报表，报告期从新到旧，最多 limit 期（0 表示全部）。年度用年报的全年数；季度用单季数，
 // 没有单季数时用年初累计数相减推算（见 quarterValue），每股收益和股数不能相减，留空。
+// 按 IFRS 列报、之前按 US GAAP 申报过同币种年报的公司（比如丰田），年度报表在最早的 IFRS 财年之后接上更早的 US GAAP 年报，
+// 各期标注会计准则，Transition 记录切换的财年；只取 IFRS 报表里也有的行。
 func (f *Facts) Build(statement Statement, quarterly bool, limit int) *Report {
+	if quarterly || f.legacy == nil {
+		return f.build(statement, quarterly, limit)
+	}
+	report := f.build(statement, false, 0)
+	yearEnds := f.fiscalYearEnds()
+	if len(yearEnds) == 0 {
+		return truncate(report, limit)
+	}
+	first := yearEnds[0]
+	keys := map[string]bool{}
+	for _, item := range report.Lines {
+		keys[item.Key] = true
+	}
+	var older []Period
+	for _, p := range f.legacy.build(statement, false, 0).Periods {
+		// 和首个 IFRS 财年相隔不到 350 天的期间属于同一财年或过渡期，不拼接。
+		if p.End >= first || days(p.End, first) < 350 {
+			continue
+		}
+		for key := range p.Values {
+			if !keys[key] {
+				delete(p.Values, key)
+			}
+		}
+		p.Derived = slices.DeleteFunc(p.Derived, func(key string) bool { return !keys[key] })
+		if len(p.Values) == 0 {
+			continue
+		}
+		p.Standard = USGAAP
+		older = append(older, p)
+	}
+	if len(older) == 0 {
+		return truncate(report, limit)
+	}
+	for i := range report.Periods {
+		report.Periods[i].Standard = IFRS
+	}
+	fy, _ := fiscalLabel(first, yearEnds)
+	report.Transition = &Transition{From: USGAAP, To: IFRS, FiscalYear: fy, End: first}
+	report.Periods = append(report.Periods, older...)
+	return truncate(report, limit)
+}
+
+// truncate 只保留最近 limit 期，0 表示全部。
+func truncate(report *Report, limit int) *Report {
+	if limit > 0 && len(report.Periods) > limit {
+		report.Periods = report.Periods[:limit]
+	}
+	if report.Transition != nil && len(report.Periods) > 0 && report.Periods[len(report.Periods)-1].Standard != USGAAP {
+		// 截掉后没有 US GAAP 期间，就不是跨准则的报表。
+		report.Transition = nil
+		for i := range report.Periods {
+			report.Periods[i].Standard = ""
+		}
+	}
+	return report
+}
+
+func (f *Facts) build(statement Statement, quarterly bool, limit int) *Report {
 	lines := f.lines(statement)
 	report := &Report{Statement: statement, Quarterly: quarterly, Standard: f.Standard, Currency: f.Currency, CurrencyName: CurrencyName(f.Currency), Lines: lines, Periods: []Period{}}
 	// IFRS 公司在 SEC 只提交 20-F 年报，6-K 里的数值不成体系（多是年报的比较数，个别公司有半年数），不整理季度报表。

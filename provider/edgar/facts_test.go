@@ -3,6 +3,7 @@ package edgar
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -628,4 +629,79 @@ func TestBuildParentEquityFromTotal(t *testing.T) {
 	for _, p := range f.Build(Balance, false, 0).Periods {
 		require.NotContains(t, p.Values, "equity", p.End)
 	}
+}
+
+// toyotaFacts 是丰田（CIK 1094517）真实 companyfacts 的节选：FY2008—FY2020 按 US GAAP 申报 20-F，FY2021 起转用 IFRS
+// （FY2020 作为 IFRS 比较数重新列报），两种准则都以日元列报。
+func toyotaFacts(t *testing.T) *Facts {
+	t.Helper()
+	body, err := os.ReadFile("testdata/toyota_companyfacts.json")
+	require.NoError(t, err)
+	f, err := parseFacts(1094517, body)
+	require.NoError(t, err)
+	return f
+}
+
+func TestBuildStitchesUSGAAPBeforeIFRS(t *testing.T) {
+	f := toyotaFacts(t)
+	require.Equal(t, IFRS, f.Standard)
+	require.Equal(t, "JPY", f.Currency)
+
+	income := f.Build(Income, false, 0)
+	require.Equal(t, IFRS, income.Standard, "报表的准则仍是最近的 IFRS")
+	require.Equal(t, &Transition{From: USGAAP, To: IFRS, FiscalYear: 2020, End: "2020-03-31"}, income.Transition)
+	require.Len(t, income.Periods, 18, "FY2020—FY2025 IFRS 加 FY2008—FY2019 US GAAP")
+	var fy2020, fy2019 Period
+	for _, p := range income.Periods {
+		switch p.FiscalYear {
+		case 2020:
+			fy2020 = p
+		case 2019:
+			fy2019 = p
+		}
+	}
+	require.Equal(t, IFRS, fy2020.Standard, "同一财年两种准则都有时用 IFRS，不重复")
+	require.Equal(t, 29866547e6, value(t, fy2020, "revenue"))
+	require.Equal(t, USGAAP, fy2019.Standard)
+	require.Equal(t, 30225681e6, value(t, fy2019, "revenue"))
+	require.Equal(t, "2019-06-21", fy2019.Filed["revenue"])
+	last := income.Periods[len(income.Periods)-1]
+	require.Equal(t, 2008, last.FiscalYear)
+	require.Equal(t, USGAAP, last.Standard)
+	for i := 1; i < len(income.Periods); i++ {
+		require.Less(t, income.Periods[i].End, income.Periods[i-1].End, "从新到旧")
+	}
+
+	balance := f.Build(Balance, false, 0)
+	require.NotNil(t, balance.Transition)
+	require.Equal(t, "2019-03-31", balance.Periods[6].End)
+	require.Equal(t, USGAAP, balance.Periods[6].Standard)
+	require.NotNil(t, balance.Periods[6].Values["total_assets"])
+	require.NotNil(t, f.Build(CashFlow, false, 0).Transition)
+
+	// 截取的报告期都是 IFRS 时不标注准则。
+	recent := f.Build(Income, false, 5)
+	require.Len(t, recent.Periods, 5)
+	require.Nil(t, recent.Transition)
+	for _, p := range recent.Periods {
+		require.Empty(t, p.Standard)
+	}
+	crossing := f.Build(Income, false, 7)
+	require.Len(t, crossing.Periods, 7)
+	require.NotNil(t, crossing.Transition)
+	require.Equal(t, USGAAP, crossing.Periods[6].Standard)
+
+	require.Empty(t, f.Build(Income, true, 0).Periods, "季度报表不拼接")
+}
+
+// US GAAP 年报和 IFRS 的列报币种不同时不拼接，金额不能并列。
+func TestBuildNoStitchAcrossCurrencies(t *testing.T) {
+	f, err := parseFacts(1, []byte(`{"facts":{
+"us-gaap":{"NetIncomeLoss":{"units":{"USD":[{"start":"2019-01-01","end":"2019-12-31","val":5,"form":"20-F","filed":"2020-04-01","accn":"g1"}]}}},
+"ifrs-full":{"ProfitLossAttributableToOwnersOfParent":{"units":{"EUR":[{"start":"2024-01-01","end":"2024-12-31","val":7,"form":"20-F","filed":"2025-04-01","accn":"i1"}]}}}}}`))
+	require.NoError(t, err)
+	require.Equal(t, IFRS, f.Standard)
+	report := f.Build(Income, false, 0)
+	require.Nil(t, report.Transition)
+	require.Len(t, report.Periods, 1)
 }
