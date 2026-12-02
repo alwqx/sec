@@ -51,7 +51,8 @@ type GetChinaBondResp struct {
 	Flag   string           `json:"flag"`
 }
 
-// GetChinaBond 恢复PR #66中的GET historyQuery采集接口。
+// GetChinaBond 恢复PR #66中的GET historyQuery采集接口，校验日期有效、不越界、不重复；
+// 收益率原文不做数值校验，展示路径用 ValidateTableYields 校验。
 func GetChinaBond(ctx context.Context, req *GetChinaBondReq) (*GetChinaBondResp, error) {
 	if req == nil {
 		return nil, fmt.Errorf("国债收益率查询请求不能为空")
@@ -85,17 +86,31 @@ func GetChinaBond(ctx context.Context, req *GetChinaBondReq) (*GetChinaBondResp,
 			return nil, fmt.Errorf("中债所属日期无效、越界或重复: %s", item.Date)
 		}
 		seen[item.Date] = true
+	}
+	return result, nil
+}
+
+// ValidateTableYields 校验表格和普通JSON展示的六个期限都是空值或有限数值，遇到 "--" 等非数值标记返回错误。
+// GetChinaBond 不做这项校验，统一导出把全部十一个期限的非数值标记按缺失处理。
+func ValidateTableYields(result *GetChinaBondResp) error {
+	if result == nil {
+		return fmt.Errorf("国债收益率结果不能为空")
+	}
+	for _, item := range result.HeList {
+		if item == nil {
+			return fmt.Errorf("中债返回空数据行")
+		}
 		for _, text := range []string{item.ThreeMonth, item.SixMonth, item.OneYear, item.TwoYear, item.FiveYear, item.TenYear} {
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
 			value, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
 			if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-				return nil, fmt.Errorf("中债收益率无效: %s", text)
+				return fmt.Errorf("中债 %s 收益率无效: %s", item.Date, text)
 			}
 		}
 	}
-	return result, nil
+	return nil
 }
 
 func chinaBondURL(origin string, req *GetChinaBondReq) string {

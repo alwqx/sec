@@ -36,8 +36,6 @@ func TestGetChinaBondInvalidResponses(t *testing.T) {
 	valid := `{"flag":"0","heList":[{"workTime":"2023-06-01","oneYear":"0","twoYear":null,"fiveYear":"","tenYear":"2.70"}]}`
 	for _, body := range []string{"<html>busy</html>", "null", "{}", `{"flag":"1","heList":[]}`, `{"flag":"0","heList":[null]}`,
 		strings.Replace(valid, "2023-06-01", "2023-02-30", 1), strings.Replace(valid, "2023-06-01", "2023-06-03", 1),
-		strings.Replace(valid, `"oneYear":"0"`, `"oneYear":"NaN"`, 1), strings.Replace(valid, `"oneYear":"0"`, `"oneYear":"Inf"`, 1),
-		strings.Replace(valid, `"oneYear":"0"`, `"oneYear":"invalid"`, 1),
 		`{"flag":"0","heList":[{"workTime":"2023-06-01"},{"workTime":"2023-06-01"}]}`,
 	} {
 		gock.New("https://yield.chinabond.com.cn").Get("/cbweb-czb-web/czb/historyQuery").Reply(200).BodyString(body)
@@ -76,4 +74,36 @@ func TestGetChinaBond(t *testing.T) {
 	require.Empty(t, response.HeList[0].FifteenYear)
 	require.Empty(t, response.HeList[0].TwentyYear)
 	require.True(t, gock.IsDone())
+}
+
+func TestGetChinaBondKeepsNonNumericMarkers(t *testing.T) {
+	defer gock.Off()
+	body := `{"flag":"0","heList":[{"workTime":"2023-06-01","oneYear":"1.97","tenYear":"--","twentyYear":"--"}]}`
+	gock.New("https://yield.chinabond.com.cn").Get("/cbweb-czb-web/czb/historyQuery").Reply(200).BodyString(body)
+	result, err := GetChinaBond(context.Background(), &GetChinaBondReq{"2023-06-01", "2023-06-02"})
+	require.NoError(t, err, "provider不校验收益率数值，原文交给调用方处理")
+	require.Equal(t, "--", result.HeList[0].TenYear)
+	require.ErrorContains(t, ValidateTableYields(result), "--")
+	require.True(t, gock.IsDone())
+}
+
+func TestValidateTableYields(t *testing.T) {
+	require.Error(t, ValidateTableYields(nil))
+	require.Error(t, ValidateTableYields(&GetChinaBondResp{HeList: []*ChinaBondItem{nil}}))
+	require.NoError(t, ValidateTableYields(&GetChinaBondResp{}))
+	require.NoError(t, ValidateTableYields(&GetChinaBondResp{HeList: []*ChinaBondItem{
+		{Date: "2023-06-01", OneYear: "0", TwoYear: "", FiveYear: " ", TenYear: " 2.70 ", TwentyYear: "--", ThirtyYear: "invalid"},
+	}}), "只校验表格显示的六个期限")
+	for _, set := range []func(*ChinaBondItem){
+		func(i *ChinaBondItem) { i.ThreeMonth = "--" },
+		func(i *ChinaBondItem) { i.SixMonth = "NaN" },
+		func(i *ChinaBondItem) { i.OneYear = "Inf" },
+		func(i *ChinaBondItem) { i.TwoYear = "invalid" },
+		func(i *ChinaBondItem) { i.FiveYear = "--" },
+		func(i *ChinaBondItem) { i.TenYear = "--" },
+	} {
+		item := &ChinaBondItem{Date: "2023-06-01", OneYear: "1.97"}
+		set(item)
+		require.Error(t, ValidateTableYields(&GetChinaBondResp{HeList: []*ChinaBondItem{item}}))
+	}
 }
