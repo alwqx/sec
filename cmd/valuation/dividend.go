@@ -11,9 +11,12 @@ import (
 const dividendYearSize = 5
 
 func printDividend(out io.Writer, r *shared.Result) {
-	if us(r) {
+	switch {
+	case us(r):
 		fmt.Fprintln(out, "方法: 股息率 = 最近一个完整财年支付的现金股息总额 ÷ 当前市值，不受拆股影响；每股分红 = 支付总额 ÷ 当前股数，财年表里的每股分红取年报披露的每股宣告股息")
-	} else {
+	case hk(r):
+		fmt.Fprintln(out, "方法: 股息率 = 过去 12 个月除净的每股现金分红（港元）÷ 不复权收盘价，不含实物分派和送股")
+	default:
 		fmt.Fprintln(out, "方法: 股息率 = 最近完整财年的税前每股现金分红（按当前股本）÷ 收盘价，不含送转、配股和回购")
 	}
 	d := r.Dividends
@@ -66,7 +69,7 @@ func printDividend(out io.Writer, r *shared.Result) {
 	} else {
 		fmt.Fprintln(out, "\n【评估】有分红记录，但没有实施过现金分红")
 	}
-	if !d.MismatchChecked {
+	if !d.MismatchChecked && !us(r) && !hk(r) {
 		fmt.Fprintln(out, "\n未能和新浪核对，东方财富可能缺少特别分红，股息率可能偏低")
 	}
 	if len(d.Mismatches) > 0 {
@@ -91,6 +94,8 @@ func overviewYield(r *shared.Result) []string {
 	basis := "最近完整财年的税前现金分红"
 	if us(r) {
 		basis = "最近完整财年支付的现金股息 ÷ 市值"
+	} else if hk(r) {
+		basis = "过去 12 个月除净的每股现金分红（港元）"
 	}
 	if r.Dividends == nil || r.Dividends.Yield == nil {
 		return []string{"股息率", "-", "-", basis}
@@ -101,6 +106,9 @@ func overviewYield(r *shared.Result) []string {
 // us 判断是不是美股估值：口径和 A 股不同，ROE 用期末权益，每股收益是稀释口径，股息率按支付总额计算。
 func us(r *shared.Result) bool { return r.Currency == "USD" }
 
+// hk 判断是不是港股估值。
+func hk(r *shared.Result) bool { return r.Currency == "HKD" }
+
 func epsLabel(r *shared.Result) string {
 	if us(r) {
 		return "稀释每股收益"
@@ -109,7 +117,7 @@ func epsLabel(r *shared.Result) string {
 }
 
 func roeLabel(r *shared.Result) string {
-	if us(r) {
+	if us(r) || hk(r) {
 		return r.ROEYear + " 财年，期末权益"
 	}
 	return r.ROEYear + " 年报加权"

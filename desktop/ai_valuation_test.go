@@ -124,7 +124,7 @@ func TestAIValuationRejectsBeforeUpstream(t *testing.T) {
 	srv := &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 	path := configureAIValuation(t, srv)
 	for _, body := range []string{
-		`{"code":"600036"}`, `{"code":"HK00700"}`, `{"code":"SH600036","wacc":0}`, `{"code":"SH600036","growth":101}`,
+		`{"code":"600036"}`, `{"code":"HKHSI"}`, `{"code":"SH600036","wacc":0}`, `{"code":"SH600036","growth":101}`,
 		`{"code":"SH600036","wacc":"8"}`, `{"code":"SH600036","prompt":"user prompt"}`, `{} {}`, `null`,
 	} {
 		require.Equal(t, http.StatusBadRequest, aiValuationRequest(srv, body).Code, body)

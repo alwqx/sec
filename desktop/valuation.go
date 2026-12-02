@@ -44,8 +44,10 @@ func parseValuationParams(r *http.Request) (valuation.DCFParams, error) {
 // handleValuation 返回完整估值；只有 DCF 参数变化时也重新查询上游，保证数据和日期一致。
 func (s *desktopServer) handleValuation(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.URL.Query().Get("code"))
+	upper := strings.ToUpper(raw)
 	us := usTicker.MatchString(raw)
-	if !us && companyCode(w, r) == "" {
+	hk := hkCode.MatchString(upper)
+	if !us && !hk && companyCode(w, r) == "" {
 		return
 	}
 	params, err := parseValuationParams(r)
@@ -53,7 +55,7 @@ func (s *desktopServer) handleValuation(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if result := s.queryValuation(w, r, strings.ToUpper(raw), params); result != nil {
+	if result := s.queryValuation(w, r, upper, params); result != nil {
 		writeJSON(w, result)
 	}
 }
@@ -92,22 +94,26 @@ func valuationFailure(err error) (int, string) {
 // fetchValuation 不写 HTTP 响应，JSON 和已开始的 SSE 共用同一套取数与超时。
 func (s *desktopServer) fetchValuation(ctx context.Context, code string, params valuation.DCFParams) (*valuation.Result, error) {
 	us := usTicker.MatchString(code)
-	// 美股要下载 XBRL 和全部日线，比 A 股慢。
+	hk := hkCode.MatchString(code)
+	// 美股和港股要拉取多年日线、财报与汇率/公告，比 A 股慢。
 	timeout := 20 * time.Second
-	if us {
+	if us || hk {
 		timeout = 40 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var result *valuation.Result
 	var err error
-	if us {
+	switch {
+	case us:
 		var client *edgar.Client
 		if client, err = s.edgarClient(ctx); err != nil {
 			return nil, valuationConfigError{err}
 		}
 		result, err = valuation.AnalyzeUS(ctx, client, code, params, usFactsCache.Loader(client))
-	} else {
+	case hk:
+		result, err = valuation.AnalyzeHK(ctx, code, params)
+	default:
 		result, err = valuation.Analyze(ctx, code, params)
 	}
 	return result, err

@@ -100,3 +100,27 @@ func TestRenderDividend(t *testing.T) {
 	render(&out, "overview", r)
 	require.Contains(t, out.String(), "股息率")
 }
+
+func TestRenderHKMultipleNotes(t *testing.T) {
+	r := sampleResult(10)
+	r.Code = "HK00005"
+	r.Currency = "HKD"
+	r.PE = shared.Multiple{Note: "金融机构不适用"}
+	r.PS = shared.Multiple{Note: "港股暂不计算"}
+
+	var out bytes.Buffer
+	render(&out, "overview", r)
+	require.Contains(t, out.String(), "金融机构不适用")
+	require.Contains(t, out.String(), "港股暂不计算")
+	require.NotContains(t, out.String(), "上游缺失")
+
+	out.Reset()
+	render(&out, "pe", r)
+	require.Contains(t, out.String(), "当前 PE 不可用: 金融机构不适用")
+
+	// 未设置 Note 且 Current/Raw 均为空时仍提示上游缺失。
+	r.PE = shared.Multiple{}
+	out.Reset()
+	render(&out, "overview", r)
+	require.Contains(t, out.String(), "上游缺失")
+}

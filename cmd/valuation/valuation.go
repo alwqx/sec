@@ -12,6 +12,7 @@ import (
 	"github.com/alwqx/sec/llm"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	shared "github.com/alwqx/sec/valuation"
 	"github.com/spf13/cobra"
@@ -103,6 +104,8 @@ func ValuationHandler(cmd *cobra.Command, args []string) error {
 				cfg = &loaded
 			}
 			result, err = shared.AnalyzeUS(cmd.Context(), &edgar.Client{Email: cfg.SECEmail}, sec.ExCode, params, nil)
+		} else if types.IsHCode(sec.ExCode) {
+			result, err = shared.AnalyzeHK(cmd.Context(), sec.ExCode, params)
 		} else {
 			result, err = shared.Analyze(cmd.Context(), sec.ExCode, params)
 		}
@@ -146,6 +149,8 @@ func render(out io.Writer, method string, r *shared.Result) {
 	unit := "元"
 	if r.Currency == "USD" {
 		unit = "美元"
+	} else if r.Currency == "HKD" {
+		unit = "港元"
 	}
 	fmt.Fprintf(out, "收盘价: %.2f %s  总市值: %s%s  日期: %s\n\n", r.Price, unit, humanMoney(r.MarketCap), unit, r.TradeDate)
 	switch method {
@@ -374,8 +379,11 @@ func historyPercentile(h *shared.History) string {
 	return fmt.Sprintf("%.0f%%", *h.Percentile)
 }
 
-// multipleNote 说明倍数的口径；上游返回负值时说明原因。
+// multipleNote 说明倍数的口径；不适用或上游返回负值时说明原因。
 func multipleNote(m shared.Multiple, basis string) string {
+	if m.Note != "" {
+		return m.Note
+	}
 	if m.Current == nil && m.Raw != nil && *m.Raw <= 0 {
 		return fmt.Sprintf("上游值 %.2f，亏损或净资产为负时没有意义", *m.Raw)
 	}
