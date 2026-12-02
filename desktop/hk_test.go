@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"gopkg.in/h2non/gock.v1"
@@ -123,4 +126,43 @@ func TestHKCompanyNoDataAndCurrency(t *testing.T) {
 	gock.New("https://push2.eastmoney.com").Get("/api/qt/stock/get").Reply(200).BodyString(`{"rc":0,"data":null}`)
 	rr = usRequest(t, srv, "/api/v1/hk/company?code=HK99999")
 	require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+}
+
+func TestHKDividends(t *testing.T) {
+	original := queryHKDividends
+	t.Cleanup(func() { queryHKDividends = original })
+	var got string
+	amount := 0.1
+	queryHKDividends = func(ctx context.Context, code string) ([]*eastmoney.HKDividend, error) {
+		got = code
+		if code == "02800" {
+			return nil, nil
+		}
+		if code == "00001" {
+			return nil, errors.New("boom")
+		}
+		return []*eastmoney.HKDividend{{NoticeDate: "2026-10-14", FiscalYear: "2026", Type: "三季度分配", Currency: "USD", Amount: &amount, HKDAmount: &amount}}, nil
+	}
+
+	rr := macroRequest(t, "/api/v1/hk/dividends?code=hk00005")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Equal(t, "00005", got, "去掉 HK 前缀查询")
+	var body struct {
+		Results []eastmoney.HKDividend `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Len(t, body.Results, 1)
+	require.Equal(t, "USD", body.Results[0].Currency)
+
+	rr = macroRequest(t, "/api/v1/hk/dividends?code=HK02800")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.JSONEq(t, `{"results":[]}`, rr.Body.String(), "没有记录是空数组")
+
+	rr = macroRequest(t, "/api/v1/hk/dividends?code=HK00001")
+	require.Equal(t, http.StatusBadGateway, rr.Code)
+
+	for _, code := range []string{"SH600036", "HK0070", ""} {
+		rr = macroRequest(t, "/api/v1/hk/dividends?code="+code)
+		require.Equal(t, http.StatusBadRequest, rr.Code, code)
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/hkstock"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/sina"
 )
 
@@ -72,4 +73,32 @@ func appendHKNote(ctx context.Context, notes []string, code string, err error, w
 		slog.WarnContext(ctx, "港股"+what+"获取失败", "code", code, "error", err)
 		return append(notes, what+"获取失败，请稍后重试。")
 	}
+}
+
+// queryHKDividends 在测试中替换。
+var queryHKDividends = eastmoney.GetHKDividends
+
+// handleHKDividends 返回港股的已宣派分配（东方财富港股 F10 分红派息），和 CLI 的 sec info HK00700 -d 相同，按公告日期从新到旧。
+// 没有记录（如港股 ETF）时 results 是空数组。
+func (s *desktopServer) handleHKDividends(w http.ResponseWriter, r *http.Request) {
+	code := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))
+	if !hkCode.MatchString(code) {
+		writeError(w, http.StatusBadRequest, "只支持港股代码，比如 HK00700")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	dividends, err := queryHKDividends(ctx, code[2:])
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		slog.ErrorContext(ctx, "查询港股分红失败", "code", code, "error", err)
+		writeError(w, http.StatusBadGateway, "分红记录获取失败，请稍后重试")
+		return
+	}
+	if dividends == nil {
+		dividends = []*eastmoney.HKDividend{}
+	}
+	writeJSON(w, map[string]any{"results": dividends})
 }

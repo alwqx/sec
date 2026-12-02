@@ -85,6 +85,8 @@
 81. Keep `sec insider` and `sec annual-report` A-share only, with a hint to use `sec announcements` for HK stocks.
 82. Add `sec macro us payrolls --releases` with official first, second and third nonfarm payroll change releases from the Philadelphia Fed real-time data set, in JSON and `--standard-json` (SEC-17).
 83. Document SEC-17 source checks: BEA does not publish NIPA real goods or services net exports, NAR existing-home sales history is sold only under license, and no public per-CUSIP Treasury settlement data exists; track the Census monthly real goods balance and Treasury OFS-2 privately held debt as follow-ups.
+84. Add HK dividends from East Money HK F10 (`RPT_HKF10_MAIN_DIVBASIC`) to `sec info HK00700 -d` and the Desktop dividends tab (`/api/v1/hk/dividends`), parsing the per-share amount, currency and HKD equivalent from the plan text.
+85. Fix `sec info -d` for HK stocks, which queried the A-share Sina dividend page and printed a bogus "no data" row.
 
 ### v0.4.8
 

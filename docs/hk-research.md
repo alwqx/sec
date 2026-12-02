@@ -61,7 +61,7 @@ Desktop 研究页的财报、分红、公告、估值 4 个栏目和 CLI 的 `se
 - 原币报表带 `CURRENCY_CODE`（`USD`、`HKD`、`CNY`）、`CURRENCY`（「美元」）、`ACCOUNT_STANDARD`（「国际会计准则」「香港会计准则」「美国会计准则」），**展示财报应使用原币报表**，和公司公告的数字一致。
 - 现金流量表没有原币版本：用同一报告期「原币利润表 ÷ `_PC` 利润表」反推汇率（即期末汇率），把 `_PC` 现金流换回原币；利润表全为 0 或缺失时退回人民币并标注。
 - `RPT_HKF10_FN_MAININDICATOR` 的 `CURRENCY` 字段固定是 `HKD`，但金额是人民币（腾讯 `OPERATE_INCOME` 660,257,000,000 和原币一致，香港交易所的利润是 12,084,822,000）。**不要用这个字段判断币种**，指标表只适合取比率（毛利率、ROE 等）。它的 `PE_TTM`、`PB_TTM`、`TOTAL_MARKET_CAP`、`ISSUED_COMMON_SHARES` 在各报告期相同（腾讯 2026-03-31 和 06-30 的 `PE_TTM` 都是 12.39），是最新快照，不是历史值。
-- 双柜台（如腾讯人民币柜台 80700）在 F10 里没有单独的报表，财报、分红都按港币柜台代码查询。
+- 双柜台（如腾讯人民币柜台 80700）在 F10 里没有单独的财务报表，财报按港币柜台代码查询；分红派息有人民币柜台自己的记录（80700 和 00700 都是 27 条），可以直接按人民币柜台代码查询。
 
 ### 报告期
 
@@ -102,7 +102,7 @@ Desktop 研究页的财报、分红、公告、估值 4 个栏目和 CLI 的 `se
 
 ### 现有缺陷
 
-`sec info HK00700 -d` 对港股调用了只支持 A 股的 `sina.QueryDividends("00700")`（`cmd/cmd.go:198`、`cmd/cmd.go:247`），新浪页面没有数据，输出一行「暂时没有数据！ 不分配」。分红 PR 里改成调用港股分红接口。
+`sec info HK00700 -d` 对港股调用了只支持 A 股的 `sina.QueryDividends("00700")`，新浪页面没有数据，输出一行「暂时没有数据！ 不分配」。已改为调用港股分红接口。
 
 ## 估值
 
@@ -130,7 +130,7 @@ PB      = 不复权收盘价（港元） ÷ (每股净资产 × 汇率)
 按「一个栏目一个 PR」推进，每个 PR 同时覆盖 CLI、MCP 和 Desktop：
 
 1. **公告**（已完成）：`cninfo` 支持港股证券列表（`hke_stock.json`，缓存在 `~/.sec/cache/cninfo_hk_stocks.json`）和 `column=hke` 查询，缺少 orgId 时直接报错；`sec announcements HK00700`、`list_filings`、Desktop 公告栏目。
-2. **分红**：`eastmoney.GetHKDividends` 解析 `PLAN_EXPLAIN`；修复 `sec info HK00700 -d`；Desktop 分红栏目。
+2. **分红**（已完成）：`eastmoney.GetHKDividends` 解析 `PLAN_EXPLAIN`；修复 `sec info HK00700 -d`；Desktop 分红栏目（`/api/v1/hk/dividends`）。
 3. **财报**：`eastmoney` 读取原币利润表、资产负债表和人民币现金流量表（反推汇率换回原币），按 `REPORT` 标注期间和财年；`sec financials HK00700`、`get_financials`、Desktop 财报栏目（标明列报币种和会计准则）。
 4. **估值**：依赖 2、3 和现有汇率接口，先做 PE、PB、股息率历史分位，DCF 和相对估值按上面的边界逐步放开；`sec valuation HK00700`、`get_valuation`、Desktop 估值栏目。
 
