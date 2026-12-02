@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -201,6 +202,43 @@ func TestFinancialsErrors(t *testing.T) {
 	_, _, err = callFinancialsJSON(t, `{"code":"$TEST","period":"quarter"}`)
 	require.True(t, IsInputError(err))
 	require.ErrorContains(t, err, "IFRS")
+
+	// 半年度只用于在 6-K 里提交中报的 IFRS 公司：US GAAP 公司、没有中报的 IFRS 公司都是参数问题。
+	_, _, err = callFinancialsJSON(t, `{"code":"$TEST","period":"halfyear"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "6-K")
+	stubSECFacts(t, financialsSECFacts, nil)
+	_, _, err = callFinancialsJSON(t, `{"code":"$TEST","period":"halfyear"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "季度数据")
+}
+
+// 汇丰在 6-K 里提交中报：period=halfyear 返回最近 6 个半年，和上年同一半年比较。
+func TestFinancialsUSHalfYear(t *testing.T) {
+	defer gock.Off()
+	suggestKey(`\$TEST`).Reply(200).BodyString(testSuggest)
+	body, err := os.ReadFile("../provider/edgar/testdata/hsbc_companyfacts.json")
+	require.NoError(t, err)
+	stubSECFacts(t, string(body), nil)
+	result, data, err := callFinancialsJSON(t, `{"code":"$TEST","period":"halfyear"}`)
+	require.NoError(t, err)
+	require.Equal(t, "halfyear", data.Period)
+	require.Equal(t, "IFRS", data.Standard)
+	require.Len(t, data.Periods, 6)
+	require.Equal(t, "FY2025H2", data.Periods[0].Label)
+	require.Equal(t, "FY2025H1", data.Periods[1].Label)
+	require.NotNil(t, data.Periods[1].NetProfitYoY, "和 FY2024H1 比较")
+	require.InDelta(t, (11.51/16.586-1)*100, *data.Periods[1].NetProfitYoY, 0.01)
+	require.Contains(t, strings.Join(result.Notes, "\n"), "半年数据")
+}
+
+// A 股、港股没有 halfyear。
+func TestFinancialsHalfYearOnlyUS(t *testing.T) {
+	defer gock.Off()
+	suggestKey("600036").Reply(200).BodyString(`var suggestvalue="sh600036,11,600036,sh600036,招商银行,,招商银行,99,1,,,,";`)
+	_, _, err := callFinancialsJSON(t, `{"code":"600036","period":"halfyear"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "period=halfyear 只用于")
 }
 
 func TestFinancialsSearchDown(t *testing.T) {

@@ -134,7 +134,7 @@ func usFail(w http.ResponseWriter, r *http.Request, ctx context.Context, err err
 	case r.Context().Err() != nil:
 	case errors.Is(err, edgar.ErrNotFound) || errors.Is(err, edgar.ErrNoXBRL):
 		writeError(w, http.StatusNotFound, "SEC EDGAR 没有这家公司的"+what+"数据，可能不向 SEC 申报")
-	case errors.Is(err, financials.ErrNoSECData) || errors.Is(err, financials.ErrIFRSQuarterly):
+	case errors.Is(err, financials.ErrNoSECData) || errors.Is(err, financials.ErrIFRSQuarterly) || errors.Is(err, financials.ErrHalfYearGAAP) || errors.Is(err, financials.ErrNoHalfYear):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) || isTimeout(err):
 		slog.ErrorContext(r.Context(), "查询美股"+what+"超时", "path", r.URL.Path, "code", code, "error", err)
@@ -148,31 +148,37 @@ func usFail(w http.ResponseWriter, r *http.Request, ctx context.Context, err err
 	}
 }
 
-// usQuarterly 读取年度或季度参数 name：空和 annual 是年度，quarter 是季度，其他值是参数错误。
-func usQuarterly(r *http.Request, name string) (bool, error) {
+// usPeriod 读取报告期参数 name：空和 annual 是年度，quarter 是季度，halfyear 是半年度（只用于在 6-K 里提交中报的 IFRS 公司），
+// 其他值是参数错误。
+func usPeriod(r *http.Request, name string) (quarterly, half bool, err error) {
 	switch r.URL.Query().Get(name) {
 	case "", "annual":
-		return false, nil
+		return false, false, nil
 	case "quarter":
-		return true, nil
+		return true, false, nil
+	case "halfyear":
+		return false, true, nil
 	}
-	return false, usBadRequest(name + " 须为 annual 或 quarter")
+	return false, false, usBadRequest(name + " 须为 annual、quarter 或 halfyear")
 }
 
-// handleUSFinancials 返回美股财报的一张报表：年度最多 10 期，季度最多 12 期，从新到旧。
+// handleUSFinancials 返回美股财报的一张报表：年度最多 10 期，季度最多 12 期，半年度最多 10 期，从新到旧。
 func (s *desktopServer) handleUSFinancials(w http.ResponseWriter, r *http.Request) {
 	s.serveUS(w, r, "财报", func(ctx context.Context, client *edgar.Client, code string) (any, error) {
 		statement := edgar.Statement(r.URL.Query().Get("statement"))
 		if _, ok := edgar.Lines[statement]; !ok {
 			return nil, usBadRequest("报表须为 income、balance 或 cashflow")
 		}
-		quarterly, err := usQuarterly(r, "period")
+		quarterly, half, err := usPeriod(r, "period")
 		if err != nil {
 			return nil, err
 		}
 		company, facts, err := usFacts(ctx, client, code)
 		if err != nil {
 			return nil, err
+		}
+		if half {
+			return map[string]any{"ticker": company.Ticker, "name": facts.Name, "cik": company.CIK, "report": facts.BuildHalfYear(statement, 10)}, nil
 		}
 		limit := 10
 		if quarterly {
@@ -192,13 +198,16 @@ func (s *desktopServer) handleUSDividends(w http.ResponseWriter, r *http.Request
 // handleUSFinancialCharts 返回美股财报的图表数据（financials.FromSEC），格式和 A 股的 /api/v1/financials/charts 相同。
 func (s *desktopServer) handleUSFinancialCharts(w http.ResponseWriter, r *http.Request) {
 	s.serveUS(w, r, "财报", func(ctx context.Context, client *edgar.Client, code string) (any, error) {
-		quarterly, err := usQuarterly(r, "freq")
+		quarterly, half, err := usPeriod(r, "freq")
 		if err != nil {
 			return nil, err
 		}
 		company, facts, err := usFacts(ctx, client, code)
 		if err != nil {
 			return nil, err
+		}
+		if half {
+			return financials.FromSECHalfYear(company.Ticker, facts)
 		}
 		return financials.FromSEC(company.Ticker, facts, quarterly)
 	})

@@ -494,7 +494,9 @@ type Period struct {
 type Report struct {
 	Statement Statement `json:"statement"`
 	Quarterly bool      `json:"quarterly"`
-	Standard  Standard  `json:"standard"` // US GAAP 或 IFRS
+	// HalfYear 表示半年度报表（见 BuildHalfYear），FiscalPeriod 是 H1、H2；和 Quarterly 不会同时为 true。
+	HalfYear bool     `json:"half_year,omitempty"`
+	Standard Standard `json:"standard"` // US GAAP 或 IFRS
 	// Currency 是金额的币种代码，CurrencyName 是中文名，比如 CNY、人民币。
 	Currency     string     `json:"currency"`
 	CurrencyName string     `json:"currency_name"`
@@ -904,7 +906,7 @@ func truncate(report *Report, limit int) *Report {
 func (f *Facts) build(statement Statement, quarterly bool, limit int) *Report {
 	lines := f.lines(statement)
 	report := &Report{Statement: statement, Quarterly: quarterly, Standard: f.Standard, Currency: f.Currency, CurrencyName: CurrencyName(f.Currency), Lines: lines, Periods: []Period{}}
-	// IFRS 公司在 SEC 只提交 20-F 年报，6-K 里的数值不成体系（多是年报的比较数，个别公司有半年数），不整理季度报表。
+	// IFRS 公司在 SEC 只提交 20-F 年报，没有季度报表；6-K 中报里的半年数见 BuildHalfYear。
 	if quarterly && f.Standard == IFRS {
 		return report
 	}

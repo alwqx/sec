@@ -23,6 +23,7 @@ import (
 const (
 	annualFinancials  = 5
 	quarterFinancials = 8
+	halfFinancials    = 6
 )
 
 const financialsSchema = `{
@@ -35,8 +36,8 @@ const financialsSchema = `{
     },
     "period": {
       "type": "string",
-      "enum": ["annual", "quarter"],
-      "description": "annual 是最近 5 个年度（默认），quarter 是最近 8 个单季（港股不支持）"
+      "enum": ["annual", "quarter", "halfyear"],
+      "description": "annual 是最近 5 个年度（默认），quarter 是最近 8 个单季（港股不支持），halfyear 是最近 6 个半年（H1、H2，只用于按 IFRS 申报、在 6-K 里提交中报的美股外国公司，比如汇丰、联合利华）"
     }
   },
   "required": ["code"],
@@ -128,13 +129,15 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	if code == "" {
 		return nil, Inputf("code 不能为空，请给出一只 A 股、港股或美股的代码或名称")
 	}
-	var quarterly bool
+	var quarterly, half bool
 	switch strings.ToLower(strings.TrimSpace(in.Period)) {
 	case "", "annual":
 	case "quarter":
 		quarterly = true
+	case "halfyear":
+		half = true
 	default:
-		return nil, Inputf("period 只能是 annual 或 quarter")
+		return nil, Inputf("period 只能是 annual、quarter 或 halfyear")
 	}
 
 	secs, err := sina.Resolve(ctx, code)
@@ -152,10 +155,16 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	if hk && quarterly {
 		return nil, Inputf("港股按财年内累计披露，多数公司只有中报和年报，不提供单季数据，请用 period=annual")
 	}
+	if half && !strings.HasPrefix(sec.ExCode, "$") {
+		return nil, Inputf("period=halfyear 只用于按 IFRS 申报、在 6-K 里提交中报的美股外国公司，%s 请用 period=annual 或 quarter", securityLabel(sec.ExCode, sec.Name))
+	}
 
 	data := &financialsData{ExCode: sec.ExCode, Name: sec.Name, Period: "annual", Unit: "亿", Periods: []financialPeriod{}}
 	if quarterly {
 		data.Period = "quarter"
+	}
+	if half {
+		data.Period = "halfyear"
 	}
 	var analysis *financials.Analysis
 	var source string
@@ -175,8 +184,12 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 		case err != nil:
 			return nil, fmt.Errorf("SEC 财报获取失败：%w", err)
 		}
-		analysis, err = financials.FromSEC(company.Ticker, facts, quarterly)
-		if errors.Is(err, financials.ErrNoSECData) || errors.Is(err, financials.ErrIFRSQuarterly) {
+		if half {
+			analysis, err = financials.FromSECHalfYear(company.Ticker, facts)
+		} else {
+			analysis, err = financials.FromSEC(company.Ticker, facts, quarterly)
+		}
+		if errors.Is(err, financials.ErrNoSECData) || errors.Is(err, financials.ErrIFRSQuarterly) || errors.Is(err, financials.ErrHalfYearGAAP) || errors.Is(err, financials.ErrNoHalfYear) {
 			return nil, Inputf("%s：%v", sec.ExCode, err)
 		}
 		if err != nil {
@@ -204,6 +217,9 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	if quarterly {
 		limit = quarterFinancials
 	}
+	if half {
+		limit = halfFinancials
+	}
 	var suspect []string
 	data.Periods, suspect = financialPeriods(analysis.Periods, limit)
 
@@ -215,6 +231,9 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	result.Notes = append(result.Notes, fmt.Sprintf("金额单位是亿%s，比率单位是 %%，cash_to_profit 单位是倍", currencyLabel(data.Currency)))
 	if quarterly {
 		result.Notes = append(result.Notes, "单季数据：利润和现金流是该季度单季值，资产负债率是季末值；同比和上年同一季度比较")
+	}
+	if half {
+		result.Notes = append(result.Notes, "半年数据：H1 是 6-K 中报里的上半年值，H2 是下半年值（公司没有直接申报时用全年减上半年推算），资产负债率是期末值；同比和上年同一半年比较")
 	}
 	result.Notes = append(result.Notes, "同比在工具里计算：上年同期缺失、为 0 或为负时同比是 null，盈亏变化请直接比较两期金额")
 	if hk {

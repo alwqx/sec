@@ -24,6 +24,7 @@ type usFinancials struct {
 	CIK        int             `json:"cik"`
 	Standard   edgar.Standard  `json:"standard"` // 会计准则：US GAAP 或 IFRS
 	Quarterly  bool            `json:"quarterly"`
+	HalfYear   bool            `json:"half_year,omitempty"` // 半年度报表（H1、H2），只用于在 6-K 里提交中报的 IFRS 公司
 	Statements []*edgar.Report `json:"statements"`
 }
 
@@ -50,13 +51,15 @@ func usFinancialsHandler(cmd *cobra.Command, exCode string) error {
 		return err
 	}
 	periodText, _ := cmd.Flags().GetString("period")
-	quarterly := false
+	quarterly, half := false, false
 	switch strings.ToLower(periodText) {
 	case "", "annual":
 	case "quarter", "quarterly", "q":
 		quarterly = true
+	case "halfyear", "half", "h":
+		half = true
 	default:
-		return fmt.Errorf("美股的 --period 须为 annual 或 quarter：%s", periodText)
+		return fmt.Errorf("美股的 --period 须为 annual、quarter 或 halfyear：%s", periodText)
 	}
 	output, _ := cmd.Flags().GetString("output")
 	if output != "" && strings.ToLower(filepath.Ext(output)) != ".json" {
@@ -77,16 +80,23 @@ func usFinancialsHandler(cmd *cobra.Command, exCode string) error {
 	if err != nil {
 		return err
 	}
-	result := usFinancials{ExCode: exCode, Ticker: company.Ticker, Name: facts.Name, CIK: company.CIK, Standard: facts.Standard, Quarterly: quarterly}
+	result := usFinancials{ExCode: exCode, Ticker: company.Ticker, Name: facts.Name, CIK: company.CIK, Standard: facts.Standard, Quarterly: quarterly, HalfYear: half}
 	limit := 5
 	if quarterly {
 		limit = 8
+	}
+	if half {
+		limit = 6
 	}
 	for _, statement := range statements {
 		// JSON 和导出给出全部报告期，表格只显示最近几期。
 		all := 0
 		if !asJSON && output == "" {
 			all = limit
+		}
+		if half {
+			result.Statements = append(result.Statements, facts.BuildHalfYear(statement, all))
+			continue
 		}
 		result.Statements = append(result.Statements, facts.Build(statement, quarterly, all))
 	}
@@ -115,8 +125,10 @@ func printUSFinancials(out io.Writer, result usFinancials) {
 	for _, report := range result.Statements {
 		fmt.Fprintf(out, "\n【%s】", report.Statement.Name())
 		if len(report.Periods) == 0 {
-			if report.Quarterly && report.Standard == edgar.IFRS {
-				fmt.Fprintln(out, "\n没有季度数据；按 IFRS 申报的外国公司在 SEC 只提交 20-F 年报，请查看年度报表。")
+			if report.HalfYear {
+				fmt.Fprintf(out, "\n没有半年度数据；%s。\n", halfYearNote(report.Standard))
+			} else if report.Quarterly && report.Standard == edgar.IFRS {
+				fmt.Fprintln(out, "\n没有季度数据；按 IFRS 申报的外国公司在 SEC 只提交 20-F 年报，部分公司在 6-K 里提交半年报，可查看半年度报表（--period halfyear）。")
 			} else if report.Quarterly {
 				fmt.Fprintln(out, "\n没有季度数据；部分外国公司只披露年报，不提交 10-Q 季报。")
 			} else {
@@ -127,7 +139,7 @@ func printUSFinancials(out io.Writer, result usFinancials) {
 		headers := []string{"项目"}
 		for _, p := range report.Periods {
 			label := fmt.Sprintf("FY%d", p.FiscalYear)
-			if report.Quarterly {
+			if report.Quarterly || report.HalfYear {
 				label += p.FiscalPeriod
 			}
 			// 拼接的转用 IFRS 之前的 US GAAP 年报标 †，和 IFRS 期间的口径不同。
@@ -168,9 +180,19 @@ func printUSFinancials(out io.Writer, result usFinancials) {
 	if transition != nil {
 		fmt.Fprintf(out, "† %s 年报：%s。\n", transition.From, financials.TransitionNote(transition))
 	}
-	if derived {
+	if derived && result.HalfYear {
+		fmt.Fprintln(out, "* 推算值：公司没有直接申报下半年数时，H2 = 全年 - H1；自由现金流 = 经营活动现金流 - 资本支出。")
+	} else if derived {
 		fmt.Fprintln(out, "* 推算值：没有单季数时用年初累计数相减（第四季度 = 全年 - 前三季度），自由现金流 = 经营活动现金流 - 资本支出，没有申报归母股东权益时 = 股东权益合计 - 少数股东权益。")
 	}
+}
+
+// halfYearNote 说明公司为什么没有半年度报表。
+func halfYearNote(standard edgar.Standard) string {
+	if standard != edgar.IFRS {
+		return "半年度报表只用于按 IFRS 申报、在 6-K 里提交中报的外国公司，按 US GAAP 申报的公司请查看季度报表（--period quarter）"
+	}
+	return "这家公司没有在 6-K 里提交完整的半年度 XBRL 财报（利润表、资产负债表、现金流量表的关键行），只有 20-F 年报，请查看年度报表"
 }
 
 // unitLabel 返回行名后的单位，比如（亿美元）、（人民币）、（亿股）。
