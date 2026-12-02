@@ -502,9 +502,10 @@ export interface FinancialMetrics {
   sga_ratio?: number | null
 }
 // label 是美股的财年标注（比如 FY2026Q1），A 股没有、按日期标注。
-export interface FinancialPeriod { date: string; label?: string; income: FinancialBridge | null; cash: FinancialBridge | null; assets: FinancialItem[] | null; metrics: FinancialMetrics }
-// source 为 sec 时是美股（SEC XBRL），currency_name 是金额的币种；A 股两者都没有。
-export interface FinancialCharts { code: string; company_type: 'general' | 'bank' | 'securities' | 'insurance'; quarterly: boolean; source?: 'sec'; currency_name?: string; periods: FinancialPeriod[] }
+// standard 只有拼接了转用 IFRS 之前 US GAAP 年报的美股才有，是这一期的会计准则。
+export interface FinancialPeriod { date: string; label?: string; income: FinancialBridge | null; cash: FinancialBridge | null; assets: FinancialItem[] | null; metrics: FinancialMetrics; standard?: string }
+// source 为 sec 时是美股（SEC XBRL），currency_name 是金额的币种；A 股两者都没有。transition 是美股会计准则切换的说明，没有切换时没有。
+export interface FinancialCharts { code: string; company_type: 'general' | 'bank' | 'securities' | 'insurance'; quarterly: boolean; source?: 'sec'; currency_name?: string; transition?: string; periods: FinancialPeriod[] }
 
 export interface CommodityInfo { id: string; name: string; exchange: string; unit: string; domestic: boolean }
 // 涨跌相对昨日结算价，change_rate 为百分比
@@ -548,10 +549,12 @@ export interface HKDividend {
   ex_date?: string; pay_date?: string; book_close?: string
 }
 export interface USCompanyData { info: { ex_code: string; ticker: string; company: SECProfile | null; quote: USQuote | null }; notes: string[] }
+// transition 是会计准则切换：年度报表在 IFRS 期间之后接上转用 IFRS 之前的 US GAAP 年报时才有，这时各期 standard 标注该期的准则。
 export interface USReport {
   statement: string; quarterly: boolean; standard: 'US GAAP' | 'IFRS'; currency: string; currency_name: string
   lines: { key: string; label: string; unit: string }[]
-  periods: { end: string; start?: string; fiscal_year: number; fiscal_period: string; values: Record<string, number | null>; derived?: string[] }[]
+  periods: { end: string; start?: string; fiscal_year: number; fiscal_period: string; standard?: 'US GAAP' | 'IFRS'; values: Record<string, number | null>; derived?: string[] }[]
+  transition?: { from: 'US GAAP' | 'IFRS'; to: 'US GAAP' | 'IFRS'; fiscal_year: number; end: string }
 }
 export interface USFinancialsData { ticker: string; name: string; cik: number; report: USReport }
 

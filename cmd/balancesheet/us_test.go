@@ -124,3 +124,20 @@ func TestUSFinancialsIFRSStandard(t *testing.T) {
 	printUSFinancials(&out, data)
 	require.Contains(t, out.String(), "XBRL 财务数据（IFRS）")
 }
+
+// 拼接了转用 IFRS 之前的 US GAAP 年报时，US GAAP 期间的表头标 †，页脚说明切换。
+func TestPrintUSFinancialsTransition(t *testing.T) {
+	v := 1e10
+	report := &edgar.Report{Statement: edgar.Income, Standard: edgar.IFRS, Currency: "JPY", CurrencyName: "日元",
+		Lines:      []edgar.LineItem{{Key: "revenue", Label: "营业收入", Unit: "JPY"}},
+		Transition: &edgar.Transition{From: edgar.USGAAP, To: edgar.IFRS, FiscalYear: 2020, End: "2020-03-31"},
+		Periods: []edgar.Period{
+			{End: "2020-03-31", FiscalYear: 2020, FiscalPeriod: "FY", Standard: edgar.IFRS, Values: map[string]*float64{"revenue": &v}},
+			{End: "2019-03-31", FiscalYear: 2019, FiscalPeriod: "FY", Standard: edgar.USGAAP, Values: map[string]*float64{"revenue": &v}},
+		}}
+	var out bytes.Buffer
+	printUSFinancials(&out, usFinancials{Name: "Toyota", Ticker: "TM", Standard: edgar.IFRS, Statements: []*edgar.Report{report}})
+	require.Contains(t, out.String(), "FY2019† 03-31")
+	require.NotContains(t, out.String(), "FY2020† ")
+	require.Contains(t, out.String(), "† US GAAP 年报：FY2020 起按 IFRS 列报，之前为 US GAAP")
+}

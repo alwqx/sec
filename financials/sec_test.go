@@ -1,6 +1,7 @@
 package financials
 
 import (
+	"os"
 	"testing"
 
 	"github.com/alwqx/sec/provider/edgar"
@@ -137,4 +138,22 @@ func TestFromSECIFRSQuarterly(t *testing.T) {
 	require.NoError(t, err)
 	_, err = FromSEC("TSM", facts, true)
 	require.ErrorIs(t, err, ErrIFRSQuarterly)
+}
+
+// 丰田 FY2021 起转用 IFRS：图表最近 10 个财年里有 FY2016—FY2019 的 US GAAP 年报，各期标注准则并说明切换。
+func TestFromSECStandardTransition(t *testing.T) {
+	body, err := os.ReadFile("../provider/edgar/testdata/toyota_companyfacts.json")
+	require.NoError(t, err)
+	facts, err := edgar.ParseFacts(1094517, body)
+	require.NoError(t, err)
+	analysis, err := FromSEC("TM", facts, false)
+	require.NoError(t, err)
+	require.Len(t, analysis.Periods, 10)
+	require.Equal(t, "2019", analysis.Periods[3].Label)
+	require.Equal(t, "US GAAP", analysis.Periods[3].Standard)
+	require.Equal(t, "IFRS", analysis.Periods[4].Standard)
+	require.Contains(t, analysis.Transition, "FY2020 起按 IFRS 列报，之前为 US GAAP")
+	require.Nil(t, analysis.Periods[4].Cash, "切换当年期初现金是 US GAAP，不画现金变动")
+	require.NotNil(t, analysis.Periods[5].Cash, "IFRS 之间照常画")
+	require.NotNil(t, analysis.Periods[3].Cash, "US GAAP 之间照常画")
 }

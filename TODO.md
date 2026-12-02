@@ -73,7 +73,9 @@
   - 汇率：美联储 FRED 的 H.10 日度汇率覆盖所需币种（`DEXTAUS`、`DEXJPUS`、`DEXCHUS`、`DEXDNUS`、`DEXUSEU`、`DEXBZUS`、`DEXUSUK`、`DEXSDUS`、`DEXINUS` 等，多数从 1970—80 年代开始），每周更新、滞后几天，仓库已有 `provider/fred` 客户端。欧洲央行没有台币。口径上宜按当天汇率把市值折成列报币种，再和原币财报比较，不用美元便利折算数。
   - ADS 比例没有统一来源：companyfacts 的 `dei:EntityListingDepositoryReceiptRatio` 多数公司按类别标注，读不到（7 家里只有阿里巴巴有）；20-F 封面第 12(b) 条的证券名称有时写明（"each representing eight Ordinary Shares"），丰田、台积电没有；台积电要用 XBRL 实例里按 ADS 维度的每股收益反推；新浪的 ADS 折算股数可以反解当前比例，但只有当前值，且受库存股影响（丰田算出 11.07，实际为 10）。比例会随拆股变化（丰田 2021 年从 2 变为 10）。存托银行网站是 JS 页面，不适合。
   - IFRS 公司只有 20-F 年报，TTM 只能用最近财年；诺和诺德没有封面股数，要用加权股数。
-- [ ] IFRS 财报补充：丰田等转用 IFRS 之前的 US GAAP 历史不显示；汇丰等在 6-K 里有半年数据，目前只整理 20-F 年报。
+- [ ] IFRS 财报补充：
+  - [x] 丰田等转用 IFRS 之前的同币种 US GAAP 年报接在 IFRS 年度报表后面，各期标注会计准则，跨准则不算同比。
+  - [ ] 汇丰等在 6-K 里有半年数据，目前只整理 20-F 年报。
 
 ## 港股
 

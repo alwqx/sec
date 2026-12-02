@@ -76,8 +76,8 @@ func TestQueryAnnouncementsHK(t *testing.T) {
 
 func TestQueryAnnouncementsRejectsBadStock(t *testing.T) {
 	defer gock.Off()
+	// gock 默认不走真实网络；这里不能在结束时 EnableNetworking，否则后面测试没有匹配的请求会发到真实的巨潮资讯。
 	gock.DisableNetworking()
-	defer gock.EnableNetworking()
 	// orgId 缺失时巨潮返回全市场公告，不能发出请求。
 	for _, stock := range []string{"00700", "00700,", ",gshk0000700", "00700, "} {
 		_, err := QueryAnnouncements(context.Background(), &QueryRequest{StockCode: stock})

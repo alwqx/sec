@@ -299,3 +299,18 @@ func TestFinancialsHK(t *testing.T) {
 	require.False(t, IsInputError(err))
 	require.ErrorContains(t, err, "港股财报获取失败")
 }
+
+// 跨会计准则（丰田 FY2020 由 US GAAP 转为 IFRS）的同比口径不同，置为 null；同一准则内照常计算。
+func TestFinancialPeriodsStandardTransition(t *testing.T) {
+	periods := []financials.Period{
+		period("2018-03-31", 290e8, 20e8, 18), period("2019-03-31", 300e8, 19e8, 18), period("2020-03-31", 298e8, 20e8, 17), period("2021-03-31", 272e8, 22e8, 16),
+	}
+	periods[0].Standard, periods[1].Standard, periods[2].Standard, periods[3].Standard = "US GAAP", "US GAAP", "IFRS", "IFRS"
+	got, _ := financialPeriods(periods, 4)
+	require.NotNil(t, got[0].RevenueYoY, "IFRS 之间")
+	require.Equal(t, "IFRS", got[1].Standard)
+	require.Nil(t, got[1].RevenueYoY, "FY2020 IFRS 对 FY2019 US GAAP")
+	require.Nil(t, got[1].NetProfitYoY)
+	require.Nil(t, got[1].GrossMarginChange)
+	require.NotNil(t, got[2].RevenueYoY, "US GAAP 之间")
+}

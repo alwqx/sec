@@ -34,8 +34,8 @@ func setupStockList(t *testing.T) *stockListEnv {
 		aShareStocks.cacheFile, nowFunc, aShareStocks.lastAttempt, aShareStocks.lastErr, aShareStocks.fetch = oldFile, oldNow, oldAttempt, oldErr, oldFetch
 		gock.Off()
 	})
+	// 不在 Cleanup 里 EnableNetworking：gock 默认不走真实网络，打开后会让后面的测试发出真实请求。
 	gock.DisableNetworking()
-	t.Cleanup(gock.EnableNetworking)
 	return env
 }
 

@@ -4,6 +4,7 @@ import { useResource } from '../hooks/useResource'
 import { buildSankey, chartsFor, niceTicks, sankeySteps, waterfallRows } from '../financialLayout'
 import type { FinancialBridge, FinancialCharts as ChartData, FinancialMetrics, FinancialPeriod } from '../types'
 import ResourceState from './ResourceState'
+import { legacyMark, legacyStandard } from '../accountingStandard'
 
 const yi = (value: number) => `${(value / 1e8).toLocaleString('zh-CN', { maximumFractionDigits: 2, minimumFractionDigits: 2 })} 亿`
 const pct = (value: number) => `${value.toFixed(1)}%`
@@ -11,11 +12,12 @@ const times = (value: number) => `${value.toFixed(2)} 倍`
 const series = (i: number) => `var(--series-${i + 1})`
 const roleColor = { main: series(0), cost: series(1), gain: series(2) }
 
-// periodLabel 优先用后端给的标注（美股按财年，比如 FY2026Q1），A 股按日期标注。
-function periodLabel(period: FinancialPeriod, quarterly: boolean) {
+// periodLabel 优先用后端给的标注（美股按财年，比如 FY2026Q1），A 股按日期标注。会计准则和最近一期（current）不同的期间标 †。
+function periodLabel(period: FinancialPeriod, quarterly: boolean, current?: string) {
   const date = period.date
-  if (period.label) return period.label
-  return quarterly ? `${date.slice(0, 4)}Q${Math.round(Number(date.slice(5, 7)) / 3)}` : date.slice(0, 4)
+  const mark = legacyStandard(period.standard, current) ? legacyMark : ''
+  if (period.label) return period.label + mark
+  return mark +  quarterly ? `${date.slice(0, 4)}Q${Math.round(Number(date.slice(5, 7)) / 3)}` : date.slice(0, 4)
 }
 
 // useWidth 用回调 ref 测量宽度：元素晚于组件出现（比如图表先因为没数据返回 null）时也能开始测量。
@@ -219,21 +221,23 @@ export default function FinancialCharts({ code }: { code: string }) {
   const freqToggle = <div className="segmented" role="group" aria-label="报告期类型">{(['annual', 'quarter'] as const).map(item => <button key={item} aria-pressed={freq === item} onClick={() => { setFreq(item); setDate('') }}>{item === 'annual' ? '年度' : '单季'}</button>)}</div>
   if (!data) return <div className="financial-charts"><div className="section-toolbar">{freqToggle}</div><ResourceState {...resource} retry={resource.reload} /></div>
   const periods = data.periods
-  const labels = periods.map(item => periodLabel(item, data.quarterly))
+  // 报告期按日期升序，最后一期的准则是最近的准则。
+  const current = periods[periods.length - 1]?.standard
+  const labels = periods.map(item => periodLabel(item, data.quarterly, current))
   const period = periods.find(item => item.date === date) ?? periods[periods.length - 1]
   const base = period.metrics.revenue ?? 0
   const general = data.company_type === 'general'
   const sec = data.source === 'sec'
   const unit = data.currency_name || '元'
-  const name = periodLabel(period, data.quarterly)
+  const name = periodLabel(period, data.quarterly, current)
   return <div className={resource.loading ? 'financial-charts is-refreshing' : 'financial-charts'}>
     <div className="section-toolbar">
       {freqToggle}
-      <label>结构图报告期<select value={period.date} onChange={event => setDate(event.target.value)}>{[...periods].reverse().map(item => <option key={item.date} value={item.date}>{periodLabel(item, data.quarterly)}{data.quarterly ? '' : ' 年报'}</option>)}</select></label>
+      <label>结构图报告期<select value={period.date} onChange={event => setDate(event.target.value)}>{[...periods].reverse().map(item => <option key={item.date} value={item.date}>{periodLabel(item, data.quarterly, current)}{data.quarterly ? '' : ' 年报'}</option>)}</select></label>
     </div>
     {resource.error && <ResourceState loading={false} error={resource.error} errorStatus={resource.errorStatus} retry={resource.reload} />}
     <p className="data-note">{data.quarterly ? '单季：利润表和现金流量表是该季度的值，资产负债表是季末值。' : '年度：最近 10 个年报。'}{sec
-      ? `数据来自 SEC EDGAR 的 XBRL 财务数据，财年按截止日所在年份标注，金额以${unit}列报；每一步都和报表中的合计科目对齐，没有单列或占收入不到 0.5% 的科目合并为“其他”。SEC 数据只有归母净利润，税后到归母净利润之间的少数股东损益、终止经营等合为一项；期初现金是上期末资产负债表的现金，受限现金、汇率变动等差额合为一项。`
+      ? `数据来自 SEC EDGAR 的 XBRL 财务数据，财年按截止日所在年份标注，金额以${unit}列报；每一步都和报表中的合计科目对齐，没有单列或占收入不到 0.5% 的科目合并为“其他”。SEC 数据只有归母净利润，税后到归母净利润之间的少数股东损益、终止经营等合为一项；期初现金是上期末资产负债表的现金，受限现金、汇率变动等差额合为一项。${data.transition ? `${legacyMark} ${data.transition}；切换当年不画现金变动。` : ''}`
       : `数据来自东方财富 F10 财务报表，每一步都和报表中的合计科目对齐，没有单列或占收入不到 0.5% 的科目合并为“其他”。${typeNotes[data.company_type]}`}</p>
     <Section title="利润构成" aside={`${name} · 收入 ${base ? yi(base) : '—'}`}>
       {period.income ? <Sankey key={`${period.date}-s`} bridge={period.income} base={base} unit={unit} /> : <div className="empty-state">这一期缺少利润表合计科目。</div>}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/config"
+	"github.com/alwqx/sec/financials"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/alwqx/sec/utils"
 	"github.com/spf13/cobra"
@@ -110,6 +111,7 @@ func usFinancialsHandler(cmd *cobra.Command, exCode string) error {
 func printUSFinancials(out io.Writer, result usFinancials) {
 	fmt.Fprintf(out, "%s（%s，CIK %d）\n", result.Name, result.Ticker, result.CIK)
 	derived := false
+	var transition *edgar.Transition
 	for _, report := range result.Statements {
 		fmt.Fprintf(out, "\n【%s】", report.Statement.Name())
 		if len(report.Periods) == 0 {
@@ -127,6 +129,11 @@ func printUSFinancials(out io.Writer, result usFinancials) {
 			label := fmt.Sprintf("FY%d", p.FiscalYear)
 			if report.Quarterly {
 				label += p.FiscalPeriod
+			}
+			// 拼接的转用 IFRS 之前的 US GAAP 年报标 †，和 IFRS 期间的口径不同。
+			if report.Transition != nil && p.Standard == report.Transition.From {
+				label += "†"
+				transition = report.Transition
 			}
 			headers = append(headers, label+" "+p.End[5:])
 		}
@@ -158,6 +165,9 @@ func printUSFinancials(out io.Writer, result usFinancials) {
 		table.Render()
 	}
 	fmt.Fprintf(out, "\n数据来自 SEC EDGAR 的 XBRL 财务数据（%s），金额用公司的列报币种，同一报告期有重述时用最新申报的数值；财年按截止日所在年份标注。\n", result.Standard)
+	if transition != nil {
+		fmt.Fprintf(out, "† %s 年报：%s。\n", transition.From, financials.TransitionNote(transition))
+	}
 	if derived {
 		fmt.Fprintln(out, "* 推算值：没有单季数时用年初累计数相减（第四季度 = 全年 - 前三季度），自由现金流 = 经营活动现金流 - 资本支出，没有申报归母股东权益时 = 股东权益合计 - 少数股东权益。")
 	}

@@ -78,6 +78,8 @@ type financialPeriod struct {
 	OperatingCash      *float64 `json:"operating_cash"`
 	CashToProfit       *float64 `json:"cash_to_profit"` // 经营活动现金流 ÷ 净利润，单位是倍；净利润 ≤ 0 时为 null
 	DebtRatio          *float64 `json:"debt_ratio"`
+	// Standard 是这一期的会计准则，只有拼接了转用 IFRS 之前 US GAAP 年报的美股才标注；和上年同期准则不同时同比为 null。
+	Standard string `json:"standard,omitempty"`
 }
 
 type financialsData struct {
@@ -221,6 +223,9 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	if strings.HasPrefix(sec.ExCode, "$") {
 		result.Notes = append(result.Notes, "美股按公司的财年标注（label），财年不一定和自然年一致；SEC 数据没有扣非净利润")
 	}
+	if analysis.Transition != "" && data.Periods[len(data.Periods)-1].Standard != data.Periods[0].Standard {
+		result.Notes = append(result.Notes, analysis.Transition+"：各期的 standard 是该期的会计准则，跨准则的同比为 null")
+	}
 	if len(suspect) > 0 {
 		result.Notes = append(result.Notes, fmt.Sprintf("%s 的毛利率超过 100%%，营业收入或营业成本数据有误，这些期的营收、毛利率、净利率和以它们为基数的同比已置为 null", strings.Join(suspect, "、")))
 	}
@@ -242,8 +247,10 @@ func financialPeriods(periods []financials.Period, limit int) (out []financialPe
 			Revenue: yi(m.Revenue), NetProfit: yi(m.ParentNetProfit), DeductNetProfit: yi(m.DeductNetProfit),
 			GrossMargin: rounded(m.GrossMargin, 2), NetMargin: rounded(m.NetMargin, 2), CostIncomeRatio: rounded(m.CostIncomeRatio, 2),
 			OperatingCash: yi(m.OperatingCash), CashToProfit: rounded(m.CashToProfit, 2), DebtRatio: rounded(m.DebtRatio, 2),
+			Standard: periods[i].Standard,
 		}
-		if previous := yearAgo(periods[:i], periods[i].Date); previous != nil {
+		// 跨会计准则（比如丰田 FY2020 由 US GAAP 转为 IFRS）的同比口径不同，不计算。
+		if previous := yearAgo(periods[:i], periods[i].Date); previous != nil && previous.Standard == periods[i].Standard {
 			p := previous.Metrics
 			item.RevenueYoY = growth(m.Revenue, p.Revenue)
 			item.NetProfitYoY = growth(m.ParentNetProfit, p.ParentNetProfit)
