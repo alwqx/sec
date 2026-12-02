@@ -33,6 +33,7 @@ commands=(
 	"valuation sh600519 --json"
 	"valuation AAPL --json"
 	"announcements sh600519 --json"
+	"announcements HK00700 --json"
 	"filings AAPL --json"
 	"insider sh600519 --json"
 	"ipo list --json"

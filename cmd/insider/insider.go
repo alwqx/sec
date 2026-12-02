@@ -42,6 +42,10 @@ func runInsider(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	sec := secs[0]
+	// 港股的权益披露不以“增持”“减持”为标题，按关键字查不到，直接说明不支持，不返回误导性的空结果。
+	if cninfo.IsHKCode(sec.Code) {
+		return fmt.Errorf("增减持公告只支持 A 股，%s 是港股，可以用 sec announcements %s 查看全部公告", sec.Name, sec.ExCode)
+	}
 	orgID, _, err := cninfo.LookupOrgID(cmd.Context(), sec.Code)
 	if err != nil {
 		return fmt.Errorf("查找证券代码失败: %w", err)

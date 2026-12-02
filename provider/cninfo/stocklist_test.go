@@ -26,12 +26,12 @@ type stockListEnv struct {
 func setupStockList(t *testing.T) *stockListEnv {
 	t.Helper()
 	env := &stockListEnv{path: filepath.Join(t.TempDir(), "cninfo_stocks.json"), now: time.Now()}
-	oldFile, oldNow, oldAttempt, oldErr, oldFetch := stockListCacheFile, nowFunc, lastRefreshAttempt, lastRefreshErr, fetchStockListFunc
-	stockListCacheFile = func() string { return env.path }
+	oldFile, oldNow, oldAttempt, oldErr, oldFetch := aShareStocks.cacheFile, nowFunc, aShareStocks.lastAttempt, aShareStocks.lastErr, aShareStocks.fetch
+	aShareStocks.cacheFile = func() string { return env.path }
 	nowFunc = func() time.Time { return env.now }
-	lastRefreshAttempt, lastRefreshErr = time.Time{}, nil
+	aShareStocks.lastAttempt, aShareStocks.lastErr = time.Time{}, nil
 	t.Cleanup(func() {
-		stockListCacheFile, nowFunc, lastRefreshAttempt, lastRefreshErr, fetchStockListFunc = oldFile, oldNow, oldAttempt, oldErr, oldFetch
+		aShareStocks.cacheFile, nowFunc, aShareStocks.lastAttempt, aShareStocks.lastErr, aShareStocks.fetch = oldFile, oldNow, oldAttempt, oldErr, oldFetch
 		gock.Off()
 	})
 	gock.DisableNetworking()
@@ -137,7 +137,7 @@ func TestLookupOrgIDRefreshFailureIsUpstreamError(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "gssh0688999", org)
 	require.True(t, gock.IsDone())
-	require.Nil(t, lastRefreshErr)
+	require.Nil(t, aShareStocks.lastErr)
 }
 
 // TestLookupOrgIDCanceledRefreshKeepsCooldown 是调用方取消时下载失败不占用冷却时间，也不记为上游错误。
@@ -145,17 +145,17 @@ func TestLookupOrgIDCanceledRefreshKeepsCooldown(t *testing.T) {
 	env := setupStockList(t)
 	env.writeCache(t, oldStockList, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
-	fetchStockListFunc = func(ctx context.Context) ([]*StockInfo, error) {
+	aShareStocks.fetch = func(ctx context.Context) ([]*StockInfo, error) {
 		cancel()
 		return nil, ctx.Err()
 	}
 	_, _, err := LookupOrgID(ctx, "688999")
 	require.ErrorIs(t, err, context.Canceled)
-	require.True(t, lastRefreshAttempt.IsZero())
-	require.Nil(t, lastRefreshErr)
+	require.True(t, aShareStocks.lastAttempt.IsZero())
+	require.Nil(t, aShareStocks.lastErr)
 
 	// 下一次请求立即重新下载。
-	fetchStockListFunc = fetchStockList
+	aShareStocks.fetch = nil
 	mockStockList().Reply(200).BodyString(newStockList)
 	org, _, err := LookupOrgID(context.Background(), "688999")
 	require.NoError(t, err)
@@ -167,8 +167,8 @@ func TestLookupOrgIDCanceledRefreshKeepsCooldown(t *testing.T) {
 func TestLookupOrgIDWaitRespectsContext(t *testing.T) {
 	env := setupStockList(t)
 	env.writeCache(t, oldStockList, time.Hour)
-	refreshSem <- struct{}{}
-	defer func() { <-refreshSem }()
+	aShareStocks.sem <- struct{}{}
+	defer func() { <-aShareStocks.sem }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()

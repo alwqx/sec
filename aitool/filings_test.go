@@ -161,10 +161,16 @@ func TestFilingsErrors(t *testing.T) {
 	}
 
 	defer gock.Off()
-	suggestKey("00700").Reply(200).BodyString(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`)
-	_, _, err := callFilingsJSON(t, `{"code":"00700"}`)
+	suggestKey("HSI").Reply(200).BodyString(`var suggestvalue="恒生指数,33,hsi,hsi,恒生指数,,恒生指数,99,1,,,,";`)
+	_, _, err := callFilingsJSON(t, `{"code":"HSI"}`)
 	require.True(t, IsInputError(err))
 	require.ErrorContains(t, err, "暂不支持公告和申报")
+
+	// 港股公告没有类别。
+	suggestKey("00700").Reply(200).BodyString(tencentSuggest)
+	_, _, err = callFilingsJSON(t, `{"code":"00700","category":"annual"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "港股公告没有类别")
 
 	// 参数和市场不匹配。
 	suggestKey("600036").Persist().Reply(200).BodyString(cmbSuggest)
@@ -201,4 +207,29 @@ func TestFilingsErrors(t *testing.T) {
 	_, _, err = callFilingsJSON(t, `{"code":"$TEST"}`)
 	require.False(t, IsInputError(err))
 	require.ErrorContains(t, err, "SEC 申报查询失败")
+}
+
+const tencentSuggest = `var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`
+
+func TestFilingsHK(t *testing.T) {
+	defer gock.Off()
+	suggestKey("00700").Reply(200).BodyString(tencentSuggest)
+	var gotCode string
+	var gotReq *cninfo.QueryRequest
+	stubFilings(t, func(ctx context.Context, code string, req *cninfo.QueryRequest) (*cninfo.QueryResponse, error) {
+		gotCode, gotReq = code, req
+		day := time.Date(2026, 11, 18, 16, 30, 0, 0, cninfo.Beijing)
+		return &cninfo.QueryResponse{Total: 1, Data: []*cninfo.Announcement{{SecCode: "00700", Title: "截至二零二六年九月三十日止三个月及九个月业绩公布", Time: day.UnixMilli(), AdjunctURL: "finalpage/2026-11-18/1225677381.PDF"}}}, nil
+	}, nil)
+
+	result, data, err := callFilingsJSON(t, `{"code":"00700","begin":"2026-11-01","end":"2026-11-30"}`)
+	require.NoError(t, err)
+	require.Equal(t, "00700", gotCode, "按 5 位港股代码查巨潮证券列表")
+	require.Equal(t, "", gotReq.Category)
+	require.Equal(t, "2026-11-01", gotReq.StartDate)
+	require.Equal(t, "巨潮资讯", result.Source)
+	require.Equal(t, "HK00700", data.ExCode)
+	require.Equal(t, 1, *data.Total)
+	require.Equal(t, "2026-11-18", data.Results[0].Date)
+	require.Contains(t, data.Results[0].URL, "1225677381.PDF")
 }

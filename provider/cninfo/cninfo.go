@@ -1,6 +1,7 @@
 // Package cninfo provides access to the CNINFO (巨潮资讯网) official disclosure platform.
 // CNINFO is the CSRC-designated platform for listed company announcements in China,
-// covering all A-share stocks across Shanghai, Shenzhen, and Beijing exchanges.
+// covering all A-share stocks across Shanghai, Shenzhen, and Beijing exchanges,
+// and also mirrors HKEX announcements of Hong Kong listed companies (column=hke).
 package cninfo
 
 import (
@@ -22,10 +23,11 @@ import (
 )
 
 const (
-	stockListURL = "https://www.cninfo.com.cn/new/data/szse_stock.json"
-	queryURL     = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
-	detailURL    = "https://www.cninfo.com.cn/new/disclosure/detail"
-	pdfBaseURL   = "http://static.cninfo.com.cn"
+	stockListURL   = "https://www.cninfo.com.cn/new/data/szse_stock.json"
+	hkStockListURL = "https://www.cninfo.com.cn/new/data/hke_stock.json"
+	queryURL       = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
+	detailURL      = "https://www.cninfo.com.cn/new/disclosure/detail"
+	pdfBaseURL     = "http://static.cninfo.com.cn"
 
 	// Announcement category codes
 	CategoryAnnual   = "category_ndbg_szsh"   // 年报
@@ -35,6 +37,10 @@ const (
 	CategoryIPO      = "category_sf_szsh"     // 首次公开发行及上市（招股书）
 	CategoryProspect = "category_scgkfx_szsh" // 招股说明书公开发行
 )
+
+// ErrHKCategory 表示港股公告不支持按类别筛选：巨潮的类别代码只适用于 A 股，港股公告没有类别字段，
+// 只能用标题关键字（SearchKey）筛选。
+var ErrHKCategory = errors.New("港股公告不支持按类别筛选，可以用标题关键字查询")
 
 // StockInfo holds a stock entry from the CNINFO stock list.
 type StockInfo struct {
@@ -135,6 +141,9 @@ func QueryIPOByDateRange(ctx context.Context, startDate, endDate string, max int
 }
 
 func columnForCode(code string) string {
+	if IsHKCode(code) {
+		return "hke"
+	}
 	if len(code) < 2 {
 		return "szse"
 	}
@@ -174,33 +183,67 @@ const (
 	stockListRefreshCooldown = 10 * time.Minute
 )
 
-// 以下变量在测试中替换：缓存路径和时钟。
-var (
-	stockListCacheFile = stockListCachePath
-	nowFunc            = time.Now
-)
+// nowFunc 在测试中替换。
+var nowFunc = time.Now
+
+// stockList 是巨潮资讯的一份证券列表（A 股或港股）及其本地缓存和限频状态。
+type stockList struct {
+	url string
+	// cacheFile 返回本地缓存路径，测试中替换。
+	cacheFile func() string
+	// fetch 下载列表，为 nil 时用 download，测试中替换。
+	fetch func(ctx context.Context) ([]*StockInfo, error)
+
+	// sem 串行化缓存未命中时的重新下载（容量 1 的信号量，等待时能响应 ctx 取消）。
+	sem chan struct{}
+	// lastAttempt 是进程内上次尝试重新下载的时间，上游故障没能更新缓存文件时也能限频；
+	// lastErr 是那次下载的错误，冷却期内原样返回，不把上游故障误报为 ErrStockNotFound。
+	// 两者只在持有 sem 时读写。
+	lastAttempt time.Time
+	lastErr     error
+}
 
 var (
-	// refreshSem 串行化缓存未命中时的重新下载（容量 1 的信号量，等待时能响应 ctx 取消）。
-	refreshSem = make(chan struct{}, 1)
-	// lastRefreshAttempt 是进程内上次尝试重新下载的时间，上游故障没能更新缓存文件时也能限频；
-	// lastRefreshErr 是那次下载的错误，冷却期内原样返回，不把上游故障误报为 ErrStockNotFound。
-	// 两者只在持有 refreshSem 时读写。
-	lastRefreshAttempt time.Time
-	lastRefreshErr     error
-	// fetchStockListFunc 在测试中替换。
-	fetchStockListFunc = fetchStockList
+	// aShareStocks 是沪深北 A 股的证券列表。
+	aShareStocks = newStockListSource(stockListURL, "cninfo_stocks.json")
+	// hkStocks 是港股的证券列表。代码是 5 位，和 A 股的 6 位代码不会混淆。
+	hkStocks = newStockListSource(hkStockListURL, "cninfo_hk_stocks.json")
 )
 
-// stockListCachePath returns the path for caching the stock list JSON.
+func newStockListSource(url, cacheName string) *stockList {
+	return &stockList{url: url, cacheFile: func() string { return stockListCachePath(cacheName) }, sem: make(chan struct{}, 1)}
+}
+
+// stockListFor 按代码选择证券列表：5 位数字是港股，其余是 A 股。
+func stockListFor(code string) *stockList {
+	if IsHKCode(code) {
+		return hkStocks
+	}
+	return aShareStocks
+}
+
+// IsHKCode 判断是不是 5 位数字的港股代码，如 00700。
+func IsHKCode(code string) bool {
+	if len(code) != 5 {
+		return false
+	}
+	for _, c := range code {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// stockListCachePath returns the path for caching a stock list JSON.
 // Uses ~/.sec/cache/ directory, falling back to os.TempDir if unavailable.
-func stockListCachePath() (path string) {
+func stockListCachePath(name string) (path string) {
 	dir, err := utils.SecDir("cache")
 	if err != nil {
-		path = filepath.Join(os.TempDir(), "sec_cninfo_stocks.json")
+		path = filepath.Join(os.TempDir(), "sec_"+name)
 		slog.Warn("stockListCachePath err and use tmp dir", "error", err, "tmp_path", path)
 	} else {
-		path = filepath.Join(dir, "cninfo_stocks.json")
+		path = filepath.Join(dir, name)
 	}
 
 	return
@@ -223,9 +266,9 @@ func parseStockList(data []byte) ([]*StockInfo, error) {
 	return payload.StockList, nil
 }
 
-// loadStockListCache 读取未过期的本地证券列表缓存，同时返回缓存文件的修改时间。
-func loadStockListCache(ctx context.Context) ([]*StockInfo, time.Time, bool) {
-	path := stockListCacheFile()
+// loadCache 读取未过期的本地证券列表缓存，同时返回缓存文件的修改时间。
+func (l *stockList) loadCache(ctx context.Context) ([]*StockInfo, time.Time, bool) {
+	path := l.cacheFile()
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, time.Time{}, false
@@ -266,10 +309,10 @@ func writeStockListCache(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-// fetchStockList 从巨潮资讯下载证券列表。只有 HTTP 200 且解析出非空列表时才写入缓存，
+// download 从巨潮资讯下载证券列表。只有 HTTP 200 且解析出非空列表时才写入缓存，
 // 上游返回错误页或拦截页时不会覆盖本地有效的缓存。
-func fetchStockList(ctx context.Context) ([]*StockInfo, error) {
-	resp, err := utils.MakeRequest(ctx, http.MethodGet, stockListURL, nil, nil, 0)
+func (l *stockList) download(ctx context.Context) ([]*StockInfo, error) {
+	resp, err := utils.MakeRequest(ctx, http.MethodGet, l.url, nil, nil, 0)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stock list: %w", err)
 	}
@@ -286,26 +329,33 @@ func fetchStockList(ctx context.Context) ([]*StockInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeStockListCache(stockListCacheFile(), body); err != nil {
+	if err := writeStockListCache(l.cacheFile(), body); err != nil {
 		slog.WarnContext(ctx, "failed to cache stock list", "error", err)
 	}
 	return stocks, nil
 }
 
-// GetStockList fetches the full stock-to-orgId mapping from CNINFO.
+func (l *stockList) fetchList(ctx context.Context) ([]*StockInfo, error) {
+	if l.fetch != nil {
+		return l.fetch(ctx)
+	}
+	return l.download(ctx)
+}
+
+// GetStockList fetches the full A-share stock-to-orgId mapping from CNINFO.
 // 本地缓存有效期 24 小时，过期或无效时重新下载。
 func GetStockList(ctx context.Context) ([]*StockInfo, error) {
-	stocks, _, _, err := getStockList(ctx)
+	stocks, _, _, err := aShareStocks.get(ctx)
 	return stocks, err
 }
 
-// getStockList 返回证券列表、缓存文件修改时间，以及列表是否是本次刚下载的。
-func getStockList(ctx context.Context) (stocks []*StockInfo, modTime time.Time, fetched bool, err error) {
-	if stocks, modTime, ok := loadStockListCache(ctx); ok {
+// get 返回证券列表、缓存文件修改时间，以及列表是否是本次刚下载的。
+func (l *stockList) get(ctx context.Context) (stocks []*StockInfo, modTime time.Time, fetched bool, err error) {
+	if stocks, modTime, ok := l.loadCache(ctx); ok {
 		slog.DebugContext(ctx, "GetStockList get cache")
 		return stocks, modTime, false, nil
 	}
-	stocks, err = fetchStockListFunc(ctx)
+	stocks, err = l.fetchList(ctx)
 	return stocks, time.Time{}, true, err
 }
 
@@ -322,12 +372,18 @@ func stockNotFound(code string) error {
 	return fmt.Errorf("%w: %s", ErrStockNotFound, code)
 }
 
-// LookupOrgID finds the orgId for a given stock code.
+// LookupOrgID finds the orgId for a given stock code: 6 位 A 股代码或 5 位港股代码（如 00700）。
+// orgId 不能由代码推出（港股有 gshk0000700，也有 9900042435），必须查列表；
+// 查询公告时 orgId 不对，巨潮会返回全市场公告，所以找不到时报错，不能带着空 orgId 查询。
 // 缓存里没有这个代码时绕过缓存重新下载一次列表（刚上市的股票），重新下载受冷却时间限制：
 // 缓存文件修改时间（跨进程）和进程内上次尝试时间都要超过 stockListRefreshCooldown。
 // 列表里确实没有这个代码时返回包装了 ErrStockNotFound 的错误；下载失败（包括冷却期内上次下载失败）返回上游错误。
 func LookupOrgID(ctx context.Context, code string) (string, string, error) {
-	stocks, modTime, fetched, err := getStockList(ctx)
+	return stockListFor(code).lookup(ctx, code)
+}
+
+func (l *stockList) lookup(ctx context.Context, code string) (string, string, error) {
+	stocks, modTime, fetched, err := l.get(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "LookupOrgID", "error", err)
 		return "", "", err
@@ -344,15 +400,15 @@ func LookupOrgID(ctx context.Context, code string) (string, string, error) {
 		return "", "", err
 	}
 	select {
-	case refreshSem <- struct{}{}:
+	case l.sem <- struct{}{}:
 	case <-ctx.Done():
 		return "", "", ctx.Err()
 	}
-	defer func() { <-refreshSem }()
+	defer func() { <-l.sem }()
 
 	// 等待期间其他调用可能已经更新了缓存：文件修改时间变了才重新读取。
-	if info, err := os.Stat(stockListCacheFile()); err == nil && !info.ModTime().Equal(modTime) {
-		if cached, mt, ok := loadStockListCache(ctx); ok {
+	if info, err := os.Stat(l.cacheFile()); err == nil && !info.ModTime().Equal(modTime) {
+		if cached, mt, ok := l.loadCache(ctx); ok {
 			modTime = mt
 			if s := findStock(cached, code); s != nil {
 				return s.OrgID, s.Name, nil
@@ -361,9 +417,9 @@ func LookupOrgID(ctx context.Context, code string) (string, string, error) {
 	}
 
 	now := nowFunc()
-	if !lastRefreshAttempt.IsZero() && now.Sub(lastRefreshAttempt) < stockListRefreshCooldown {
-		if lastRefreshErr != nil {
-			return "", "", fmt.Errorf("巨潮资讯证券列表刷新失败，%s 内不再重试：%w", stockListRefreshCooldown, lastRefreshErr)
+	if !l.lastAttempt.IsZero() && now.Sub(l.lastAttempt) < stockListRefreshCooldown {
+		if l.lastErr != nil {
+			return "", "", fmt.Errorf("巨潮资讯证券列表刷新失败，%s 内不再重试：%w", stockListRefreshCooldown, l.lastErr)
 		}
 		return "", "", stockNotFound(code)
 	}
@@ -371,21 +427,21 @@ func LookupOrgID(ctx context.Context, code string) (string, string, error) {
 		return "", "", stockNotFound(code)
 	}
 
-	prevAttempt := lastRefreshAttempt
-	lastRefreshAttempt = now
+	prevAttempt := l.lastAttempt
+	l.lastAttempt = now
 	slog.InfoContext(ctx, "LookupOrgID code not in cached stock list, refreshing", "code", code)
-	stocks, err = fetchStockListFunc(ctx)
+	stocks, err = l.fetchList(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			// 调用方取消或超时不是上游故障，不占用冷却时间。
-			lastRefreshAttempt = prevAttempt
+			l.lastAttempt = prevAttempt
 			return "", "", err
 		}
-		lastRefreshErr = err
+		l.lastErr = err
 		slog.ErrorContext(ctx, "LookupOrgID refresh", "error", err)
 		return "", "", err
 	}
-	lastRefreshErr = nil
+	l.lastErr = nil
 	if s := findStock(stocks, code); s != nil {
 		return s.OrgID, s.Name, nil
 	}
@@ -461,7 +517,18 @@ func QueryAnnouncements(ctx context.Context, req *QueryRequest) (*QueryResponse,
 	if idx := strings.Index(codeOnly, ","); idx > 0 {
 		codeOnly = codeOnly[:idx]
 	}
+	// stock 参数的 orgId 缺失或不对时巨潮不报错，而是返回全市场公告（港股约 210 万条），
+	// 调用方必须先用 LookupOrgID 查到 orgId。
+	if req.StockCode != "" {
+		code, org, ok := strings.Cut(req.StockCode, ",")
+		if !ok || strings.TrimSpace(code) == "" || strings.TrimSpace(org) == "" {
+			return nil, fmt.Errorf("query announcements: stock 参数须为 \"代码,orgId\"，实际为 %q", req.StockCode)
+		}
+	}
 	column := columnForCode(codeOnly)
+	if column == "hke" && req.Category != "" {
+		return nil, ErrHKCategory
+	}
 
 	form := url.Values{}
 	form.Set("pageNum", strconv.Itoa(pageNum))

@@ -189,6 +189,12 @@ func (s *desktopServer) handleAnnouncements(w http.ResponseWriter, r *http.Reque
 	if page == 0 {
 		return
 	}
+	// 港股公告没有类别字段，巨潮的类别代码和增减持关键字筛选都只适用于 A 股，只支持标题关键字。
+	hk := hkCode.MatchString(strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code"))))
+	if hk && r.URL.Query().Get("type") != "" {
+		writeError(w, http.StatusBadRequest, "港股公告不支持按类别筛选，可以搜索公告标题")
+		return
+	}
 	if r.URL.Query().Get("type") == "insider" {
 		s.handleInsiderAnnouncements(w, r, page)
 		return
@@ -203,8 +209,10 @@ func (s *desktopServer) handleAnnouncements(w http.ResponseWriter, r *http.Reque
 	}
 	req := &cninfo.QueryRequest{PageNum: page, PageSize: 30, Category: category}
 	if strings.TrimSpace(r.URL.Query().Get("code")) != "" {
-		code := companyCode(w, r)
-		if code == "" {
+		var code string
+		if hk {
+			code = strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))[2:]
+		} else if code = companyCode(w, r); code == "" {
 			return
 		}
 		org, _, err := cninfo.LookupOrgID(ctx, code)

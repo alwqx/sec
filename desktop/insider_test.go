@@ -157,3 +157,29 @@ func TestAnnouncementsUnknownStock(t *testing.T) {
 	rr := macroRequest(t, "/api/v1/announcements?code=SH688999")
 	require.Equal(t, http.StatusBadGateway, rr.Code, rr.Body.String())
 }
+
+func TestHKAnnouncements(t *testing.T) {
+	defer gock.Off()
+	gock.CleanUnmatchedRequest()
+	isolateHome(t)
+	gock.New(cninfoHost).Get("/new/data/hke_stock.json").Reply(200).BodyString(`{"stockList":[{"code":"00700","orgId":"gshk0000700","zwjc":"腾讯控股","category":"港股"}]}`)
+	gock.New(cninfoHost).Post("/new/hisAnnouncement/query").MatchParam("column", "^hke$").MatchParam("stock", "^00700,gshk0000700$").MatchParam("searchkey", "^业绩$").
+		Reply(200).BodyString(`{"totalAnnouncement":1,"totalpages":1,"hasMore":false,"announcements":[{"announcementId":"1225677381","announcementTitle":"截至二零二六年九月三十日止三个月及九个月<em>业绩</em>公布","announcementTime":1795509000000,"secCode":"00700","secName":"腾讯控股","adjunctUrl":"finalpage/2026-11-18/1225677381.PDF"}]}`)
+	page := decodeAnnouncements(t, "/api/v1/announcements?code=HK00700&key=业绩")
+	require.Equal(t, 1, page.Total)
+	require.Equal(t, "截至二零二六年九月三十日止三个月及九个月业绩公布", page.Results[0].Title)
+	require.True(t, gock.IsDone())
+
+	// 港股公告没有类别和增减持筛选。
+	for _, kind := range []string{"annual", "insider"} {
+		rr := macroRequest(t, "/api/v1/announcements?code=HK00700&type="+kind)
+		require.Equal(t, http.StatusBadRequest, rr.Code, kind)
+		require.Contains(t, rr.Body.String(), "港股公告不支持按类别筛选")
+	}
+
+	// 巨潮港股列表里没有的代码（ETF、人民币柜台）返回 404，不查全市场公告。
+	gock.New(cninfoHost).Get("/new/data/hke_stock.json").Reply(200).BodyString(`{"stockList":[{"code":"00700","orgId":"gshk0000700","zwjc":"腾讯控股"}]}`)
+	rr := macroRequest(t, "/api/v1/announcements?code=HK80700")
+	require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+	require.False(t, gock.HasUnmatchedRequest())
+}
