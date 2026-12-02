@@ -20,14 +20,46 @@ func FromSEC(ticker string, facts *edgar.Facts, quarterly bool) (*Analysis, erro
 	if quarterly && facts.Standard == edgar.IFRS {
 		return nil, ErrIFRSQuarterly
 	}
-	incomeReport := facts.Build(edgar.Income, quarterly, 0)
+	return fromSEC(ticker, facts, limit, quarterly, func(statement edgar.Statement) *edgar.Report { return facts.Build(statement, quarterly, 0) })
+}
+
+// FromSECHalfYear 整理按 IFRS 申报的美股外国公司的半年度图表数据（edgar.Facts.BuildHalfYear），最近 10 个半年。
+// US GAAP 公司有 10-Q 季报，返回 ErrHalfYearGAAP；没有完整中报 XBRL 的 IFRS 公司返回 ErrNoHalfYear。
+func FromSECHalfYear(ticker string, facts *edgar.Facts) (*Analysis, error) {
+	if err := HalfYearSupport(facts); err != nil {
+		return nil, err
+	}
+	analysis, err := fromSEC(ticker, facts, halfPeriods, true, func(statement edgar.Statement) *edgar.Report { return facts.BuildHalfYear(statement, 0) })
+	if analysis != nil {
+		analysis.Quarterly, analysis.HalfYear = false, true
+	}
+	return analysis, err
+}
+
+// HalfYearSupport 判断公司能不能整理半年度报表，不能时返回原因（ErrHalfYearGAAP 或 ErrNoHalfYear）。
+func HalfYearSupport(facts *edgar.Facts) error {
+	switch {
+	case facts.Standard != edgar.IFRS:
+		return ErrHalfYearGAAP
+	case !facts.HasHalfYear():
+		return ErrNoHalfYear
+	}
+	return nil
+}
+
+// fromSEC 把 build 生成的三张报表整理成图表数据。periodic 表示不是年度（单季或半年）：标注带期间（FY2026Q1、FY2026H1），
+// 期初现金取相隔一个期间（单季约 90 天，半年约 180 天）的上期末。
+func fromSEC(ticker string, facts *edgar.Facts, limit int, periodic bool, build func(edgar.Statement) *edgar.Report) (*Analysis, error) {
+	quarterly := periodic
+	incomeReport := build(edgar.Income)
+	gap := span(incomeReport)
 	income := incomeReport.Periods
 	balance := map[string]edgar.Period{}
-	for _, p := range facts.Build(edgar.Balance, quarterly, 0).Periods {
+	for _, p := range build(edgar.Balance).Periods {
 		balance[p.End] = p
 	}
 	cash := map[string]edgar.Period{}
-	for _, p := range facts.Build(edgar.CashFlow, quarterly, 0).Periods {
+	for _, p := range build(edgar.CashFlow).Periods {
 		cash[p.End] = p
 	}
 	kind := "general"
@@ -55,7 +87,7 @@ func FromSEC(ticker string, facts *edgar.Facts, quarterly bool) (*Analysis, erro
 		// 中间缺期时不画现金瀑布图，否则缺的那一期的变化都会落进差额。
 		var previous *edgar.Period
 		// 跨会计准则（比如丰田 FY2020 由 US GAAP 转为 IFRS）时上期末现金和本期现金流口径不同，差额会混进「其他」，也不画。
-		if i+1 < len(income) && adjacent(income[i+1].End, p.End, quarterly) && income[i+1].Standard == p.Standard {
+		if i+1 < len(income) && adjacent(income[i+1].End, p.End, gap) && income[i+1].Standard == p.Standard {
 			if q, ok := balance[income[i+1].End]; ok {
 				previous = &q
 			}
@@ -75,7 +107,11 @@ var (
 	// ErrNoSECData 表示 SEC XBRL 数据里没有利润表，无法画图。
 	ErrNoSECData = errors.New("SEC XBRL 数据里没有这家公司的利润表")
 	// ErrIFRSQuarterly 表示按 IFRS 申报的公司没有季度数据。
-	ErrIFRSQuarterly = errors.New("按 IFRS 申报的外国公司在 SEC 只提交 20-F 年报，没有季度数据，请查看年度图表")
+	ErrIFRSQuarterly = errors.New("按 IFRS 申报的外国公司在 SEC 只提交 20-F 年报，没有季度数据；部分公司在 6-K 里提交半年报，可以查看半年度数据")
+	// ErrHalfYearGAAP 表示按 US GAAP 申报的公司不整理半年度数据：这些公司有 10-Q 季报。
+	ErrHalfYearGAAP = errors.New("半年度数据只用于按 IFRS 申报、在 6-K 里提交中报的外国公司；按 US GAAP 申报的公司请查看季度数据")
+	// ErrNoHalfYear 表示按 IFRS 申报的公司没有在 6-K 里提交完整的中期报告 XBRL。
+	ErrNoHalfYear = errors.New("这家公司没有在 6-K 里提交完整的半年度 XBRL 财报（利润表、资产负债表、现金流量表的关键行），只有 20-F 年报，请查看年度数据")
 )
 
 // TransitionNote 返回会计准则切换的说明。
@@ -83,18 +119,29 @@ func TransitionNote(t *edgar.Transition) string {
 	return fmt.Sprintf("FY%d 起按 %s 列报，之前为 %s，两种准则的口径不同，跨准则的同比不可直接比较", t.FiscalYear, t.To, t.From)
 }
 
-// adjacent 判断 prev 是不是 end 的上一个报告期：年度相隔 350—380 天，单季 80—100 天，和 edgar 判断全年、单季的范围一致。
-func adjacent(prev, end string, quarterly bool) bool {
+// gapRange 是相邻两个报告期末相隔的天数范围。
+type gapRange struct{ min, max float64 }
+
+// span 返回报表相邻报告期的间隔：年度 350—380 天，单季 80—100 天，半年 170—195 天，和 edgar 判断全年、单季、半年的范围一致。
+func span(report *edgar.Report) gapRange {
+	switch {
+	case report.HalfYear:
+		return gapRange{170, 195}
+	case report.Quarterly:
+		return gapRange{80, 100}
+	}
+	return gapRange{350, 380}
+}
+
+// adjacent 判断 prev 是不是 end 的上一个报告期：两者相隔 gap 范围内的天数。
+func adjacent(prev, end string, gap gapRange) bool {
 	a, err1 := time.Parse(time.DateOnly, prev)
 	b, err2 := time.Parse(time.DateOnly, end)
 	if err1 != nil || err2 != nil {
 		return false
 	}
 	days := b.Sub(a).Hours() / 24
-	if quarterly {
-		return days >= 80 && days <= 100
-	}
-	return days >= 350 && days <= 380
+	return days >= gap.min && days <= gap.max
 }
 
 // hasBankIncome 判断是否是银行等金融公司：有净利息收入，没有营业成本和毛利。

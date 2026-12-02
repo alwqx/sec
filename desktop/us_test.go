@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -292,10 +293,10 @@ func TestUSHandlersSharedErrors(t *testing.T) {
 
 	rr = usRequest(t, srv, "/api/v1/us/financials?code=$AAPL&statement=income&period=month")
 	require.Equal(t, http.StatusBadRequest, rr.Code)
-	require.Contains(t, rr.Body.String(), "period 须为 annual 或 quarter")
+	require.Contains(t, rr.Body.String(), "period 须为 annual、quarter 或 halfyear")
 	rr = usRequest(t, srv, "/api/v1/us/financials/charts?code=$AAPL&freq=month")
 	require.Equal(t, http.StatusBadRequest, rr.Code)
-	require.Contains(t, rr.Body.String(), "freq 须为 annual 或 quarter")
+	require.Contains(t, rr.Body.String(), "freq 须为 annual、quarter 或 halfyear")
 	// 先校验代码：代码和其他参数都不对时，提示代码的问题。
 	rr = usRequest(t, srv, "/api/v1/us/financials?code=SH600036")
 	require.Equal(t, http.StatusBadRequest, rr.Code)
@@ -406,3 +407,33 @@ type fakeTimeoutError struct{}
 func (fakeTimeoutError) Error() string   { return "net/http: TLS handshake timeout" }
 func (fakeTimeoutError) Timeout() bool   { return true }
 func (fakeTimeoutError) Temporary() bool { return true }
+
+// 半年度报表和图表：在 6-K 里提交中报的 IFRS 公司返回 H1、H2；US GAAP 公司的图表说明用季度数据。
+func TestUSFinancialsHalfYear(t *testing.T) {
+	defer gock.Off()
+	srv := usServer(t)
+	body, err := os.ReadFile("../provider/edgar/testdata/hsbc_companyfacts.json")
+	require.NoError(t, err)
+	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").Persist().Reply(200).BodyString(usTickers)
+	gock.New("https://data.sec.gov").Get("/api/xbrl/companyfacts/CIK0001046179.json").Reply(200).BodyString(string(body))
+	rr := usRequest(t, srv, "/api/v1/us/financials?code=$TSM&statement=income&period=halfyear")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var data struct {
+		Report edgar.Report `json:"report"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &data))
+	require.True(t, data.Report.HalfYear)
+	require.Len(t, data.Report.Periods, 8)
+	require.Equal(t, "H2", data.Report.Periods[0].FiscalPeriod)
+
+	rr = usRequest(t, srv, "/api/v1/us/financials/charts?code=$TSM&freq=halfyear")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), `"half_year":true`)
+	require.Contains(t, rr.Body.String(), `"label":"FY2025H2"`)
+
+	gock.New("https://data.sec.gov").Get("/api/xbrl/companyfacts/CIK0000320193.json").Reply(200).
+		BodyString(`{"entityName":"Apple Inc.","facts":{"us-gaap":{"NetIncomeLoss":{"units":{"USD":[{"start":"2024-09-29","end":"2025-09-27","val":1,"form":"10-K","filed":"2025-10-31"}]}}}}}`)
+	rr = usRequest(t, srv, "/api/v1/us/financials/charts?code=$AAPL&freq=halfyear")
+	require.Equal(t, http.StatusNotFound, rr.Code)
+	require.Contains(t, rr.Body.String(), "季度数据")
+}

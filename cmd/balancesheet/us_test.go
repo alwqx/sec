@@ -141,3 +141,39 @@ func TestPrintUSFinancialsTransition(t *testing.T) {
 	require.NotContains(t, out.String(), "FY2020† ")
 	require.Contains(t, out.String(), "† US GAAP 年报：FY2020 起按 IFRS 列报，之前为 US GAAP")
 }
+
+// 半年度报表：列标题带 H1、H2，推算说明换成 H2 = 全年 - H1；没有数据时按会计准则说明原因。
+func TestPrintUSFinancialsHalfYear(t *testing.T) {
+	v := 1e10
+	report := &edgar.Report{Statement: edgar.Income, HalfYear: true, Standard: edgar.IFRS, Currency: "USD", CurrencyName: "美元",
+		Lines: []edgar.LineItem{{Key: "net_income", Label: "归母净利润", Unit: "USD"}},
+		Periods: []edgar.Period{
+			{End: "2025-12-31", FiscalYear: 2025, FiscalPeriod: "H2", Values: map[string]*float64{"net_income": &v}, Derived: []string{"net_income"}},
+			{End: "2025-06-30", FiscalYear: 2025, FiscalPeriod: "H1", Values: map[string]*float64{"net_income": &v}},
+		}}
+	var out bytes.Buffer
+	printUSFinancials(&out, usFinancials{Name: "HSBC", Ticker: "HSBC", Standard: edgar.IFRS, HalfYear: true, Statements: []*edgar.Report{report}})
+	require.Contains(t, out.String(), "FY2025H2 12-31")
+	require.Contains(t, out.String(), "FY2025H1 06-30")
+	require.Contains(t, out.String(), "H2 = 全年 - H1")
+
+	for standard, want := range map[edgar.Standard]string{edgar.IFRS: "没有在 6-K 里提交完整的半年度 XBRL 财报", edgar.USGAAP: "--period quarter"} {
+		out.Reset()
+		empty := &edgar.Report{Statement: edgar.Income, HalfYear: true, Standard: standard}
+		printUSFinancials(&out, usFinancials{Name: "X", Ticker: "X", Standard: standard, HalfYear: true, Statements: []*edgar.Report{empty}})
+		require.Contains(t, out.String(), want, standard)
+	}
+}
+
+func TestUSFinancialsHalfYearArgs(t *testing.T) {
+	defer gock.Off()
+	t.Setenv("HOME", t.TempDir())
+	mockUS()
+	output, err := runFinancials(t, "AAPL", "-t", "income", "-p", "halfyear")
+	require.NoError(t, err)
+	require.Contains(t, output, "没有半年度数据")
+	require.Contains(t, output, "--period quarter")
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Reply(200).BodyString(`var suggestvalue="AAPL,41,aapl,aapl,苹果,,苹果,99,1,ESG,,";`)
+	_, err = runFinancials(t, "AAPL", "-p", "month")
+	require.ErrorContains(t, err, "annual、quarter 或 halfyear")
+}

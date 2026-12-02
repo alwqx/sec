@@ -157,3 +157,43 @@ func TestFromSECStandardTransition(t *testing.T) {
 	require.NotNil(t, analysis.Periods[5].Cash, "IFRS 之间照常画")
 	require.NotNil(t, analysis.Periods[3].Cash, "US GAAP 之间照常画")
 }
+
+// 汇丰的半年度图表：H1、H2 交替，期初现金取相隔约半年的上期末；银行按净利息收入识别。
+func TestFromSECHalfYear(t *testing.T) {
+	body, err := os.ReadFile("../provider/edgar/testdata/hsbc_companyfacts.json")
+	require.NoError(t, err)
+	facts, err := edgar.ParseFacts(1089113, body)
+	require.NoError(t, err)
+	analysis, err := FromSECHalfYear("HSBC", facts)
+	require.NoError(t, err)
+	require.True(t, analysis.HalfYear)
+	require.False(t, analysis.Quarterly)
+	require.Len(t, analysis.Periods, 8)
+	last := analysis.Periods[len(analysis.Periods)-1]
+	require.Equal(t, "FY2025H2", last.Label)
+	require.Equal(t, "FY2025H1", analysis.Periods[len(analysis.Periods)-2].Label)
+	require.InDelta(t, 9.592e9, *last.Metrics.ParentNetProfit, 1)
+	require.Equal(t, "bank", analysis.CompanyType)
+
+	gaap, err := edgar.ParseFacts(1, []byte(secFacts))
+	require.NoError(t, err)
+	_, err = FromSECHalfYear("TEST", gaap)
+	require.ErrorIs(t, err, ErrHalfYearGAAP)
+
+	sap, err := os.ReadFile("../provider/edgar/testdata/sap_companyfacts.json")
+	require.NoError(t, err)
+	sapFacts, err := edgar.ParseFacts(1000184, sap)
+	require.NoError(t, err)
+	_, err = FromSECHalfYear("SAP", sapFacts)
+	require.ErrorIs(t, err, ErrNoHalfYear)
+}
+
+// 半年度相邻两期相隔约 180 天，年度、单季的间隔不算。
+func TestAdjacentHalfYear(t *testing.T) {
+	half := span(&edgar.Report{HalfYear: true})
+	require.True(t, adjacent("2025-06-30", "2025-12-31", half))
+	require.True(t, adjacent("2024-12-31", "2025-06-30", half))
+	require.False(t, adjacent("2024-12-31", "2025-12-31", half))
+	require.True(t, adjacent("2024-12-31", "2025-12-31", span(&edgar.Report{})))
+	require.True(t, adjacent("2025-03-31", "2025-06-30", span(&edgar.Report{Quarterly: true})))
+}

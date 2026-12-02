@@ -31,7 +31,7 @@ func NewBalanceSheetCLI() *cobra.Command {
 	}
 	cmd.Flags().BoolP("debug", "D", false, "Enable debug mode")
 	cmd.Flags().StringP("type", "t", "", "Report type: balance, income, cashflow")
-	cmd.Flags().StringP("period", "p", "annual", "Period filter: annual, halfyear, q1, q3; HK stocks also all; US stocks: annual, quarter")
+	cmd.Flags().StringP("period", "p", "annual", "Period filter: annual, halfyear, q1, q3; HK stocks also all; US stocks: annual, quarter, halfyear (IFRS filers with 6-K interim XBRL)")
 	cmd.Flags().StringP("output", "o", "", "Export to file (.csv or .json)")
 	cmd.Flags().Bool("json", false, "Output JSON to stdout, with all raw fields")
 	cmd.MarkFlagsMutuallyExclusive("output", "json")

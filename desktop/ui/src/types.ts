@@ -551,7 +551,7 @@ export interface HKDividend {
 export interface USCompanyData { info: { ex_code: string; ticker: string; company: SECProfile | null; quote: USQuote | null }; notes: string[] }
 // transition 是会计准则切换：年度报表在 IFRS 期间之后接上转用 IFRS 之前的 US GAAP 年报时才有，这时各期 standard 标注该期的准则。
 export interface USReport {
-  statement: string; quarterly: boolean; standard: 'US GAAP' | 'IFRS'; currency: string; currency_name: string
+  statement: string; quarterly: boolean; half_year?: boolean; standard: 'US GAAP' | 'IFRS'; currency: string; currency_name: string
   lines: { key: string; label: string; unit: string }[]
   periods: { end: string; start?: string; fiscal_year: number; fiscal_period: string; standard?: 'US GAAP' | 'IFRS'; values: Record<string, number | null>; derived?: string[] }[]
   transition?: { from: 'US GAAP' | 'IFRS'; to: 'US GAAP' | 'IFRS'; fiscal_year: number; end: string }

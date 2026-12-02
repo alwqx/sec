@@ -20,6 +20,7 @@ var ErrNoData = errors.New("暂无财务报表，仅支持沪深北 A 股")
 const (
 	annualPeriods  = 10
 	quarterPeriods = 12
+	halfPeriods    = 10
 	// 绝对值小于起点这个比例的科目合入“其他”，否则图上会有一堆看不清的细条。
 	minItemShare = 0.005
 )
@@ -79,8 +80,9 @@ type Period struct {
 // CurrencyName 是金额的币种，A 股为空（人民币）。
 type Analysis struct {
 	Code         string   `json:"code"`
-	CompanyType  string   `json:"company_type"` // general、bank、securities、insurance
-	Quarterly    bool     `json:"quarterly"`    // 单季时利润表和现金流量表是单季值，资产负债表是期末值
+	CompanyType  string   `json:"company_type"`        // general、bank、securities、insurance
+	Quarterly    bool     `json:"quarterly"`           // 单季时利润表和现金流量表是单季值，资产负债表是期末值
+	HalfYear     bool     `json:"half_year,omitempty"` // 美股半年度（见 FromSECHalfYear）：利润表和现金流量表是 H1、H2 的值，资产负债表是期末值
 	Source       string   `json:"source,omitempty"`
 	CurrencyName string   `json:"currency_name,omitempty"`
 	Periods      []Period `json:"periods"`
