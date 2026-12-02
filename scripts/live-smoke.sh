@@ -23,6 +23,7 @@ commands=(
 	"quote TCEHY --json"
 	"info sh600519 --json"
 	"info sh600519 -d --json"
+	"info HK00700 -d --json"
 	"info AAPL --json"
 	"kline sh600519 --json"
 	"kline 00700 --json"

@@ -119,8 +119,7 @@ func TestAShareOnlyAnnouncementCommandsRejectHK(t *testing.T) {
 	for _, args := range [][]string{{"insider", "HK00700"}, {"annual-report", "HK00700"}} {
 		t.Run(args[0], func(t *testing.T) {
 			defer gock.Off()
-			gock.DisableNetworking()
-			defer gock.EnableNetworking()
+			gock.CleanUnmatchedRequest()
 			mockSearch(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`)
 			_, err := runText(t, args...)
 			require.ErrorContains(t, err, "港股")

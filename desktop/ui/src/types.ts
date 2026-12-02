@@ -540,6 +540,13 @@ export interface HKCompanyData {
   price: number | null; price_is_yclose: boolean; pe_ttm: number | null; pb: number | null
   market_cap: number | null; float_market_cap: number | null; currency: string; equity: boolean; notes: string[]
 }
+// HKDividend 是一次港股分配（东方财富港股 F10 分红派息）。amount 是派息币种 currency 的每股金额，hkd_amount 折合港币，
+// hkd_estimated 表示港币是东方财富按汇率折算的；实物分派、送股等非现金分配没有金额，只有方案原文 plan。
+export interface HKDividend {
+  notice_date: string; fiscal_year: string; type: string; plan: string; currency?: string
+  amount: number | null; hkd_amount: number | null; hkd_estimated: boolean; scrip: boolean
+  ex_date?: string; pay_date?: string; book_close?: string
+}
 export interface USCompanyData { info: { ex_code: string; ticker: string; company: SECProfile | null; quote: USQuote | null }; notes: string[] }
 export interface USReport {
   statement: string; quarterly: boolean; standard: 'US GAAP' | 'IFRS'; currency: string; currency_name: string

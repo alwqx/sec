@@ -194,7 +194,17 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "公司简介\t%s\n", profile.Description)
 	}
 
-	if opts.Dividend {
+	// 新浪的分红页只有 A 股，港股的分配改用东方财富港股 F10。
+	// 和美股一致：公司资料已经输出，分红获取失败时文本输出只在 stderr 提示，--json 报错。
+	if opts.Dividend && types.IsHCode(sec.ExCode) {
+		dividends, err := hkDividends(cmd.Context(), opts.Code)
+		if err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "分红数据获取失败：%v\n", err)
+			return nil
+		}
+		fmt.Fprintln(cmd.OutOrStdout())
+		printHKDividends(cmd.OutOrStdout(), dividends)
+	} else if opts.Dividend {
 		dids, err := sina.QueryDividends(cmd.Context(), opts.Code)
 		if err != nil {
 			slog.Error("failed query dividends", "code", opts.Code, "error", err)
@@ -209,24 +219,25 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 
 // infoRow 是 sec info 的 --json 输出，不可用的指标是 null。
 type infoRow struct {
-	ExCode          string          `json:"ex_code"`
-	Name            string          `json:"name"`
-	HistoryName     string          `json:"history_name"`
-	ListingDate     string          `json:"listing_date"`
-	ListingPrice    *float64        `json:"listing_price"`
-	Category        string          `json:"category"`
-	MainBusiness    string          `json:"main_business"`
-	Description     string          `json:"description"` // 公司简介，目前只有港股有，其他是空字符串
-	BusinessAddress string          `json:"business_address"`
-	RegisterAddress string          `json:"register_address"`
-	WebSite         string          `json:"website"`
-	Price           *float64        `json:"price"`
-	PriceIsYClose   bool            `json:"price_is_yclose"`
-	PB              *float64        `json:"pb"`
-	PETTM           *float64        `json:"pe_ttm"`
-	MarketCap       *float64        `json:"market_cap"`
-	TradedMarketCap *float64        `json:"traded_market_cap"`
-	Dividends       []sina.Dividend `json:"dividends,omitzero"` // 只有 -d 时输出，没有分红时是空数组
+	ExCode          string   `json:"ex_code"`
+	Name            string   `json:"name"`
+	HistoryName     string   `json:"history_name"`
+	ListingDate     string   `json:"listing_date"`
+	ListingPrice    *float64 `json:"listing_price"`
+	Category        string   `json:"category"`
+	MainBusiness    string   `json:"main_business"`
+	Description     string   `json:"description"` // 公司简介，目前只有港股有，其他是空字符串
+	BusinessAddress string   `json:"business_address"`
+	RegisterAddress string   `json:"register_address"`
+	WebSite         string   `json:"website"`
+	Price           *float64 `json:"price"`
+	PriceIsYClose   bool     `json:"price_is_yclose"`
+	PB              *float64 `json:"pb"`
+	PETTM           *float64 `json:"pe_ttm"`
+	MarketCap       *float64 `json:"market_cap"`
+	TradedMarketCap *float64 `json:"traded_market_cap"`
+	// Dividends 只有 -d 时输出，没有分红时是空数组：A 股是新浪的 []sina.Dividend，港股是东方财富的 []*eastmoney.HKDividend。
+	Dividends any `json:"dividends,omitempty"`
 }
 
 func nonZero(value float64) *float64 {
@@ -243,7 +254,13 @@ func printInfoJSON(cmd *cobra.Command, exCode string, profile *sina.CorpProfile,
 		Price: nonZero(profile.Current), PriceIsYClose: profile.PriceIsYClose, PB: nonZero(profile.PB), PETTM: nonZero(profile.PeTTM),
 		MarketCap: nonZero(profile.MarketCap), TradedMarketCap: nonZero(profile.TradedMarketCap),
 	}
-	if opts.Dividend {
+	if opts.Dividend && types.IsHCode(exCode) {
+		dividends, err := hkDividends(cmd.Context(), opts.Code)
+		if err != nil {
+			return fmt.Errorf("查询分红失败: %w", err)
+		}
+		row.Dividends = dividends
+	} else if opts.Dividend {
 		dividends, err := sina.QueryDividends(cmd.Context(), opts.Code)
 		if err != nil {
 			return fmt.Errorf("查询分红失败: %w", err)
