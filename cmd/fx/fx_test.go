@@ -32,6 +32,7 @@ func TestFXDefaultsAndArguments(t *testing.T) {
 	for _, args := range [][]string{
 		{"quote", "extra"}, {"quote", "--pairs", "CNY/CNH"}, {"quote", "--pairs", "USD/CNH,USD/CNH"},
 		{"history", "--source", "unknown"}, {"history", "--source", "fred", "--pairs", "USD/CNH"},
+		{"history", "--source", "hkma", "--pairs", "HKD/CNY"}, {"history", "--source", "hkma", "--pairs", "USD/CNH"}, {"history", "--source", "hkma", "--begin", "19801231"},
 		{"fixing", "--begin", "20050101"}, {"fixing", "--end", "20240230"},
 		{"reference", "--at", "16:30"}, {"reference", "--begin", "20240102", "--end", "20240101"},
 	} {
@@ -49,6 +50,17 @@ func TestFXDefaultsAndArguments(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "fred", source)
 	require.Equal(t, forex.FREDPairs, req.Pairs)
+
+	// 默认开始日期早于来源起点时改用起点；显式指定的早期日期仍报错。
+	root = NewFXCLI()
+	cmd, _, err = root.Find([]string{"history"})
+	require.NoError(t, err)
+	require.NoError(t, cmd.Flags().Set("source", "hkma"))
+	require.NoError(t, cmd.Flags().Set("end", "19810601"))
+	req, _, err = request(cmd, "history", now)
+	require.NoError(t, err)
+	require.Equal(t, "19810102", req.Begin)
+	require.Equal(t, []string{"USD/HKD"}, req.Pairs)
 }
 
 func TestFXCommandsJSON(t *testing.T) {
@@ -58,6 +70,7 @@ func TestFXCommandsJSON(t *testing.T) {
 	}{
 		{"quote", "indicative-quote", `var hq_str_fx_susdcnh="10:45:32,6.655000,6.655100,6.655800,52,6.656000,6.657800,6.652600,6.655000,离岸人民币（香港）,-0.01,-0.0008,0.0007,,6.99,6.65,,2024-01-02";`, "https://hq.sinajs.cn", "/", []string{"--pairs", "USD/CNH"}},
 		{"history", "noon-buying-rate", "observation_date,DEXCHUS,DEXHKUS\n2024-01-02,7.1,7.8\n", "https://fred.stlouisfed.org", "/graph/fredgraph.csv", []string{"--source", "fred", "--pairs", "USD/CNY", "--begin", "20240102", "--end", "20240102"}},
+		{"history", "closing-middle-rate", `{"header":{"success":true,"err_code":"0000","err_msg":"No error found"},"result":{"datasize":1,"records":[{"end_of_day":"2024-01-02","usd":7.814,"cny":1.0954}]}}`, "https://api.hkma.gov.hk", "/public/market-data-and-statistics/monthly-statistical-bulletin/er-ir/er-eeri-daily", []string{"--source", "hkma", "--begin", "20240102", "--end", "20240102"}},
 		{"fixing", "central-parity", `{"head":{"rep_code":"200"},"data":{"searchlist":["USD/CNY"],"total":1,"pageTotal":1,"pageNum":1,"startDate":"2024-01-02","endDate":"2024-01-02"},"records":[{"date":"2024-01-02","values":["7.1"]}]}`, "https://www.chinamoney.com.cn", "/ags/ms/cm-u-bk-ccpr/CcprHisNew", []string{"--pairs", "USD/CNY", "--begin", "20240102", "--end", "20240102"}},
 		{"reference", "onshore-reference", `{"head":{"rep_code":"200"},"data":{"startDateTool":"02 Jan 2024","endDateTool":"02 Jan 2024","message":"","flag":"0"},"records":[{"dealDate":"2024-01-02","ccyPair":"USD/CNY","rateOf16hour":"7.2"}]}`, "https://www.chinamoney.com.cn", "/ags/ms/cm-u-bk-fx/RefRateHis", []string{"--pairs", "USD/CNY", "--begin", "20240102", "--end", "20240102"}},
 	} {
@@ -85,7 +98,7 @@ func TestFXCommandsJSON(t *testing.T) {
 
 func TestFXTerminalFormatsAndSourceNotes(t *testing.T) {
 	value := 0.8488748164
-	for _, kind := range []string{"indicative-quote", "provider-daily-bar", "central-parity", "onshore-reference", "noon-buying-rate"} {
+	for _, kind := range []string{"indicative-quote", "provider-daily-bar", "central-parity", "onshore-reference", "noon-buying-rate", "closing-middle-rate"} {
 		var out bytes.Buffer
 		result := &forex.Result{Provider: "Sina", PriceType: kind, Timezone: "unspecified", Observations: []forex.Observation{{Date: "2024-01-02", Pair: "HKD/CNY", Value: &value, Open: &value, High: &value, Low: &value, Close: &value, Bid: &value, Ask: &value, ObservedAt: "2024-01-02T10:00:00+08:00", Note: "新浪计算值"}}, Notes: []string{"保留来源口径"}}
 		require.NoError(t, printRates(&out, result))

@@ -1,6 +1,6 @@
 # 汇率采集
 
-`FX` 是 Foreign Exchange（外汇）的缩写。`sec fx` 独立提供人民币中间价、在岸市场参考汇率、在岸／离岸人民币和港币行情，以及 FRED 历史与明确标记的推导结果。所有货币对使用 `基础货币/计价货币`：`USD/CNY` 表示1美元兑换的在岸人民币数量，`USD/CNH` 对应离岸人民币市场。CNH 是离岸人民币市场标识，不能与 CNY 数据合并。
+`FX` 是 Foreign Exchange（外汇）的缩写。`sec fx` 独立提供人民币中间价、在岸市场参考汇率、在岸／离岸人民币和港币行情，以及 FRED、HKMA 历史与明确标记的推导结果。所有货币对使用 `基础货币/计价货币`：`USD/CNY` 表示1美元兑换的在岸人民币数量，`USD/CNH` 对应离岸人民币市场。CNH 是离岸人民币市场标识，不能与 CNY 数据合并。
 
 ## 命令
 
@@ -16,6 +16,9 @@ sec fx history --pairs USD/CNY,USD/CNH,USD/HKD,HKD/CNY --json
 # FRED：仅支持 USD/CNY、USD/HKD，默认查询这两个货币对
 sec fx history --source fred --begin 20000101 --end 20241231 --json
 
+# HKMA：仅支持 USD/HKD，自1981-01-02起
+sec fx history --source hkma --begin 19810102 --end 20241231 --json
+
 # 人民币中间价：默认 USD/CNY、HKD/CNY
 sec fx fixing --begin 20240101 --end 20241231
 
@@ -23,7 +26,7 @@ sec fx fixing --begin 20240101 --end 20241231
 sec fx reference --pairs USD/CNY --at 16:00 --begin 20240101 --end 20240131
 ```
 
-日期参数为包含边界的 `YYYYMMDD`，默认截至北京时间今天、从截至日期前一年开始。报价命令使用 `--pairs` 选择币种，不接受日期参数；其他命令支持日期、`--json`、`--refresh`、`--no-cache`。货币对大小写会归一化，重复或来源不支持的货币对直接报错。终端显示最多六位小数，JSON 同时保存原数值精度与原始字段。
+日期参数为包含边界的 `YYYYMMDD`，默认截至北京时间今天、从截至日期前一年开始；默认开始日期早于来源起点时改用起点，显式指定早于起点的日期则报错（Desktop 返回参数错误）。报价命令使用 `--pairs` 选择币种，不接受日期参数；其他命令支持日期、`--json`、`--refresh`、`--no-cache`。货币对大小写会归一化，重复或来源不支持的货币对直接报错。终端显示最多六位小数，JSON 同时保存原数值精度与原始字段。
 
 ## 来源和口径
 
@@ -34,6 +37,7 @@ sec fx reference --pairs USD/CNY --at 16:00 --begin 20240101 --end 20240131
 | `fx quote` | [新浪财经汇率页面](https://finance.sina.com.cn/money/forex/hq/USDCNH.shtml) | 最近一次上游报价，记录原始日期、时间及抓取时间；可能延迟、停留在休市前，不能宣称每次查询都有实时成交 | 四个货币对；部分在岸及交叉汇率带有“新浪财经计算得出”说明，逐条保留 |
 | `fx history` | 新浪财经日线接口 | 收盘值及开高低收，保留来源交易日期；上游未提供统一收盘时刻和时区，不推断为北京时间16:30或纽约收盘 | 完整可见快照的首末日期按币种记录在 `snapshot_coverage`，不是完整市场历史保证；最新日线可能未收盘 |
 | `fx history --source fred` | 美联储H.10，经FRED转接：[DEXCHUS](https://fred.stlouisfed.org/series/DEXCHUS)、[DEXHKUS](https://fred.stlouisfed.org/series/DEXHKUS) | 纽约中午电汇买入汇率；`America/New_York` 时区、12:00观测，按周发布日度数据 | 各币种独立记录当前快照有效历史起止，节假日和来源缺失值保留为 null |
+| `fx history --source hkma` | 香港金管局《金融数据月报》表6.1日度数据：[er-eeri-daily](https://apidocs.hkma.gov.hk/documentation/market-data-and-statistics/monthly-statistical-bulletin/er-ir/er-eeri-daily/) | 来源脚注：基于恒生银行提供的电汇或现钞平均收市中间价；按香港日期记录（`Asia/Hong_Kong`），未公布具体收市时刻，因此不填写固定观测时点 | 仅 USD/HKD，自1981-01-02起；保留来源公布的周六记录，不补节假日；`snapshot_coverage` 为所查区间内的有效首末日期 |
 
 中间价通过官网前端接口 `/ags/ms/cm-u-bk-ccpr/CcprHisNew` 查询，使用官网形式的货币对参数及每页10条，并按月分段。校验返回区间、币种集合、页码、总数、重复日期及最终记录完整性。返回币种必须与请求集合一致且各不重复；数值按照响应的 `searchlist` 列顺序映射，允许请求顺序与上游顺序不同。参考汇率通过 `/ags/ms/cm-u-bk-fx/RefRateHis` 按月、按币种查询，使用 `USD.CNY` 等代码与 `DD MMM YYYY` 参数；检查返回区间，防止上游恢复默认查询区间后静默返回错误数据。
 
@@ -87,11 +91,21 @@ sec fx spread --max-skew 60s --max-age 15m
 
 价差不是两个实际可执行兑换报价之间的套利利润；近似时间对齐也不代表同一时刻成交。当前不从收盘时间未核实的日线生成历史CNY/CNH价差序列。
 
-## 暂缓的HKMA来源
+## HKMA来源
 
-`HKMA` 是 Hong Kong Monetary Authority（香港金融管理局）。[官方汇率字段文档](https://apidocs.hkma.gov.hk/documentation/market-data-and-statistics/monthly-statistical-bulletin/er-ir/er-eeri-daily/)和[通用API文档](https://apidocs.hkma.gov.hk/documentation/)提供公开接口说明，但本轮标准查询、官方最小GET示例及带正常JSON请求头的调用均返回HTTP 405安全拦截页，未能恢复访问。因此暂不接入该来源，采集实现与线上核验保留TODO。
+`HKMA` 是 Hong Kong Monetary Authority（香港金融管理局）。此前官方接口曾返回HTTP 405安全拦截页；2026-12-01 起标准公开 GET 请求（普通 User-Agent，无特殊请求头）稳定返回 HTTP 200 JSON，未使用任何绕过手段。
 
-HKMA的 `cny` 字段没有明确在岸／离岸范围，未来接入前需要进一步核验，不能直接将其标作CNH或用于在岸／离岸价差。
+接口按 `choose=end_of_day&from=YYYY-MM-DD&to=YYYY-MM-DD&sortby=end_of_day&sortorder=asc` 过滤排序，`pagesize=1000` 配合 `offset` 分页；不带 `choose` 时上游会忽略 `from`/`to`，因此必须显式传入。无记录时返回 `err_code=1001`。每页校验 `success`、`err_code`、`datasize` 与记录数一致，日期须在请求区间内、严格递增且晚于上一页最后一天，`usd` 必须为 JSON 数值或 `null`；任何不符都报错，不缓存。各页分别缓存六小时，若一次查询中既有命中缓存的页又有新抓取的页，则全部重新抓取：期间上游增删记录会让偏移分页整体错位，插入会造成日期重叠，删除会漏掉一条且无法从日期发现（接口不返回总数）。
+
+字段 `usd` 的单位是每1美元兑换的港元，即 `USD/HKD`。价格口径记为 `closing-middle-rate`（收市中间价），不是联系汇率制度的兑换保证，也不是银行间成交价；与 FRED 纽约中午价时点不同，不混用、不拼接，也不参与 `fx cross` 推导。
+
+### 与FRED H.10交叉核验
+
+2026-12-01 线上比对 HKMA `usd` 与美联储H.10港币汇率（FRED `DEXHKUS` 的源数据，取自美联储H.10历史页面；本机访问FRED超时）。2000-01-03 至 2026-10-30 共 6394 个共同日期：|差值| 中位数 0.0010 港元、99分位 0.0074、最大 0.0215（2003-11-10），超过0.01的仅21天；2005-05-18 强方／弱方兑换保证实施后最大 0.0185。差异与香港收市和纽约中午两个时点之间的行情变动量级一致。HKMA 另有216个工作日为H.10无观测的美国假日，H.10 有333天为香港假日。离线测试 `provider/hkma/crosscheck_test.go` 用官方样本固定这一比对，线上版本以 `t.Skip` 保留。
+
+### HKMA人民币字段口径
+
+`cny` 字段的官方说明只有“HKD per unit of foreign currency / Chinese renminbi”，表6.1脚注说明汇率来自恒生银行提供的电汇或现钞平均收市中间价，没有区分在岸CNY与离岸CNH。该字段自1981-01-02起就有连续数值，早于2010年形成的离岸人民币市场，说明它是香港银行的人民币报价序列，口径在历史上不可能一直是CNH，也不是CFETS在岸价。因此当前不将其作为CNY或CNH提供，也不用于价差或交叉汇率；如未来需要，只能以“香港银行人民币收市中间价”这一独立口径接入。
 
 ## 测试与后续来源
 

@@ -12,6 +12,7 @@ import (
 	"github.com/alwqx/sec/provider/chinamoney"
 	"github.com/alwqx/sec/provider/forex"
 	"github.com/alwqx/sec/provider/fred"
+	"github.com/alwqx/sec/provider/hkma"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
@@ -33,7 +34,7 @@ func NewFXCLI() *cobra.Command {
 			command.Flags().StringP("end", "e", "", "End date YYYYMMDD; defaults to today in Beijing time")
 		}
 		if kind == "history" {
-			command.Flags().String("source", "sina", "Data source: sina or fred; each retains its own price and time definitions")
+			command.Flags().String("source", "sina", "Data source: sina, fred or hkma; each retains its own price and time definitions")
 		}
 		if kind == "reference" {
 			command.Flags().String("at", "16:00", "Observation time in Beijing: 10:00, 11:00, 14:00, 15:00 or 16:00")
@@ -53,11 +54,14 @@ func request(cmd *cobra.Command, kind string, now time.Time) (*forex.Request, st
 	}
 	if kind == "history" {
 		source, _ = cmd.Flags().GetString("source")
-		if source != "sina" && source != "fred" {
-			return nil, "", fmt.Errorf("汇率历史来源可选 sina 或 fred")
-		}
-		if source == "fred" {
+		switch source {
+		case "sina":
+		case "fred":
 			allowed = forex.FREDPairs
+		case "hkma":
+			allowed = hkma.Pairs
+		default:
+			return nil, "", fmt.Errorf("汇率历史来源可选 sina、fred 或 hkma")
 		}
 	}
 	pairs, _ := cmd.Flags().GetStringSlice("pairs")
@@ -76,7 +80,8 @@ func request(cmd *cobra.Command, kind string, now time.Time) (*forex.Request, st
 	if req.End == "" {
 		req.End = now.In(forex.Beijing).Format("20060102")
 	}
-	if req.Begin == "" {
+	defaultBegin := req.Begin == ""
+	if defaultBegin {
 		end, err := time.Parse("20060102", req.End)
 		if err != nil {
 			return nil, "", fmt.Errorf("无效汇率截至日期：%s", req.End)
@@ -90,6 +95,13 @@ func request(cmd *cobra.Command, kind string, now time.Time) (*forex.Request, st
 	earliest := ""
 	if kind == "fixing" {
 		earliest = "20060104"
+	}
+	if source == "hkma" {
+		earliest = hkma.Earliest
+	}
+	// 默认开始日期（截至日前一年）早于来源起点时，改用来源起点，而不是报错。
+	if defaultBegin && earliest != "" && req.Begin < earliest && req.End >= earliest {
+		req.Begin = earliest
 	}
 	return req, source, req.Validate(allowed, earliest)
 }
@@ -120,6 +132,10 @@ func run(cmd *cobra.Command, kind string) error {
 		}
 	case "fred":
 		client := fred.NewClient(cacheDir)
+		client.Refresh = refresh
+		result, err = client.ForexHistory(cmd.Context(), req)
+	case "hkma":
+		client := hkma.NewClient(cacheDir)
 		client.Refresh = refresh
 		result, err = client.ForexHistory(cmd.Context(), req)
 	case "chinamoney":
@@ -181,8 +197,8 @@ func printRates(out io.Writer, result *forex.Result) error {
 		}
 		table.Render()
 	}
-	label := map[string]string{"central-parity": "人民币中间价", "onshore-reference": "在岸市场参考汇率", "indicative-quote": "参考行情", "provider-daily-bar": "来源日线", "noon-buying-rate": "纽约中午买入汇率", "derived-cross-rate": "交叉汇率（推导值）"}[result.PriceType]
-	provider := map[string]string{"CFETS": "中国外汇交易中心", "Sina": "新浪财经", "Federal Reserve via FRED": "美联储（经 FRED）"}[result.Provider]
+	label := map[string]string{"central-parity": "人民币中间价", "onshore-reference": "在岸市场参考汇率", "indicative-quote": "参考行情", "provider-daily-bar": "来源日线", "noon-buying-rate": "纽约中午买入汇率", "closing-middle-rate": "收市中间价", "derived-cross-rate": "交叉汇率（推导值）"}[result.PriceType]
+	provider := map[string]string{"CFETS": "中国外汇交易中心", "Sina": "新浪财经", "Federal Reserve via FRED": "美联储（经 FRED）", "HKMA": "香港金融管理局"}[result.Provider]
 	if provider == "" {
 		provider = result.Provider
 	}

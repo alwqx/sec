@@ -113,7 +113,7 @@ AI 问答、估值解读、公告／申报摘要与招股书问答由 CLI 与 De
 | `mcp`                                                                  | 通过 stdio 运行只读 MCP Server，供 Claude Code、Cursor、Codex 等外部 Agent 调用数据工具，见 [MCP 文档](docs/mcp.md)                              |
 | `metal`                                                                | 黄金、白银日行情，`--inst` 选品种、`-b/-e` 查区间                                                                                                |
 | `commodity`                                                            | 大宗商品期货行情，`--inst` 加 `-b/-e` 查日行情                                                                                                   |
-| `fx quote`、`fx history`                                               | 在岸／离岸人民币、美元及港币参考行情、来源独立的新浪／FRED 日线，见 [汇率文档](docs/forex.md)                                                    |
+| `fx quote`、`fx history`                                               | 在岸／离岸人民币、美元及港币参考行情、来源独立的新浪／FRED／HKMA 日线，见 [汇率文档](docs/forex.md)                                                    |
 | `fx fixing`、`fx reference`                                            | 人民币中间价、在岸固定时点参考汇率，保留各自价格和时间口径                                                                                       |
 | `fx cross`、`fx spread`                                                | 按同源同口径计算交叉汇率、在岸／离岸报价价差，保留公式、输入及时间对齐状态                                                                       |
 | `bond`、`bond-history`                                                 | 美债收益率与历史                                                                                                                                 |

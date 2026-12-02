@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/provider/forex"
+	"github.com/alwqx/sec/provider/hkma"
 )
 
 // ErrInvalidQuery 表示请求的命令、参数取值或日期格式无效。
@@ -26,10 +27,12 @@ type ExportQuery struct {
 }
 
 var (
-	exportSource = map[string][]string{"history": {"sina", "fred"}, "cross": {"fred", "cfets", "sina"}}
+	exportSource = map[string][]string{"history": {"sina", "fred", "hkma"}, "cross": {"fred", "cfets", "sina"}}
 	exportAt     = []string{"10:00", "11:00", "14:00", "15:00", "16:00"}
 	exportSkew   = []string{"0s", "60s"}
 	exportAge    = []string{"15m", "1h", "24h"}
+	// 各命令／来源可查询的最早日期，与命令自身校验一致；提前拦截以返回参数错误而非上游错误。
+	exportEarliest = map[string]string{"fixing": "20060104", "reference": "20150824", "history/hkma": hkma.Earliest}
 )
 
 func invalid(format string, args ...any) error {
@@ -66,6 +69,17 @@ func exportArgs(query ExportQuery) ([]string, error) {
 		}
 		if query.Begin != "" && query.End != "" && query.Begin > query.End {
 			return nil, invalid("开始日期不能晚于截至日期")
+		}
+		key := query.Command
+		if source != "" {
+			key += "/" + source
+		}
+		if earliest := exportEarliest[key]; earliest != "" {
+			for _, value := range []string{query.Begin, query.End} {
+				if value != "" && value < earliest {
+					return nil, invalid("该来源支持自 %s 起查询", earliest)
+				}
+			}
 		}
 		if query.Begin != "" {
 			args = append(args, "--begin="+query.Begin)
