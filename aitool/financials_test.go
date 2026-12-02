@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alwqx/sec/financials"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
@@ -168,9 +169,8 @@ func TestFinancialsErrors(t *testing.T) {
 	require.True(t, IsInputError(err))
 	require.ErrorContains(t, err, "没有找到证券 nosuch")
 
-	// 港股、基金和指数不支持。
+	// 基金和指数不支持。
 	for key, body := range map[string]string{
-		"00700":  `var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`,
 		"005827": `var suggestvalue="易方达蓝筹,21,005827,of005827,易方达蓝筹精选混合,,易方达蓝筹精选混合,99,1,,,,";`,
 		"000300": `var suggestvalue="sh000300,11,000300,sh000300,沪深300,,沪深300,99,1,,,,";`,
 	} {
@@ -215,4 +215,87 @@ func TestFinancialsSearchDown(t *testing.T) {
 	stubSECFacts(t, "", edgar.ErrNotFound)
 	_, _, err = callFinancialsJSON(t, `{"code":"$TEST"}`)
 	require.EqualError(t, err, "SEC EDGAR 没有 $TEST 的财报数据，可能不向 SEC 申报", "没有名称时不写空括号")
+}
+
+func stubHKFinancials(t *testing.T, err error) {
+	t.Helper()
+	original := queryHKFinancials
+	t.Cleanup(func() { queryHKFinancials = original })
+	queryHKFinancials = func(ctx context.Context, req *eastmoney.HKFinancialsReq) (*eastmoney.HKFinancials, error) {
+		require.Equal(t, &eastmoney.HKFinancialsReq{Code: "00700", Period: "FY", Limit: 6}, req)
+		if err != nil {
+			return nil, err
+		}
+		f := func(v float64) *float64 { return &v }
+		lines := []eastmoney.HKLine{{Key: "r", Label: "营运收入"}, {Key: "g", Label: "毛利"}, {Key: "n", Label: "除税后溢利"}, {Key: "p", Label: "股东应占溢利"}}
+		income := &eastmoney.HKReport{Statement: eastmoney.HKIncome, Lines: lines, Periods: []*eastmoney.HKPeriod{
+			{ReportDate: "2025-12-31", FiscalYear: 2025, Values: map[string]*float64{"r": f(1100e8), "g": f(550e8), "n": f(300e8), "p": f(250e8)}},
+			{ReportDate: "2024-12-31", FiscalYear: 2024, Values: map[string]*float64{"r": f(1000e8), "g": f(450e8), "n": f(220e8), "p": f(200e8)}},
+		}, TTM: &eastmoney.HKTTM{End: "2026-09-30", Basis: "FY2026 三季报 + FY2025 年报 − FY2025 三季报", Values: map[string]*float64{"r": f(1200e8), "n": f(320e8), "p": f(270e8)}}}
+		balance := &eastmoney.HKReport{Statement: eastmoney.HKBalance, Lines: []eastmoney.HKLine{{Key: "a", Label: "总资产"}, {Key: "l", Label: "总负债"}},
+			Periods: []*eastmoney.HKPeriod{{ReportDate: "2025-12-31", Values: map[string]*float64{"a": f(1000e8), "l": f(400e8)}}}}
+		cash := &eastmoney.HKReport{Statement: eastmoney.HKCashFlow, Lines: []eastmoney.HKLine{{Key: "o", Label: "经营业务现金净额"}},
+			Periods: []*eastmoney.HKPeriod{
+				{ReportDate: "2025-12-31", Values: map[string]*float64{"o": f(360e8)}},
+				{ReportDate: "2024-12-31", CNY: true, Values: map[string]*float64{"o": f(1e8)}},
+			}}
+		return &eastmoney.HKFinancials{Code: "00700", Name: "腾讯控股", OrgType: "general", Currency: "CNY", CurrencyName: "人民币", Standard: "国际会计准则",
+			Statements: []*eastmoney.HKReport{income, balance, cash}}, nil
+	}
+}
+
+func TestFinancialsHK(t *testing.T) {
+	defer gock.Off()
+	suggestKey("00700").Persist().Reply(200).BodyString(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`)
+	stubHKFinancials(t, nil)
+
+	result, data, err := callFinancialsJSON(t, `{"code":"00700"}`)
+	require.NoError(t, err)
+	require.Equal(t, "东方财富港股 F10", result.Source)
+	require.Equal(t, "2026-09-30", result.AsOf, "有 TTM 时截止日是 TTM 的")
+	require.Equal(t, "HK00700", data.ExCode)
+	require.Equal(t, "CNY", data.Currency)
+	require.Equal(t, "国际会计准则", data.Standard)
+	require.Equal(t, "general", data.CompanyType)
+	require.Len(t, data.Periods, 2)
+
+	latest := data.Periods[0]
+	require.Equal(t, "FY2025", latest.Label)
+	require.Equal(t, 1100.0, *latest.Revenue)
+	require.Equal(t, 10.0, *latest.RevenueYoY)
+	require.Equal(t, 250.0, *latest.NetProfit)
+	require.Equal(t, 25.0, *latest.NetProfitYoY)
+	require.Equal(t, 50.0, *latest.GrossMargin)
+	require.Equal(t, 5.0, *latest.GrossMarginChange)
+	require.Equal(t, 27.27, *latest.NetMargin)
+	require.Equal(t, 360.0, *latest.OperatingCash)
+	require.Equal(t, 1.2, *latest.CashToProfit)
+	require.Equal(t, 40.0, *latest.DebtRatio)
+	require.Nil(t, data.Periods[1].OperatingCash, "没能换回原币的现金流不用")
+
+	require.NotNil(t, data.TTM)
+	require.Equal(t, "TTM", data.TTM.Label)
+	require.Equal(t, 1200.0, *data.TTM.Revenue)
+	require.Equal(t, 270.0, *data.TTM.NetProfit)
+	require.Nil(t, data.TTM.GrossMargin)
+	require.Nil(t, data.TTM.DebtRatio, "资产负债率是时点数，ttm 不给")
+
+	notes := strings.Join(result.Notes, "\n")
+	require.Contains(t, notes, "金额单位是亿元（人民币）")
+	require.Contains(t, notes, "FY2026 三季报 + FY2025 年报 − FY2025 三季报")
+	require.Contains(t, notes, "ttm 里为 null")
+
+	_, _, err = callFinancialsJSON(t, `{"code":"00700","period":"quarter"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "不提供单季数据")
+
+	stubHKFinancials(t, eastmoney.ErrHKNoFinancials)
+	_, _, err = callFinancialsJSON(t, `{"code":"00700"}`)
+	require.True(t, IsInputError(err))
+	require.ErrorContains(t, err, "东方财富没有 HK00700")
+
+	stubHKFinancials(t, errors.New("HTTP 503"))
+	_, _, err = callFinancialsJSON(t, `{"code":"00700"}`)
+	require.False(t, IsInputError(err))
+	require.ErrorContains(t, err, "港股财报获取失败")
 }

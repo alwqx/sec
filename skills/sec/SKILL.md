@@ -43,6 +43,7 @@ description: 用 sec 命令行查询 A 股、港股、美股、基金的行情�
 | 估值 | `sec valuation 600519 --json`（A 股和美股） |
 | 技术指标 | `sec strategy macd 600519 --json`，另有 `ma`、`rsi`、`boll` |
 | A 股公告 | `sec announcements 600519 --type annual --json` |
+| 港股财报（原币报表，`--period` 可用 `annual`、`halfyear`、`q1`、`q3`、`all`，带 `ttm`） | `sec financials HK00700 --type income --json` |
 | 港股公告（没有类别，不支持 `--type`） | `sec announcements HK00700 --json` |
 | 增减持公告 | `sec insider 600519 --json` |
 | 美股 SEC 申报 | `sec filings AAPL --form 10-K,8-K -n 10 --json` |

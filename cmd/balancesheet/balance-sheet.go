@@ -11,6 +11,7 @@ import (
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/spf13/cobra"
 )
@@ -30,7 +31,7 @@ func NewBalanceSheetCLI() *cobra.Command {
 	}
 	cmd.Flags().BoolP("debug", "D", false, "Enable debug mode")
 	cmd.Flags().StringP("type", "t", "", "Report type: balance, income, cashflow")
-	cmd.Flags().StringP("period", "p", "annual", "Period filter: annual, halfyear, q1, q3; US stocks: annual, quarter")
+	cmd.Flags().StringP("period", "p", "annual", "Period filter: annual, halfyear, q1, q3; HK stocks also all; US stocks: annual, quarter")
 	cmd.Flags().StringP("output", "o", "", "Export to file (.csv or .json)")
 	cmd.Flags().Bool("json", false, "Output JSON to stdout, with all raw fields")
 	cmd.MarkFlagsMutuallyExclusive("output", "json")
@@ -60,6 +61,10 @@ func BalanceSheetHandler(cmd *cobra.Command, args []string) error {
 	// 美股的财报来自 SEC XBRL，报表结构和东方财富的 A 股报表不同。
 	if strings.HasPrefix(sec.ExCode, "$") {
 		return usFinancialsHandler(cmd, sec.ExCode)
+	}
+	// 港股的财报来自东方财富港股 F10 的原币报表，按财年内累计披露。
+	if types.IsHCode(sec.ExCode) {
+		return hkFinancialsHandler(cmd, sec.ExCode)
 	}
 
 	// Determine which report types to fetch

@@ -1,4 +1,4 @@
-import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend } from './types'
+import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
 
@@ -283,6 +283,10 @@ export function hkCompany(code: string, signal?: AbortSignal): Promise<HKCompany
 
 export function hkDividends(code: string, signal?: AbortSignal): Promise<{ results: HKDividend[] }> {
   return request(`/api/v1/hk/dividends?${new URLSearchParams({ code })}`, signal)
+}
+
+export function hkFinancials(code: string, statement: string, period: string, signal?: AbortSignal): Promise<HKFinancialsData> {
+  return request(`/api/v1/hk/financials?${new URLSearchParams({ code, statement, period })}`, signal)
 }
 
 export function usCompany(code: string, signal?: AbortSignal): Promise<USCompanyData> {

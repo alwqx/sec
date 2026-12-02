@@ -561,3 +561,20 @@ export interface USDividends {
   ticker: string; name: string; cik: number; currency: string; currency_name: string
   splits: { date: string; factor: number }[]; splits_unchecked: boolean; years: USDividendYear[]
 }
+
+// HKFinancialLine 是港股财报的一行：key 是东方财富的标准项目代码，per_share 表示每股金额（其他行是金额）。
+export interface HKFinancialLine { key: string; label: string; per_share?: boolean }
+// HKFinancialPeriod 是港股的一个报告期，数值是财年内累计（资产负债表是期末值）；label 如 FY2027 中报，财年按财年结束的年份标注。
+// 现金流量表的 rate 是由利润表反推的期末汇率，cny 表示没能换回原币、金额是人民币。
+export interface HKFinancialPeriod {
+  report_date: string; start_date?: string; report: string; fiscal_year: number; fiscal_period: string; label: string
+  currency: string; currency_name: string; standard: string; rate?: number; cny?: boolean; values: Record<string, number | null>
+}
+export interface HKFinancialReport {
+  statement: 'income' | 'balance' | 'cashflow'; lines: HKFinancialLine[]; periods: HKFinancialPeriod[]
+  ttm?: { end: string; basis: string; fallback: boolean; values: Record<string, number | null> }
+}
+export interface HKFinancialsData {
+  name: string; org_type: string; fiscal_year_end: string; currency: string; currency_name: string; standard: string
+  report: HKFinancialReport
+}

@@ -31,6 +31,7 @@ commands=(
 	"quote-history sh600519 --json"
 	"financials sh600519 --json"
 	"financials AAPL --json"
+	"financials HK00700 --json"
 	"valuation sh600519 --json"
 	"valuation AAPL --json"
 	"announcements sh600519 --json"
