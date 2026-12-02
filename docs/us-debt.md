@@ -49,4 +49,12 @@ https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/dt
 
 ## 后续范围
 
-逐券CUSIP官方发行日期、拍卖分配、SOMA及再发行通过独立的 [`macro us auctions`](us-auctions.md) 提供，不与DTS日汇总拼接。官方现金发行／赎回总额与现金口径调整明细通过 [`macro us debt-cash`](us-debt-cash.md) 提供。逐券实际到账／结算确认和持有人净融资拆分仍需核验；DTS记账日值、官方发行日期、拍卖面值和整体现金流不能直接互换。
+逐券CUSIP官方发行日期、拍卖分配、SOMA及再发行通过独立的 [`macro us auctions`](us-auctions.md) 提供，不与DTS日汇总拼接。官方现金发行／赎回总额与现金口径调整明细通过 [`macro us debt-cash`](us-debt-cash.md) 提供。DTS记账日值、官方发行日期、拍卖面值和整体现金流不能直接互换。
+
+### 逐券结算与公众净融资核验结论
+
+2026-12-01 核验（SEC-17）：
+
+- **逐券实际结算确认：没有公开的官方数据集。** 国债通过Fedwire证券服务结算，美联储和财政部都不公开逐CUSIP的结算到账记录。公开且最接近的官方数据：Fiscal Data `auctions_query`（逐券发行日即计划结算日、发行额，已由 `macro us auctions` 提供），以及 [MSPD表3](https://fiscaldata.treasury.gov/datasets/monthly-statement-public-debt/)（`v1/debt/mspd/mspd_table_3_market`，逐CUSIP月末已发行、已赎回与未偿余额）。MSPD月末余额只能证明某券在月末已计入未偿债务，不是结算事件或到账现金流，不能当作“结算确认”。
+- **剔除SOMA的公众持有：有官方季度总量，没有逐券或高频官方口径。** Fiscal Data Treasury Bulletin [OFS-2](https://fiscaldata.treasury.gov/datasets/treasury-bulletin/)（`v1/accounting/tb/ofs2_estimated_ownership_treasury_securities`）按季末发布“Federal Reserve And Government Accounts”与“Total Privately Held”（十亿美元，含按持有人分类的估计，2010Q1起），约滞后一个季度，是剔除美联储与政府账户后的官方私人持有存量。季度差额是存量变化，不等同于净融资现金流。纽约联储 [SOMA API](https://markets.newyorkfed.org/static/docs/markets-api.html)（`/api/soma/tsy/get/asof/{date}.json`）提供每周三逐CUSIP的SOMA面值持有量（2003-07起）；用MSPD逐券余额减去SOMA持有量正是需要避免的“粗糙面值相减”：两者时点不同（月末与周三），口径也不同（TIPS通胀补偿、未结算交易等），只可作为分析，不作为官方值输出。Debt to the Penny 和 MSPD表1中的“Debt Held by the Public”包含SOMA，不能当作剔除美联储后的口径。
+- 结论：逐券结算确认不可实现；剔除SOMA的公众净融资只能以OFS-2季度官方存量（私人持有）提供。该季度序列可作为独立功能接入，见 TODO，不与DTS日值、拍卖面值拼接。

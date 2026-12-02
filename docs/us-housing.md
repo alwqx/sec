@@ -49,6 +49,14 @@ JSON的每条 `series` 保留原始单位、基期、季调/折年标记、机�
 
 核验时三个系列均可通过FRED公开CSV访问，无需API密钥。新房和FHFA系列被FRED标为 `Public Domain: Citation Requested`，使用时仍保留机构和FRED归属。成屋系列被FRED标为 `Copyrighted: Citation Required`，FRED说明版权归National Association of Realtors，FRED经许可转载；该说明不代表本项目自动获得独立的额外再分发许可。成屋表格和JSON均保留NAR归属和系列引用，文档保留原来源；公开可取不等于无限使用授权。
 
+### 成屋销售长历史核验结论
+
+2026-12-01 核验（SEC-17）：没有合规、免费且允许CLI直接拉取的成屋销售长历史来源，保持当前约13个月的滚动窗口。
+
+- NAR是成屋销售唯一的编制机构，没有政府机构平行发布。NAR[成屋销售页面](https://www.nar.realtor/research-and-statistics/housing-statistics/existing-home-sales)公开的月度文件只包含最近12个月及3年年度合计，且注明“May not be reprinted in whole or in part without permission of the National Association of REALTORS®”；页面“Historical Information”说明历史数据需在REALTOR® Store[付费购买](https://store.realtor/existing-home-sales-historical-data-file-2022-download/)。
+- FRED经NAR许可转载 `EXHOSLUSM495S`，公开CSV只有滚动窗口。这是授权范围的限制，不是技术缺口；ALFRED历史版本同样属于转载数据，不视为额外授权。
+- 因此不抓取NAR PDF拼接历史，不累积本机缓存冒充完整档案，也不用第三方镜像。需要长历史的用户应自行向NAR购买并遵守其许可。若日后NAR或FRED改变授权，再重新核验。
+
 建议引用：Census/HUD New One Family Houses Sold `[HSN1F]`；National Association of Realtors Existing Home Sales `[EXHOSLUSM495S]`；FHFA All-Transactions House Price Index `[USSTHPI]`，均经FRED转接，并注明实际访问日期。
 
 ## 请求与缓存

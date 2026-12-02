@@ -84,6 +84,7 @@
 80. Refuse CNINFO announcement queries without an orgId, which would otherwise return every announcement in the market.
 81. Keep `sec insider` and `sec annual-report` A-share only, with a hint to use `sec announcements` for HK stocks.
 82. Add `sec macro us payrolls --releases` with official first, second and third nonfarm payroll change releases from the Philadelphia Fed real-time data set, in JSON and `--standard-json` (SEC-17).
+83. Document SEC-17 source checks: BEA does not publish NIPA real goods or services net exports, NAR existing-home sales history is sold only under license, and no public per-CUSIP Treasury settlement data exists; track the Census monthly real goods balance and Treasury OFS-2 privately held debt as follow-ups.
 
 ### v0.4.8
 
