@@ -14,7 +14,6 @@ import (
 
 func TestDerivedArguments(t *testing.T) {
 	for _, args := range [][]string{
-		{"history", "--source", "hkma"},
 		{"cross", "--source", "hkma"}, {"cross", "--source", "fred", "--pairs", "CNH/CNY"},
 		{"cross", "--source", "fred", "--max-skew", "1s"}, {"cross", "--source", "fred", "--at", "16:00"},
 		{"cross", "--source", "sina", "--begin", "20240101"}, {"cross", "--source", "sina", "--max-skew", "61s"},

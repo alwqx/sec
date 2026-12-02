@@ -11,15 +11,15 @@ const views = [
   { id: 'quote', title: '最新行情', hint: '新浪参考行情，可能延迟或为休市时的旧报价。' },
   { id: 'fixing', title: '人民币中间价', hint: '中国外汇交易中心公布的中间价，不是市场收盘价。' },
   { id: 'reference', title: '在岸参考汇率', hint: '固定时点的银行间参考汇率，不是中间价或 16:30 收盘价。' },
-  { id: 'history', title: '历史日线', hint: '新浪日线与 FRED 纽约中午价分别保留各自口径，不混用。' },
+  { id: 'history', title: '历史日线', hint: '新浪日线、FRED 纽约中午价与 HKMA 香港收市中间价分别保留各自口径，不混用。' },
   { id: 'cross', title: '交叉汇率', hint: '由同一来源的输入推导，不代表可实际成交的价格。' },
   { id: 'spread', title: '在岸／离岸价差', hint: '由新浪 USD/CNY、USD/CNH 报价推导，不是可实现的套利利润。' },
 ] as const
 type View = typeof views[number]['id']
 
-const sourceLabels: Record<string, string> = { sina: '新浪', fred: 'FRED 纽约中午价', cfets: 'CFETS 固定时点' }
+const sourceLabels: Record<string, string> = { sina: '新浪', fred: 'FRED 纽约中午价', hkma: 'HKMA 香港收市中间价', cfets: 'CFETS 固定时点' }
 const priceTypes: Record<string, string> = {
-  'indicative-quote': '参考行情', 'provider-daily-bar': '来源日线', 'noon-buying-rate': '纽约中午买入价', 'central-parity': '人民币中间价',
+  'indicative-quote': '参考行情', 'provider-daily-bar': '来源日线', 'noon-buying-rate': '纽约中午买入价', 'closing-middle-rate': '收市中间价', 'central-parity': '人民币中间价',
   'onshore-reference': '在岸参考汇率', 'derived-cross-rate': '交叉汇率（推导值）',
 }
 const alignmentLabels: Record<string, string> = {
@@ -64,6 +64,10 @@ function SnapshotTable({ data }: { data: FxDataset }) {
   </section>
 }
 
+// 有固定观测时点时显示「时点（时区）」；没有时仍显示来源注明的时区（如 HKMA 按香港日期记录）。
+const dailyTime = (data: Pick<FxDataset, 'observation_time' | 'timezone'>) =>
+  data.observation_time ? ` · ${data.observation_time}（${data.timezone}）` : data.timezone && data.timezone !== 'unspecified' ? ` · 时区 ${data.timezone}` : ''
+
 function DailySeries({ data, pair, onPair }: { data: FxDataset; pair: string; onPair: (pair: string) => void }) {
   const [page, setPage] = useState(1)
   const observations = useMemo(() => data.observations ?? [], [data])
@@ -76,7 +80,7 @@ function DailySeries({ data, pair, onPair }: { data: FxDataset; pair: string; on
   const source = rows[rows.length - 1]?.source
   if (!rows.length) return <section className="page-panel"><div className="empty-state">所选区间没有数据，请调整日期。</div><Notes notes={data.notes} /></section>
   return <section className="page-panel" aria-label="汇率走势与明细">
-    <div className="section-toolbar"><h2>{selected}</h2><span className="data-note">{data.begin} 至 {data.end} · {rows.length} 条 · {data.provider} · {priceTypes[data.price_type] ?? data.price_type}{data.observation_time ? ` · ${data.observation_time}（${data.timezone}）` : ''}</span></div>
+    <div className="section-toolbar"><h2>{selected}</h2><span className="data-note">{data.begin} 至 {data.end} · {rows.length} 条 · {data.provider} · {priceTypes[data.price_type] ?? data.price_type}{dailyTime(data)}</span></div>
     {pairs.length > 1 && <div className="segmented" role="group" aria-label="货币对">{pairs.map(item => <button key={item} aria-pressed={item === selected} onClick={() => { onPair(item); setPage(1) }}>{item}</button>)}</div>}
     {derived && rows[0].formula && <p className="data-note">公式：{rows[0].formula}</p>}
     <BondChart key={selected} title={`${selected} · ${priceTypes[data.price_type] ?? data.price_type}`} points={rows.map(item => ({ label: item.date, value: item.value }))} format={rate} tick={value => value.toFixed(4)} minPadding={0} emptyText="此区间暂无可用数据" valueLabel="单位为每 1 单位基础货币兑换的计价货币" axisLabel="日期" />
@@ -166,7 +170,7 @@ function FxView({ view, crossPairs }: { view: View; crossPairs: Record<string, s
   return <div className="bond-page">
     <section className="page-panel" aria-label="汇率查询">
       <form className="section-toolbar bond-range-form" onSubmit={submit}>
-        {(view === 'history' || view === 'cross') && <label>来源<select aria-label="来源" value={query.source} onChange={event => changeSource(event.target.value)}>{(view === 'history' ? ['sina', 'fred'] : ['fred', 'cfets', 'sina']).map(item => <option key={item} value={item}>{sourceLabels[item]}</option>)}</select></label>}
+        {(view === 'history' || view === 'cross') && <label>来源<select aria-label="来源" value={query.source} onChange={event => changeSource(event.target.value)}>{(view === 'history' ? ['sina', 'fred', 'hkma'] : ['fred', 'cfets', 'sina']).map(item => <option key={item} value={item}>{sourceLabels[item]}</option>)}</select></label>}
         {view === 'cross' && <label>货币对<select aria-label="货币对" value={query.pair} onChange={event => apply({ pair: event.target.value })}>{(crossPairs[query.source] ?? []).map(item => <option key={item} value={item}>{item}</option>)}</select></label>}
         {usesAt && <label>时点<select aria-label="时点" value={query.at || '16:00'} onChange={event => apply({ at: event.target.value })}>{atTimes.map(item => <option key={item} value={item}>{item}</option>)}</select></label>}
         {usesQuotePolicy && <label>报价年龄上限<select aria-label="报价年龄上限" value={query.maxAge || '15m'} onChange={event => apply({ maxAge: event.target.value })}><option value="15m">15 分钟</option><option value="1h">1 小时</option><option value="24h">24 小时</option></select></label>}

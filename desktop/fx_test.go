@@ -52,17 +52,19 @@ func TestFXData(t *testing.T) {
 func TestFXDataErrors(t *testing.T) {
 	defer gock.Off()
 	for path, status := range map[string]int{
-		"/api/v1/fx/data?command=nope":                           http.StatusBadRequest,
-		"/api/v1/fx/data?command=fixing&begin=2026":              http.StatusBadRequest,
-		"/api/v1/fx/data?command=reference&at=9:00":              http.StatusBadRequest,
-		"/api/v1/fx/data?command=cross&source=fred&pair=CNH/USD": http.StatusBadRequest,
+		"/api/v1/fx/data?command=nope":                               http.StatusBadRequest,
+		"/api/v1/fx/data?command=fixing&begin=2026":                  http.StatusBadRequest,
+		"/api/v1/fx/data?command=reference&at=9:00":                  http.StatusBadRequest,
+		"/api/v1/fx/data?command=cross&source=fred&pair=CNH/USD":     http.StatusBadRequest,
+		"/api/v1/fx/data?command=history&source=hkma&begin=19801231": http.StatusBadRequest,
+		"/api/v1/fx/data?command=fixing&begin=20000101&end=20000201": http.StatusBadRequest,
 	} {
 		rr := macroRequest(t, path)
 		require.Equal(t, status, rr.Code, path)
 		require.Contains(t, rr.Body.String(), "error")
 	}
-	// 覆盖范围由命令校验，错误信息显示给用户。
-	rr := macroRequest(t, "/api/v1/fx/data?command=fixing&begin=20000101&end=20000201")
+	// 截至日期晚于今天由命令校验，错误信息显示给用户。
+	rr := macroRequest(t, "/api/v1/fx/data?command=fixing&begin=29990101&end=29990201")
 	require.Equal(t, http.StatusBadGateway, rr.Code)
 	require.Contains(t, rr.Body.String(), "error")
 }
