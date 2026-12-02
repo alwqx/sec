@@ -100,18 +100,15 @@ type filingsData struct {
 // queryAnnouncements 和 queryFilings 查询上游，测试时替换。
 var (
 	queryAnnouncements = func(ctx context.Context, code string, req *cninfo.QueryRequest) (*cninfo.QueryResponse, error) {
-		// 不用 LookupOrgID：它分不清证券列表下载失败和列表里没有这个代码。
-		stocks, err := cninfo.GetStockList(ctx)
+		orgID, _, err := cninfo.LookupOrgID(ctx, code)
+		if errors.Is(err, cninfo.ErrStockNotFound) {
+			return nil, err
+		}
 		if err != nil {
 			return nil, fmt.Errorf("巨潮资讯证券列表获取失败：%w", err)
 		}
-		for _, stock := range stocks {
-			if stock.Code == code {
-				req.StockCode = code + "," + stock.OrgID
-				return cninfo.QueryAnnouncements(ctx, req)
-			}
-		}
-		return nil, errCNINFONotFound
+		req.StockCode = code + "," + orgID
+		return cninfo.QueryAnnouncements(ctx, req)
 	}
 	queryFilings = func(ctx context.Context, ticker string, query edgar.FilingQuery) (*edgar.FilingsResult, error) {
 		client := secClient(ctx)
@@ -122,9 +119,6 @@ var (
 		return client.Filings(ctx, company.CIK, query)
 	}
 )
-
-// errCNINFONotFound 表示巨潮资讯的证券列表里没有这个代码。列表在本地缓存一天，没找到时不重新下载。
-var errCNINFONotFound = errors.New("巨潮资讯没有这只证券")
 
 var cninfoCategories = map[string]string{
 	"annual": cninfo.CategoryAnnual, "halfyear": cninfo.CategoryHalfYear, "q1": cninfo.CategoryQ1, "q3": cninfo.CategoryQ3,
@@ -243,8 +237,8 @@ func listAnnouncements(ctx context.Context, sec *sina.BasicSecurity, category, b
 		}
 	}
 	resp, err := queryAnnouncements(ctx, sec.Code, req)
-	if errors.Is(err, errCNINFONotFound) {
-		return nil, Inputf("巨潮资讯的证券列表里没有 %s；列表在本地缓存一天，刚上市的股票可能要等缓存过期后才能查到", securityLabel(sec.ExCode, sec.Name))
+	if errors.Is(err, cninfo.ErrStockNotFound) {
+		return nil, Inputf("巨潮资讯的证券列表里没有 %s", securityLabel(sec.ExCode, sec.Name))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("巨潮资讯公告查询失败：%w", err)

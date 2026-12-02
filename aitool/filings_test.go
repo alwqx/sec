@@ -178,14 +178,14 @@ func TestFilingsErrors(t *testing.T) {
 
 	// 上游：找不到是参数问题，其他失败是上游问题。
 	stubFilings(t, func(ctx context.Context, code string, req *cninfo.QueryRequest) (*cninfo.QueryResponse, error) {
-		return nil, errCNINFONotFound
+		return nil, fmt.Errorf("%w: 600036", cninfo.ErrStockNotFound)
 	}, func(ctx context.Context, ticker string, query edgar.FilingQuery) (*edgar.FilingsResult, error) {
 		return nil, edgar.ErrNotFound
 	})
 	_, _, err = callFilingsJSON(t, `{"code":"600036"}`)
 	require.True(t, IsInputError(err))
 	require.ErrorContains(t, err, "巨潮资讯的证券列表里没有 SH600036")
-	require.ErrorContains(t, err, "缓存一天")
+	require.NotContains(t, err.Error(), "缓存一天")
 	_, _, err = callFilingsJSON(t, `{"code":"$TEST"}`)
 	require.True(t, IsInputError(err))
 	require.ErrorContains(t, err, "SEC EDGAR 没有 $TEST")

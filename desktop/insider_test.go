@@ -136,3 +136,24 @@ func TestIPOAnnouncementsValidation(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, rr.Code, query)
 	}
 }
+
+// TestAnnouncementsUnknownStock 是巨潮资讯证券列表里没有的代码返回 404（界面不显示重试），列表下载失败仍是 502。
+func TestAnnouncementsUnknownStock(t *testing.T) {
+	defer gock.Off()
+	isolateHome(t)
+	gock.New(cninfoHost).Get("/new/data/szse_stock.json").Reply(200).BodyString(`{"stockList":[{"code":"600036","orgId":"org1"}]}`)
+	for _, path := range []string{
+		"/api/v1/announcements?code=SH688999&type=insider",
+		"/api/v1/announcements?code=SH688999",
+	} {
+		rr := macroRequest(t, path)
+		require.Equal(t, http.StatusNotFound, rr.Code, path+" "+rr.Body.String())
+	}
+	require.True(t, gock.IsDone(), "刚下载过列表，冷却期内不重新下载")
+
+	gock.Off()
+	isolateHome(t)
+	gock.New(cninfoHost).Get("/new/data/szse_stock.json").Reply(503)
+	rr := macroRequest(t, "/api/v1/announcements?code=SH688999")
+	require.Equal(t, http.StatusBadGateway, rr.Code, rr.Body.String())
+}

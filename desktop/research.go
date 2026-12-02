@@ -107,7 +107,7 @@ func (s *desktopServer) handleInsiderAnnouncements(w http.ResponseWriter, r *htt
 	}
 	org, _, err := cninfo.LookupOrgID(ctx, code)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "证券公告信息获取失败，请稍后重试")
+		writeLookupOrgIDError(w, err)
 		return
 	}
 	items, truncated, err := cninfo.QueryInsiderAnnouncements(ctx, code+","+org)
@@ -209,7 +209,7 @@ func (s *desktopServer) handleAnnouncements(w http.ResponseWriter, r *http.Reque
 		}
 		org, _, err := cninfo.LookupOrgID(ctx, code)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "证券公告信息获取失败，请稍后重试")
+			writeLookupOrgIDError(w, err)
 			return
 		}
 		req.StockCode = code + "," + org
@@ -442,4 +442,14 @@ func (s *desktopServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		response["overlays"] = computeOverlays(quotes, first, specs)
 	}
 	writeJSON(w, response)
+}
+
+// writeLookupOrgIDError 把巨潮资讯证券查询的错误写成响应：列表里没有这个代码是 404（重试不会成功，界面不显示重试），
+// 其他是上游故障 502。
+func writeLookupOrgIDError(w http.ResponseWriter, err error) {
+	if errors.Is(err, cninfo.ErrStockNotFound) {
+		writeError(w, http.StatusNotFound, "巨潮资讯没有这只证券的公告信息")
+		return
+	}
+	writeError(w, http.StatusBadGateway, "证券公告信息获取失败，请稍后重试")
 }
