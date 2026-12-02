@@ -298,7 +298,7 @@ func RRR(result *pbc.RRRResult) (*Dataset, error) {
 	return d, nil
 }
 
-// CNTreasury 保留全部关键期限的官方收益率原文；空值和provider未校验期限的非数值标记按缺失处理，接口不提供公布时间。
+// CNTreasury 保留全部关键期限的官方收益率原文；空值和 "--" 等非数值标记都按缺失处理，接口不提供公布时间。
 func CNTreasury(result *chinabond.GetChinaBondResp, source string, fetchedAt time.Time, begin, end string) (*Dataset, error) {
 	if result == nil {
 		return nil, fmt.Errorf("国债收益率结果不能为空")

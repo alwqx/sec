@@ -33,6 +33,9 @@ func newTreasuryCLI() *cobra.Command {
 			dataset, err := macrodata.CNTreasury(result, chinabond.HistoryQueryURL, time.Now(), begin, end)
 			return writeDataset(cmd, dataset, err)
 		}
+		if err := chinabond.ValidateTableYields(result); err != nil {
+			return err
+		}
 		asJSON, _ := cmd.Flags().GetBool("json")
 		if asJSON {
 			encoder := json.NewEncoder(cmd.OutOrStdout())

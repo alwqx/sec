@@ -430,11 +430,11 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 ### 中国国债收益率：全部关键期限
 
-`treasury` 输出 `cn.treasury.<tenor>.yield`，`tenor` 是 `3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`15y`、`20y`、`30y`，`measure=yield_to_maturity`，单位 `percent`，`period` 是估值日。表格只显示六个期限，统一导出保留全部十一个，`raw_value` 保留接口原文。空值是 `source_value_missing`，无记录的日期不补行。`3y`、`7y`、`15y`、`20y`、`30y` 的 `--` 这类非数值标记也是 `source_value_missing`，并在 `note` 中说明；另外六个期限遇到这类标记时，provider 直接报错，不输出部分结果，和表格、普通 `--json` 相同。命令不缓存，`fetched_at` 是本次请求的时间；接口没有公布时间，`published_at` 为 null。单次查询区间须小于一年，这是接口限制。
+`treasury` 输出 `cn.treasury.<tenor>.yield`，`tenor` 是 `3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`15y`、`20y`、`30y`，`measure=yield_to_maturity`，单位 `percent`，`period` 是估值日。表格只显示六个期限，统一导出保留全部十一个，`raw_value` 保留接口原文。空值是 `source_value_missing`，无记录的日期不补行。全部十一个期限的 `--` 这类非数值标记也是 `source_value_missing`，并在 `note` 中说明，Desktop 宏观页和 MCP `get_macro_series` 复用同一结果。provider 只校验日期有效、不越界、不重复，不校验收益率数值；表格和普通 `--json` 输出前校验所显示的六个期限（`3m`、`6m`、`1y`、`2y`、`5y`、`10y`），遇到非数值标记报错，不输出部分结果。命令不缓存，`fetched_at` 是本次请求的时间；接口没有公布时间，`published_at` 为 null。单次查询区间须小于一年，这是接口限制。
 
 ### 美国国债收益率：全部关键期限
 
-`treasury` 输出 `us.treasury.<tenor>.yield`，`tenor` 是 `1m`、`3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`20y`、`30y`，`measure=par_yield`，单位 `percent`，`period` 是记录日。这是财政部的平价收益率，与中债的到期收益率不是同一口径，不直接比较。期限未公布时是 `source_value_missing`，如 2003 年的 `30y`；真实 0% 保留为值，无记录的日期不补行。provider 只解析数值，没有 `raw_value`；官方新增的 1.5 个月、2 个月、4 个月期限未导出。`original` 只含日期和各期限收益率，缺失期限为 `null`。`source` 是该观测所属年度的请求地址。上游返回无法解析的记录或数值、已过去的年度没有记录时报错，不当作缺失或无记录，也不输出部分结果。
+`treasury` 输出 `us.treasury.<tenor>.yield`，`tenor` 是 `1m`、`3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`20y`、`30y`，`measure=par_yield`，单位 `percent`，`period` 是记录日。这是财政部的平价收益率，与中债的到期收益率不是同一口径，不直接比较。期限未公布时是 `source_value_missing`，如 2003 年的 `30y`；真实 0% 保留为值，无记录的日期不补行。provider 只解析数值，没有 `raw_value`；官方新增的 1.5 个月、2 个月、4 个月期限未导出。`original` 只含日期和各期限收益率，缺失期限为 `null`。`source` 是该观测所属年度的请求地址。上游返回无法解析的记录或数值、已过去的年度没有记录时报错，不当作缺失或无记录，也不输出部分结果。这一校验对表格、普通 `--json` 和统一导出相同：财政部 feed 的收益率是带类型的数值字段，接口不使用 `--` 这类文本标记，provider 不保留原文，所以无法解析的数值按上游故障处理，不像中债那样导出为缺失。
 
 ### 中国价格：相对指数和涨跌幅
 

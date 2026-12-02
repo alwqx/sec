@@ -2,11 +2,13 @@ package macro
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/alwqx/sec/provider/chinabond"
+	"github.com/alwqx/sec/provider/macrodata"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -75,4 +77,45 @@ func TestTreasuryDatesAndArguments(t *testing.T) {
 		root.SetErr(&bytes.Buffer{})
 		require.Error(t, root.Execute())
 	}
+}
+
+// 核心期限返回 "--" 时，统一导出按缺失处理，表格和普通 --json 报错。
+func TestTreasuryNonNumericMarker(t *testing.T) {
+	defer gock.Off()
+	body := `{"flag":"0","heList":[{"workTime":"2026-10-20","threeMonth":"1.20","tenYear":"--","twentyYear":"--","thirtyYear":"2.10"}]}`
+	for _, mode := range []string{"--standard-json", "--json", ""} {
+		gock.New("https://yield.chinabond.com.cn").Get("/cbweb-czb-web/czb/historyQuery").MatchParam("startDate", "2026-10-20").MatchParam("endDate", "2026-10-20").Reply(200).BodyString(body)
+		cmd := NewMacroCLI()
+		args := []string{"cn", "treasury", "--begin", "20261020", "--end", "20261020"}
+		if mode != "" {
+			args = append(args, mode)
+		}
+		cmd.SetArgs(args)
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SilenceUsage = true
+		err := cmd.Execute()
+		if mode != "--standard-json" {
+			require.ErrorContains(t, err, "收益率无效: --", mode)
+			require.Empty(t, out.String(), mode)
+			continue
+		}
+		require.NoError(t, err)
+		var result macrodata.Dataset
+		require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+		require.Len(t, result.Observations, 11)
+		for _, o := range result.Observations {
+			switch o.SeriesID {
+			case "cn.treasury.10y.yield", "cn.treasury.20y.yield":
+				require.Nil(t, o.Value)
+				require.Equal(t, "source_value_missing", *o.MissingReason)
+				require.Equal(t, "--", *o.RawValue)
+				require.Contains(t, o.Note, "非数值")
+			case "cn.treasury.3m.yield":
+				require.Equal(t, 1.20, *o.Value)
+			}
+		}
+	}
+	require.True(t, gock.IsDone())
 }

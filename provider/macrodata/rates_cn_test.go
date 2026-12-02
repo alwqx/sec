@@ -288,7 +288,7 @@ func mustPMIDataset(t *testing.T) *Dataset {
 func TestCNTreasuryKeepsAllTenors(t *testing.T) {
 	r := &chinabond.GetChinaBondResp{Flag: "0", HeList: []*chinabond.ChinaBondItem{
 		{Date: "2026-10-20", OneYear: "1.40", TenYear: "0"},
-		{Date: "2026-10-19", ThreeMonth: "1.18", SevenYear: " 1.90 ", FifteenYear: " ", TwentyYear: "--", ThirtyYear: "2.10"},
+		{Date: "2026-10-19", ThreeMonth: "1.18", SevenYear: " 1.90 ", TenYear: "--", FifteenYear: " ", TwentyYear: "--", ThirtyYear: "2.10"},
 	}}
 	d, err := CNTreasury(r, "url", rateFetched, "20261019", "20261020")
 	require.NoError(t, err)
@@ -305,9 +305,17 @@ func TestCNTreasuryKeepsAllTenors(t *testing.T) {
 	require.Equal(t, "source_value_missing", *observationOf(t, d, "cn.treasury.15y.yield").MissingReason)
 	require.Empty(t, observationOf(t, d, "cn.treasury.15y.yield").Note)
 	marker := observationOf(t, d, "cn.treasury.20y.yield")
-	require.Equal(t, "source_value_missing", *marker.MissingReason, "provider未校验的期限，非数值标记按缺失处理")
+	require.Equal(t, "source_value_missing", *marker.MissingReason, "非数值标记按缺失处理")
 	require.Equal(t, "--", *marker.RawValue)
 	require.Contains(t, marker.Note, "非数值")
+	for _, o := range d.Observations {
+		if o.SeriesID == "cn.treasury.10y.yield" && o.Period == "20261019" {
+			require.Nil(t, o.Value, "表格显示的核心期限，非数值标记同样按缺失处理")
+			require.Equal(t, "source_value_missing", *o.MissingReason)
+			require.Equal(t, "--", *o.RawValue)
+			require.Contains(t, o.Note, "非数值")
+		}
+	}
 	series := seriesByID(d)
 	require.Equal(t, "daily", series["cn.treasury.10y.yield"].Frequency)
 	require.Equal(t, "percent", series["cn.treasury.10y.yield"].Unit)
