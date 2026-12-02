@@ -166,3 +166,49 @@ func TestHKDividends(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, rr.Code, code)
 	}
 }
+
+func TestHKFinancials(t *testing.T) {
+	original := queryHKFinancials
+	t.Cleanup(func() { queryHKFinancials = original })
+	var got *eastmoney.HKFinancialsReq
+	profit := 22917000000.0
+	queryHKFinancials = func(ctx context.Context, req *eastmoney.HKFinancialsReq) (*eastmoney.HKFinancials, error) {
+		got = req
+		switch req.Code {
+		case "02800":
+			return nil, eastmoney.ErrHKNoFinancials
+		case "00001":
+			return nil, errors.New("boom")
+		}
+		return &eastmoney.HKFinancials{Code: req.Code, Name: "汇丰控股", OrgType: "bank", Currency: "USD", CurrencyName: "美元", Standard: "国际会计准则",
+			Statements: []*eastmoney.HKReport{{Statement: eastmoney.HKIncome, Lines: []eastmoney.HKLine{{Key: "001025002", Label: "股东应占溢利"}},
+				Periods: []*eastmoney.HKPeriod{{ReportDate: "2024-12-31", Label: "FY2024 年报", Values: map[string]*float64{"001025002": &profit}}}}}}, nil
+	}
+
+	rr := macroRequest(t, "/api/v1/hk/financials?code=hk00005&statement=income")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Equal(t, &eastmoney.HKFinancialsReq{Code: "00005", Statements: []eastmoney.HKStatement{eastmoney.HKIncome}, Period: "FY", Limit: 10}, got, "默认年报 10 期")
+	var body struct {
+		Currency string             `json:"currency"`
+		Standard string             `json:"standard"`
+		Report   eastmoney.HKReport `json:"report"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Equal(t, "USD", body.Currency)
+	require.Equal(t, "国际会计准则", body.Standard)
+	require.Equal(t, 22917000000.0, *body.Report.Periods[0].Values["001025002"])
+
+	rr = macroRequest(t, "/api/v1/hk/financials?code=HK00005&statement=cashflow&period=all")
+	require.Equal(t, http.StatusOK, rr.Code)
+	require.Equal(t, "", got.Period)
+	require.Equal(t, 12, got.Limit)
+
+	rr = macroRequest(t, "/api/v1/hk/financials?code=HK02800&statement=income")
+	require.Equal(t, http.StatusNotFound, rr.Code)
+	rr = macroRequest(t, "/api/v1/hk/financials?code=HK00001&statement=income")
+	require.Equal(t, http.StatusBadGateway, rr.Code)
+	for _, query := range []string{"code=SH600036&statement=income", "code=HK00700&statement=x", "code=HK00700&statement=income&period=quarter"} {
+		rr = macroRequest(t, "/api/v1/hk/financials?"+query)
+		require.Equal(t, http.StatusBadRequest, rr.Code, query)
+	}
+}

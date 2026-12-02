@@ -102,3 +102,52 @@ func (s *desktopServer) handleHKDividends(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, map[string]any{"results": dividends})
 }
+
+// queryHKFinancials 在测试中替换。
+var queryHKFinancials = eastmoney.GetHKFinancials
+
+// handleHKFinancials 返回港股的一张财务报表（东方财富港股 F10 原币报表，现金流量表从人民币换回原币），和 CLI 的 sec financials HK00700 相同。
+// period 是 annual（年报，最多 10 期，默认）或 all（全部报告期，最多 12 期），从新到旧；利润表和现金流量表带 TTM。
+func (s *desktopServer) handleHKFinancials(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	code := strings.ToUpper(strings.TrimSpace(query.Get("code")))
+	if !hkCode.MatchString(code) {
+		writeError(w, http.StatusBadRequest, "只支持港股代码，比如 HK00700")
+		return
+	}
+	statement := eastmoney.HKStatement(query.Get("statement"))
+	if statement != eastmoney.HKIncome && statement != eastmoney.HKBalance && statement != eastmoney.HKCashFlow {
+		writeError(w, http.StatusBadRequest, "报表须为 income、balance 或 cashflow")
+		return
+	}
+	req := &eastmoney.HKFinancialsReq{Code: code[2:], Statements: []eastmoney.HKStatement{statement}}
+	switch query.Get("period") {
+	case "", "annual":
+		req.Period, req.Limit = "FY", 10
+	case "all":
+		req.Limit = 12
+	default:
+		writeError(w, http.StatusBadRequest, "报告期须为 annual 或 all")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	data, err := queryHKFinancials(ctx, req)
+	if errors.Is(err, eastmoney.ErrHKNoFinancials) {
+		writeError(w, http.StatusNotFound, "东方财富没有 "+code+" 的财务报表，港股 ETF、房地产投资信托等可能没有")
+		return
+	}
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		slog.ErrorContext(ctx, "查询港股财报失败", "code", code, "error", err)
+		writeError(w, http.StatusBadGateway, "港股财报获取失败，请稍后重试")
+		return
+	}
+	writeJSON(w, map[string]any{
+		"name": data.Name, "org_type": data.OrgType, "fiscal_year_end": data.FiscalYearEnd,
+		"currency": data.Currency, "currency_name": data.CurrencyName, "standard": data.Standard,
+		"report": data.Statement(statement),
+	})
+}

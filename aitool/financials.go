@@ -13,6 +13,7 @@ import (
 
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/financials"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/types"
@@ -29,26 +30,26 @@ const financialsSchema = `{
   "properties": {
     "code": {
       "type": "string",
-      "description": "一只 A 股或美股的代码或名称，最好用 search_security 返回的 ex_code，如 SH600519、$AAPL。不支持港股、基金和指数",
+      "description": "一只 A 股、港股或美股的代码或名称，最好用 search_security 返回的 ex_code，如 SH600519、HK00700、$AAPL。不支持基金和指数",
       "minLength": 1
     },
     "period": {
       "type": "string",
       "enum": ["annual", "quarter"],
-      "description": "annual 是最近 5 个年度（默认），quarter 是最近 8 个单季"
+      "description": "annual 是最近 5 个年度（默认），quarter 是最近 8 个单季（港股不支持）"
     }
   },
   "required": ["code"],
   "additionalProperties": false
 }`
 
-// FinancialsTool 返回 get_financials：A 股和美股最近 5 年或 8 个单季的关键财务项及同比。
+// FinancialsTool 返回 get_financials：A 股、港股和美股最近 5 年（A 股和美股还有 8 个单季）的关键财务项及同比。
 func FinancialsTool() Tool {
 	return Tool{
 		Name: "get_financials",
-		Description: "查询一只 A 股或美股最近 5 个年度或 8 个单季的关键财务项：营业收入、归母净利润、扣非归母净利润（仅 A 股）、" +
-			"毛利率、净利率、经营活动现金流、现金流与净利润之比、资产负债率，以及收入和利润的同比、毛利率的同比变化。" +
-			"A 股来自东方财富，美股来自 SEC EDGAR XBRL，两者结构相同。金额单位是亿（报表币种见 currency）。不支持港股、基金和指数。",
+		Description: "查询一只 A 股、港股或美股最近 5 个年度或 8 个单季（港股只有年度）的关键财务项：营业收入、归母净利润、扣非归母净利润（仅 A 股）、" +
+			"毛利率、净利率、经营活动现金流、现金流与净利润之比、资产负债率，以及收入和利润的同比、毛利率的同比变化；港股另给最近十二个月（ttm）。" +
+			"A 股来自东方财富，港股来自东方财富港股 F10 原币报表，美股来自 SEC EDGAR XBRL，结构相同。金额单位是亿（报表币种见 currency）。不支持基金和指数。",
 		InputSchema: json.RawMessage(financialsSchema),
 		Call:        callFinancials,
 	}
@@ -83,11 +84,12 @@ type financialsData struct {
 	ExCode      string            `json:"ex_code"`
 	Name        string            `json:"name"`
 	Period      string            `json:"period"`
-	Currency    string            `json:"currency"`     // 报表币种代码，如 CNY、USD
-	Unit        string            `json:"unit"`         // 金额单位，固定为「亿」
-	CompanyType string            `json:"company_type"` // general、bank、securities、insurance
-	Standard    string            `json:"standard"`     // 会计准则：中国企业会计准则、US GAAP 或 IFRS
-	Periods     []financialPeriod `json:"periods"`      // 从新到旧
+	Currency    string            `json:"currency"`      // 报表币种代码，如 CNY、USD
+	Unit        string            `json:"unit"`          // 金额单位，固定为「亿」
+	CompanyType string            `json:"company_type"`  // general、bank、securities、insurance
+	Standard    string            `json:"standard"`      // 会计准则：中国企业会计准则、US GAAP、IFRS，港股如 国际会计准则、香港会计准则
+	Periods     []financialPeriod `json:"periods"`       // 从新到旧
+	TTM         *financialPeriod  `json:"ttm,omitempty"` // 只有港股：最新一期不是年报时的最近十二个月，没有同比
 }
 
 // secFacts 缓存 SEC XBRL 数据：sec mcp 是长期运行的进程，模型常常先查年度再查季度，不用每次重新下载几 MB。
@@ -122,7 +124,7 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	}
 	code := strings.TrimSpace(in.Code)
 	if code == "" {
-		return nil, Inputf("code 不能为空，请给出一只 A 股或美股的代码或名称")
+		return nil, Inputf("code 不能为空，请给出一只 A 股、港股或美股的代码或名称")
 	}
 	var quarterly bool
 	switch strings.ToLower(strings.TrimSpace(in.Period)) {
@@ -141,8 +143,12 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 		return nil, Inputf("没有找到证券 %s，请检查代码，或先用 search_security 搜索", code)
 	}
 	sec := secs[0]
-	if sec.SecurityType != types.SecurityTypeStock || !(types.IsACode(sec.ExCode) || strings.HasPrefix(sec.ExCode, "$")) {
-		return nil, Inputf("%s 暂不支持财报，只支持 A 股和美股的公司", securityLabel(sec.ExCode, sec.Name))
+	hk := types.IsHCode(sec.ExCode)
+	if sec.SecurityType != types.SecurityTypeStock || !(types.IsACode(sec.ExCode) || hk || strings.HasPrefix(sec.ExCode, "$")) {
+		return nil, Inputf("%s 暂不支持财报，只支持 A 股、港股和美股的公司", securityLabel(sec.ExCode, sec.Name))
+	}
+	if hk && quarterly {
+		return nil, Inputf("港股按财年内累计披露，多数公司只有中报和年报，不提供单季数据，请用 period=annual")
 	}
 
 	data := &financialsData{ExCode: sec.ExCode, Name: sec.Name, Period: "annual", Unit: "亿", Periods: []financialPeriod{}}
@@ -151,7 +157,14 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 	}
 	var analysis *financials.Analysis
 	var source string
-	if strings.HasPrefix(sec.ExCode, "$") {
+	var hkTTM *eastmoney.HKTTM
+	if hk {
+		source = "东方财富港股 F10"
+		analysis, data.TTM, hkTTM, err = hkFinancials(ctx, strings.ToUpper(sec.ExCode)[2:], data)
+		if err != nil {
+			return nil, err
+		}
+	} else if strings.HasPrefix(sec.ExCode, "$") {
 		source = "SEC EDGAR XBRL"
 		company, facts, err := loadSECFacts(ctx, strings.TrimPrefix(sec.ExCode, "$"))
 		switch {
@@ -194,11 +207,17 @@ func callFinancials(ctx context.Context, input json.RawMessage) (*Result, error)
 
 	result := NewResult("get_financials", source, data)
 	result.AsOf = data.Periods[0].Date
+	if data.TTM != nil {
+		result.AsOf = data.TTM.Date
+	}
 	result.Notes = append(result.Notes, fmt.Sprintf("金额单位是亿%s，比率单位是 %%，cash_to_profit 单位是倍", currencyLabel(data.Currency)))
 	if quarterly {
 		result.Notes = append(result.Notes, "单季数据：利润和现金流是该季度单季值，资产负债率是季末值；同比和上年同一季度比较")
 	}
 	result.Notes = append(result.Notes, "同比在工具里计算：上年同期缺失、为 0 或为负时同比是 null，盈亏变化请直接比较两期金额")
+	if hk {
+		result.Notes = append(result.Notes, hkNotes(data, hkTTM)...)
+	}
 	if strings.HasPrefix(sec.ExCode, "$") {
 		result.Notes = append(result.Notes, "美股按公司的财年标注（label），财年不一定和自然年一致；SEC 数据没有扣非净利润")
 	}

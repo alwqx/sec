@@ -87,6 +87,7 @@
 83. Document SEC-17 source checks: BEA does not publish NIPA real goods or services net exports, NAR existing-home sales history is sold only under license, and no public per-CUSIP Treasury settlement data exists; track the Census monthly real goods balance and Treasury OFS-2 privately held debt as follow-ups.
 84. Add HK dividends from East Money HK F10 (`RPT_HKF10_MAIN_DIVBASIC`) to `sec info HK00700 -d` and the Desktop dividends tab (`/api/v1/hk/dividends`), parsing the per-share amount, currency and HKD equivalent from the plan text.
 85. Fix `sec info -d` for HK stocks, which queried the A-share Sina dividend page and printed a bogus "no data" row.
+86. Add HK financial statements from East Money HK F10 (`eastmoney.GetHKFinancials`) to `sec financials HK00700` (text, `--json`, `-o .json`), MCP `get_financials` (annual only, plus `ttm`) and the Desktop financials tab (`/api/v1/hk/financials`): income statement and balance sheet in the reporting currency, the cash flow statement converted back from the CNY-only version with the period-end rate implied by the income statement, fiscal-year labels such as FY2027 中报, and TTM (latest year-to-date + last annual − prior year-to-date, falling back to the latest annual report; the TTM column is hidden when it is just an annual report already shown). Requests are capped at 40 report periods and fail instead of silently dropping rows when a query fills a whole page.
 
 ### v0.4.8
 

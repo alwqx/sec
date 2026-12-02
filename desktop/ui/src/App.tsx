@@ -19,6 +19,7 @@ import Filings from './components/Filings'
 import FundOverview from './components/FundOverview'
 import HKCompany from './components/HKCompany'
 import HKDividends from './components/HKDividends'
+import HKFinancials from './components/HKFinancials'
 import USCompany from './components/USCompany'
 import USFinancials from './components/USFinancials'
 import USDividends from './components/USDividends'
@@ -260,6 +261,7 @@ export default function App() {
                   : hkStock && tab === 'company' ? <HKCompany code={selected.ex_code} />
                   : hkStock && tab === 'announcements' ? <Announcements code={selected.ex_code} compact hk />
                   : hkStock && tab === 'dividends' ? <HKDividends code={selected.ex_code} />
+                  : hkStock && tab === 'financials' ? <HKFinancials code={selected.ex_code} />
                   : fund && tab === 'company' ? <FundOverview code={selected.ex_code} />
                   : usStock && tab === 'financials' ? <USFinancials code={selected.ex_code} />
                   : usStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />

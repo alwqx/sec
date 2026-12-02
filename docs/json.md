@@ -35,6 +35,7 @@
 | `kline`、`quote-history` | `ex_code`、`name`、`freq`、`fq`、`source_note`、`results` | `results` 每项一根 K 线 |
 | `financials`（A 股） | `ex_code`、`name`、`results` | |
 | `financials`（美股） | `ex_code`、`ticker`、`name`、`cik`、`standard`、`quarterly`、`statements` | 结构和 A 股不同 |
+| `financials`（港股） | `ex_code`、`code`、`name`、`org_type`、`fiscal_year_end`、`currency`、`currency_name`、`standard`、`statements` | 结构和 A 股、美股不同，每张报表有 `lines`、`periods` 和 `ttm`，见[命令说明](commands.md) |
 | `valuation` | `code`、`currency`、`name`、`trade_date`、`price`、`pe`、`pb`、`ps` 等 | 一个对象；`peers`、`dividends` 取不到时为 `null`，原因在对应的 `_note` |
 | `announcements` | `results`、`page`、`total`、`total_pages` | |
 | `filings` | `ticker`、`company`、`results`、`truncated` | |
@@ -49,6 +50,6 @@
 下面这些是历史原因留下的，改动都属于破坏性变更，暂时保留。新命令不要再这样写。
 
 - **证券代码的字段名**：多数命令是 `ex_code`（如 `SH600519`），`valuation` 是 `code`，值的格式和 `ex_code` 相同。
-- **A 股和美股结构不同**：`info`、`financials` 的美股输出是另一套结构，见上表。
+- **A 股、港股和美股结构不同**：`info`、`financials` 的港股、美股输出是另一套结构，见上表。
 - **成交量和成交额**：`sec quote --json` 的 `volume` 是成交量（股或份）、`amount` 是成交额；Desktop 的行情接口沿用内部结构的字段名，`volume` 是成交额、`turnover` 是成交量，两者正好相反。基金净值没有成交时，两边都是 `null`。
 - **列表字段**：`fx` 用 `observations`，其他命令用 `results`。
