@@ -83,6 +83,7 @@
 79. Support HK announcements from CNINFO (`column=hke`) in `sec announcements`, `list_filings` and the Desktop announcements tab, with a separate cached HK stock list for orgId lookup.
 80. Refuse CNINFO announcement queries without an orgId, which would otherwise return every announcement in the market.
 81. Keep `sec insider` and `sec annual-report` A-share only, with a hint to use `sec announcements` for HK stocks.
+82. Add `sec macro us payrolls --releases` with official first, second and third nonfarm payroll change releases from the Philadelphia Fed real-time data set, in JSON and `--standard-json` (SEC-17).
 
 ### v0.4.8
 

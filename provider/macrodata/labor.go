@@ -56,8 +56,55 @@ func Payrolls(result *bls.PayrollResult) (*Dataset, error) {
 		if err := appendLaborRow(d, s, point(o.PayrollValue), specs, result.Source, result.PublishedAt, o.Note); err != nil {
 			return nil, err
 		}
+		if result.ReleasesRequested {
+			if err := appendPayrollReleases(d, result, o); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return d, nil
+}
+
+// appendPayrollReleases 输出官方首次、第二次、第三次新增公布值，每次公布一条序列，用data_version区分版本。
+// 档案的most_recent可能落后于BLS当前值，只保留在original，不进入统一序列。
+func appendPayrollReleases(d *Dataset, result *bls.PayrollResult, o bls.PayrollObservation) error {
+	if result.ReleasesFetchedAt == nil || result.ReleasesSource == "" {
+		return fmt.Errorf("非农公布值档案缺少来源或抓取时间")
+	}
+	releases := bls.PayrollReleases{}
+	if o.OfficialReleases != nil {
+		releases = *o.OfficialReleases
+	}
+	for _, spec := range []struct {
+		name  string
+		value *float64
+		raw   string
+	}{{"first_release", releases.First, releases.RawFirst}, {"second_release", releases.Second, releases.RawSecond}, {"third_release", releases.Third, releases.RawThird}} {
+		s := attrBLSCESReleases.apply(Series{ID: "us.payrolls.monthly_change_" + spec.name, Indicator: "payrolls", Measure: "monthly_change_" + spec.name, Unit: "jobs_thousand", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: result.SeriesID, Coverage: "BLS该月非农新增在对应次公布中的值；按岗位计数，不是去重就业人数", Survey: result.Survey})
+		found := false
+		for _, existing := range d.Series {
+			if existing.ID == s.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			d.Series = append(d.Series, s)
+		}
+		raw := spec.raw
+		if raw == "#N/A" {
+			raw = ""
+		}
+		obs := Observation{SeriesID: s.ID, Period: o.Period, Value: spec.value, SourceSeriesID: result.SeriesID, RawValue: text(raw), Source: text(result.ReleasesSource), FetchedAt: result.ReleasesFetchedAt, DataVersion: spec.name}
+		reason := "release_not_in_archive"
+		if spec.value == nil {
+			obs.Note = "公布值档案未收录：尚未公布，或停摆期受影响的公布被档案标为缺失"
+		}
+		if err := d.appendDiagnostic(obs, reason); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LaborForce 保留CPS官方比率及分子分母，变化为严格基期百分点差。

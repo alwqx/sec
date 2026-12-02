@@ -236,6 +236,8 @@ CES官方水平新增可选 `preliminary`，表示原点是否标记P；false只
 
 某月没有返回原点时，`fetched_at` 使用展示该月批次的抓取时间。本机观测版本只保留在 `original`，它们不是官方首次、第二次、第三次估计。`published_at`、`revision_id` 为 null。
 
+加 `--releases` 时另输出三条官方序列 `us.payrolls.monthly_change_first_release`、`..._second_release`、`..._third_release`（`value_origin="official"`，`jobs_thousand`），`data_version` 分别为 `first_release`、`second_release`、`third_release`，`distributor` 为费城联储RTDSM，`source`、`fetched_at` 是该档案的下载地址和时间。档案未收录的公布为 `missing`，原因 `release_not_in_archive`，`raw_value=null`。档案自身的最近值只保留在 `original`，不与BLS当前值混成一条序列。
+
 ### 美国住宅：销售和房价指数
 
 | 命令与选项／序列前缀 | 水平口径 | 单位／频率 | 季调与折年 |

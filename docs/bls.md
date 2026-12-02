@@ -85,7 +85,7 @@ sec macro us participation --begin 202501 --end 202609 --json
 
 `sec macro us payrolls` 查询BLS CES（Current Employment Statistics）序列 `CES0000000001`：美国总非农就业、所有雇员、季调、月度水平，单位为千个工资岗位。该统计按岗位计数，不是去重后的就业人数；一人有多份工作时可计多个岗位。序列自1939年起，支持 `YYYYMM` 月份查询；默认截至UTC上个月，展示最近12个月。查询每批仍最多十个自然年，并额外查询首月的前一个月用于计算新增。
 
-`employment_thousands` 是BLS当前可见岗位水平；`monthly_change_thousands` 等于当月水平减严格相邻上月水平，不跨越缺口。它是基于当前可见水平计算的净变化，历史季调和年度基准修订可能改变历史值。源值缺失时保留null，真实零值不会当成缺失。脚注 `P` 标记初步估计；没有 `P` 不代表已完成所有后续修订。BLS每月发布的首次、第二次、第三次估计是当月新增岗位修订表，不可从当前水平和 `P` 标记反推出。
+`employment_thousands` 是BLS当前可见岗位水平；`monthly_change_thousands` 等于当月水平减严格相邻上月水平，不跨越缺口。它是基于当前可见水平计算的净变化，历史季调和年度基准修订可能改变历史值。源值缺失时保留null，真实零值不会当成缺失。脚注 `P` 标记初步估计；没有 `P` 不代表已完成所有后续修订。BLS每月发布的首次、第二次、第三次估计是当月新增岗位修订表，不可从当前水平和 `P` 标记反推出；需要时使用 `--releases`，见下文。
 
 长历史查询的批次重叠一个自然年，例如2016—2025年后请求2025—2026年。每个月的新增只使用同一批响应中的当月水平和上月基期；同批缺少基期时保留null，不借用其他批次的缓存值。重叠年仍按前批次展示，因此跨批次的一月JSON `previous_month` 可能与前一行十二月的展示水平不同，各自保留抓取时间。整段历史不承诺来自同一原子快照。
 
@@ -93,9 +93,23 @@ sec macro us participation --begin 202501 --end 202609 --json
 
 档案另存每月 `latest_observed_at`，数值与脚注未变化时仍更新最新观测时间，版本条数不增加；迟到的旧响应或旧缓存不会覆盖更新的观测。旧档案首次读取时，以已有最后版本时间初始化该字段，保留原有版本。已有档案的schema、系列、月份、数值和时间必须有效，`{}`、`null`或缺少必填信息均报错并保留原文件；仅文件不存在时创建新档案。
 
-官方[就业修订表](https://www.bls.gov/web/empsit/cesnaicsrev.htm)提供首次、第二次、第三次月度新增估计；[历史版本说明](https://www.bls.gov/web/empsit/cesvininfo.htm)列出岗位水平历史版本档案。两者尚未集成，`official_vintage_archive_available`为false，`published_at`为null。当前工作环境无法自动下载这些官方档案，因此完整历史修订数据仍在TODO中，不能用本机观测版本冒充。CLI输出中的“本机版本数”亦是观测记录条数，而非官方修订次数。
+### 官方首次、第二次、第三次公布值（`--releases`）
 
-本地测试全部使用HTTP模拟。`provider/bls/testdata/cpi-2024-2026.json`、`cpi-1913-1914.json` 为2026-10-27从官方v1接口保存的原始响应，四条系列如上，分别请求2024—2026年和1913—1914年。覆盖季调/非季调及核心口径、真实缺失脚注、不跨缺口、年平均过滤、十年分批边界、缓存/刷新/取消/恢复、配额/部分失败及命令输出；不会因运行测试消耗BLS查询额度。
+```bash
+sec macro us payrolls --begin 202501 --end 202610 --releases
+sec macro us payrolls --begin 202501 --end 202610 --releases --json
+sec macro us payrolls --begin 202501 --end 202610 --releases --standard-json
+```
+
+BLS官方[就业修订表](https://www.bls.gov/web/empsit/cesnaicsrev.htm)及[历史版本说明](https://www.bls.gov/web/empsit/cesvininfo.htm)对自动化下载返回403，不作为采集源。`--releases` 改为读取费城联储[实时数据集（RTDSM）](https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/employ)公开发布的 `employ_level_first_second_third.xlsx`：无需密钥，内容是BLS历次《就业形势》报告中各月非农新增（千个岗位，季调）的首次、第二次、第三次公布值，自1964-11起。费城联储按BLS发布时间表从对应月份版本中抽取，而非搜索某值首次出现的版本；其方法见[说明文档](https://www.philadelphiafed.org/-/media/frbp/assets/surveys-and-data/real-time-data/data-files/documentation/documentation_first_second_third_release_values.pdf)。引用时注明BLS为原始发布机构、费城联储RTDSM为整理方（Croushore and Stark, 2001, *Journal of Econometrics* 105）。
+
+每条观测的 `official_releases` 含 `first_release_change_thousands`、`second_release_change_thousands`、`third_release_change_thousands`、档案自身的 `archive_most_recent_change_thousands` 及各自原文。档案的最近值在其更新时生成（`releases_updated`），可能落后于BLS API当前值，不覆盖 `monthly_change_thousands`。档案中的 `#N/A` 保留为null：可能尚未公布，也可能是费城联储按“同质性原则”将2025年政府停摆期受影响的公布（2025-08第二、三次，2025-09、2025-10全部）标为缺失，不用其他版本补值。档案不含具体公布日期，`published_at` 仍为null。
+
+档案缓存于 `~/.sec/cache/bls/payroll-releases.json`，六小时有效，`--refresh` 重新下载，`--no-cache` 不读写。显式请求时下载失败、表头/单位/变量不符或数值无效均直接报错，不以本机观测版本替代。未加 `--releases` 时不下载档案。
+
+`official_vintage_archive_available` 仍为false：它指BLS岗位**水平**的历史版本档案。费城联储另有按月份版本排列的岗位水平矩阵（`employMvMd.xlsx`，1964-12起各月版本），可用于“当时可得”的水平回溯，尚未接入，仍在TODO中。本机观测版本与“本机版本数”仍只是本程序运行以来的观测记录，不是官方修订次数。
+
+本地测试全部使用HTTP模拟。`provider/bls/testdata/philadelphiafed-employ-releases.xlsx` 为2026-12-01从费城联储下载的真实公布值档案（更新于2026-11-09）。`provider/bls/testdata/cpi-2024-2026.json`、`cpi-1913-1914.json` 为2026-10-27从官方v1接口保存的原始响应，四条系列如上，分别请求2024—2026年和1913—1914年。覆盖季调/非季调及核心口径、真实缺失脚注、不跨缺口、年平均过滤、十年分批边界、缓存/刷新/取消/恢复、配额/部分失败及命令输出；不会因运行测试消耗BLS查询额度。
 
 ## 平均时薪与每周工时
 

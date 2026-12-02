@@ -27,9 +27,13 @@ type Client struct {
 	CacheDir string
 	Refresh  bool
 	endpoint string
+	// releasesEndpoint 仅供测试替换费城联储非农公布值档案地址。
+	releasesEndpoint string
 }
 
-func NewClient(cacheDir string) *Client { return &Client{CacheDir: cacheDir, endpoint: apiURL} }
+func NewClient(cacheDir string) *Client {
+	return &Client{CacheDir: cacheDir, endpoint: apiURL, releasesEndpoint: payrollReleasesURL}
+}
 
 type Footnote struct {
 	Code string `json:"code,omitempty"`
