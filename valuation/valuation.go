@@ -32,8 +32,8 @@ const (
 	minPercentileSamples = 250
 )
 
-// ErrNoData 表示没有这只证券的估值，通常是指数、基金或港美股。
-var ErrNoData = errors.New("暂无估值数据（估值支持沪深北 A 股和美股，不含指数、基金和港股）")
+// ErrNoData 表示没有这只证券的估值，通常是指数、基金或缺少财报的证券。
+var ErrNoData = errors.New("暂无估值数据（估值支持沪深北 A 股、港股和美股，不含指数和基金）")
 
 // DCFParams 是 DCF 参数，单位都是 %。Growth 为 nil 时自动取值，0 表示零增长。
 type DCFParams struct {
@@ -88,10 +88,11 @@ type Scenario struct {
 	Change   float64 `json:"change"` // 相对当前价，单位 %
 }
 
-// Multiple 是一种估值倍数。Current 只在大于 0 时有值，Raw 保留上游原值。
+// Multiple 是一种估值倍数。Current 只在大于 0 时有值，Raw 保留上游原值；不适用或暂不计算时由 Note 说明原因。
 type Multiple struct {
 	Current   *float64   `json:"current"`
 	Raw       *float64   `json:"raw"`
+	Note      string     `json:"note,omitempty"`
 	History   *History   `json:"history"`
 	Series    []*float64 `json:"series"` // 与 Result.Dates 对齐，小于等于 0 或缺失时为 null
 	Scenarios []Scenario `json:"scenarios"`
@@ -342,10 +343,15 @@ func ptr(value float64) *float64 { return &value }
 
 // buildHistory 计算非空样本的分布，会把 values 排成升序。样本不足或当前值不可用时不计算分位。
 func buildHistory(values []float64, since string, current *float64) *History {
+	return buildHistoryWithMin(values, since, current, minPercentileSamples)
+}
+
+// buildHistoryWithMin 计算非空样本的分布，允许调用方指定最小样本数（如港股要求约 3 年）。
+func buildHistoryWithMin(values []float64, since string, current *float64, minSamples int) *History {
 	sort.Float64s(values)
 	n := len(values)
 	history := &History{Since: since, Samples: n, Min: values[0], Median: medianSorted(values), Max: values[n-1]}
-	if n < minPercentileSamples {
+	if n < minSamples {
 		history.Short = true
 		return history
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/valuation"
 )
@@ -17,7 +18,7 @@ const valuationSchema = `{
   "properties": {
     "code": {
       "type": "string",
-      "description": "一只 A 股或美股的代码或名称，最好用 search_security 返回的 ex_code，如 SH600519、$AAPL。不支持港股、基金、指数和外国公司的 ADS",
+      "description": "一只 A 股、港股或美股的代码或名称，最好用 search_security 返回的 ex_code，如 SH600519、HK00700、$AAPL。不支持基金、指数和外国公司的美股 ADS",
       "minLength": 1
     },
     "growth": {
@@ -41,14 +42,14 @@ const valuationSchema = `{
   "additionalProperties": false
 }`
 
-// ValuationTool 返回 get_valuation：A 股和美股的估值倍数、历史分位、行业对比、股息率、DCF 和规则汇总。
+// ValuationTool 返回 get_valuation：A 股、港股和美股的估值倍数、历史分位、行业对比、股息率、DCF 和规则汇总。
 func ValuationTool() Tool {
 	return Tool{
 		Name: "get_valuation",
-		Description: "查询一只 A 股或美股的估值：PE、PB、PS 的当前值和历史分位，股息率，PEG，格雷厄姆数，同行业对比（仅 A 股），" +
-			"DCF 每股价值，以及按规则得出的 signals 和 assessment（偏低、中性、偏高区间）。所有数值都由 sec 按固定规则机械计算，" +
+		Description: "查询一只 A 股、港股或美股的估值：PE、PB、PS（港股不含 PS）的当前值和历史分位，股息率，PEG，格雷厄姆数，同行业对比（仅 A 股），" +
+			"DCF 每股价值，以及按规则得出的 signals 和 assessment（偏低、中性、偏高区间）。港股金融机构（银行、保险）只给 PB 和股息率，不做 DCF；美元列报、US GAAP 和亏损港股暂不做 DCF。所有数值都由 sec 按固定规则机械计算，" +
 			"回答时要保留 notes 里的口径说明和 disclaimer，不能把 assessment 或 DCF 结果说成买卖建议或目标价。" +
-			"可以传 growth、wacc 等参数看 DCF 在不同假设下的结果。不支持港股、基金、指数和外国公司的 ADS。",
+			"可以传 growth、wacc 等参数看 DCF 在不同假设下的结果。不支持基金、指数和外国公司的美股 ADS。",
 		InputSchema: json.RawMessage(valuationSchema),
 		Call:        callValuation,
 	}
@@ -157,9 +158,10 @@ type valuationData struct {
 	Assessment   string             `json:"assessment"`
 }
 
-// analyzeA 和 analyzeUS 计算估值，测试时替换。
+// analyzeA、analyzeHK 和 analyzeUS 计算估值，测试时替换。
 var (
 	analyzeA  = valuation.Analyze
+	analyzeHK = valuation.AnalyzeHK
 	analyzeUS = func(ctx context.Context, exCode string, params valuation.DCFParams) (*valuation.Result, error) {
 		client := secClient(ctx)
 		return valuation.AnalyzeUS(ctx, client, exCode, params, secFacts.Loader(client))
@@ -203,6 +205,8 @@ func callValuation(ctx context.Context, input json.RawMessage) (*Result, error) 
 		var r *valuation.Result
 		if strings.HasPrefix(sec.ExCode, "$") {
 			r, err = analyzeUS(ctx, sec.ExCode, params)
+		} else if types.IsHCode(sec.ExCode) {
+			r, err = analyzeHK(ctx, sec.ExCode, params)
 		} else {
 			r, err = analyzeA(ctx, sec.ExCode, params)
 		}
@@ -258,6 +262,8 @@ func ValuationResult(sec *sina.BasicSecurity, r *valuation.Result) *Result {
 	source := "东方财富估值与业绩报表"
 	if r.Currency == "USD" {
 		source = "SEC EDGAR XBRL 与新浪美股日线"
+	} else if r.Currency == "HKD" {
+		source = "东方财富港股 F10、不复权日线与公开汇率"
 	}
 	result := NewResult("get_valuation", source, data)
 	result.AsOf = r.TradeDate

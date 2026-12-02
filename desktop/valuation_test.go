@@ -57,7 +57,7 @@ func TestValuationUpstreamFailure(t *testing.T) {
 
 func TestValuationRejectsInvalidParams(t *testing.T) {
 	for _, query := range []string{
-		"code=HK00700", "code=600036", "code=SH600036&wacc=abc", "code=SH600036&wacc=NaN", "code=SH600036&growth=NaN", "code=SH600036&wacc=3", "code=SH600036&wacc=0", "code=SH600036&growth=200", "code=SH600036&margin=95", "code=SH600036&terminal=7.5",
+		"code=HKHSI", "code=600036", "code=SH600036&wacc=abc", "code=SH600036&wacc=NaN", "code=SH600036&growth=NaN", "code=SH600036&wacc=3", "code=SH600036&wacc=0", "code=SH600036&growth=200", "code=SH600036&margin=95", "code=SH600036&terminal=7.5",
 	} {
 		rr := macroRequest(t, "/api/v1/valuation?"+query)
 		require.Equal(t, http.StatusBadRequest, rr.Code, query)

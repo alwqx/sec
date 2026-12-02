@@ -262,6 +262,7 @@ export default function App() {
                   : hkStock && tab === 'announcements' ? <Announcements code={selected.ex_code} compact hk />
                   : hkStock && tab === 'dividends' ? <HKDividends code={selected.ex_code} />
                   : hkStock && tab === 'financials' ? <HKFinancials code={selected.ex_code} />
+                  : hkStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />
                   : fund && tab === 'company' ? <FundOverview code={selected.ex_code} />
                   : usStock && tab === 'financials' ? <USFinancials code={selected.ex_code} />
                   : usStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />

@@ -61,8 +61,8 @@ func (s *desktopServer) handleAIValuation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	in.Code = strings.ToUpper(strings.TrimSpace(in.Code))
-	if !aShareCode.MatchString(in.Code) && !usTicker.MatchString(in.Code) {
-		writeError(w, http.StatusBadRequest, "估值解读只支持带交易所的 A 股代码或 $ 开头的美股代码")
+	if !aShareCode.MatchString(in.Code) && !usTicker.MatchString(in.Code) && !hkCode.MatchString(in.Code) {
+		writeError(w, http.StatusBadRequest, "估值解读只支持带交易所的 A 股代码、港股代码或 $ 开头的美股代码")
 		return
 	}
 	params := in.params()

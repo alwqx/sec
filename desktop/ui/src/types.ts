@@ -466,7 +466,7 @@ export interface StrategyResult { source_note?: string; params: Record<string, n
 
 export interface ValuationHistory { since: string; samples: number; min: number; median: number; max: number; percentile: number | null; short: boolean }
 export interface ValuationScenario { label: string; multiple: number; price: number; change: number }
-export interface ValuationMultiple { current: number | null; raw: number | null; history: ValuationHistory | null; series: (number | null)[]; scenarios: ValuationScenario[] }
+export interface ValuationMultiple { current: number | null; raw: number | null; note?: string; history: ValuationHistory | null; series: (number | null)[]; scenarios: ValuationScenario[] }
 export interface ValuationAnnual { year: string; eps: number | null; bps: number | null; roe: number | null; revenue: number | null; profit: number | null }
 export interface ValuationDCF {
   applicable: boolean; note: string; warning: string; growth_source: string
@@ -485,7 +485,7 @@ export interface ValuationDividends {
   mismatches: { ex_date: string; sina: number; east_money: number | null }[]; mismatch_checked: boolean
 }
 export interface ValuationResult {
-  code: string; currency: 'CNY' | 'USD'; name: string; industry: string; trade_date: string; price: number; market_cap: number; shares: number
+  code: string; currency: 'CNY' | 'HKD' | 'USD'; name: string; industry: string; trade_date: string; price: number; market_cap: number; shares: number
   pe: ValuationMultiple; pb: ValuationMultiple; ps: ValuationMultiple; dates: string[]
   eps: number | null; bvps: number | null; profit_ttm: number | null; revenue_ttm: number | null; roe: number | null; roe_year: string
   growth: { rate: number | null; from_year: string; to_year: string; note: string }

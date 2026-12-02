@@ -26,11 +26,11 @@ const (
 
 	// hkPeriodItem 是用来列出报告期的项目：各类公司（一般企业、银行、保险、其他金融）的利润表都有。
 	hkPeriodItem = "股东应占溢利"
-	// hkPageSize 一次取完所选报告期的全部项目：资产负债表每期约 55 项，最多 hkMaxPeriods 期加 TTM 用到的几期不到 3000 行。
+	// hkPageSize 一次取完所选报告期的全部项目：资产负债表每期约 55 项，最多 hkMaxPeriods 期加 TTM 用到的几期不到 4000 行。
 	// 返回整页时可能还有下一页，按失败处理，不静默少数据。
 	hkPageSize = 5000
 	// hkMaxPeriods 是一次最多查询的报告期数，Limit 为 0 或更大时按它截断。
-	hkMaxPeriods = 40
+	hkMaxPeriods = 60
 	// hkPeriodPageSize 足够列出全部报告期：腾讯从 2001 年起约 100 期。
 	hkPeriodPageSize = 500
 )
@@ -180,7 +180,7 @@ type HKFinancialsReq struct {
 	Code       string        // 5 位港股代码，如 00700
 	Statements []HKStatement // 留空时三张报表都取
 	Period     string        // REPORT 的期间代码（见 HKPeriodFilter），空字符串是全部报告期
-	Limit      int           // 最多几期，从新到旧；0 或超过 40 时按 40 期
+	Limit      int           // 最多几期，从新到旧；0 或超过 60 时按 60 期
 }
 
 // hkPeriodInfo 是报告期列表里的一期。

@@ -159,13 +159,16 @@ func TestValuationErrors(t *testing.T) {
 	}
 
 	defer gock.Off()
-	suggestKey("00700").Reply(200).BodyString(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`)
-	stubValuation(t, func(ctx context.Context, exCode string, params valuation.DCFParams) (*valuation.Result, error) {
+	suggestKey("02800").Reply(200).BodyString(`var suggestvalue="盈富基金,31,02800,02800,盈富基金,,盈富基金,99,1,ETF,,,";`)
+	origHK := analyzeHK
+	t.Cleanup(func() { analyzeHK = origHK })
+	analyzeHK = func(ctx context.Context, exCode string, params valuation.DCFParams) (*valuation.Result, error) {
+		require.Equal(t, "HK02800", exCode)
 		return nil, valuation.ErrNoData
-	}, nil)
-	_, _, err := callValuationJSON(t, `{"code":"00700"}`)
+	}
+	_, _, err := callValuationJSON(t, `{"code":"02800"}`)
 	require.True(t, IsInputError(err))
-	require.EqualError(t, err, "HK00700（腾讯控股）："+valuation.ErrNoData.Error(), "不重复说没有数据")
+	require.EqualError(t, err, "HK02800（盈富基金）："+valuation.ErrNoData.Error(), "不重复说没有数据")
 
 	suggestKey(`\$TEST`).Persist().Reply(200).BodyString(testSuggest)
 	stubValuation(t, nil, func(ctx context.Context, exCode string, params valuation.DCFParams) (*valuation.Result, error) {
@@ -218,4 +221,23 @@ func TestSummarizePeers(t *testing.T) {
 	require.False(t, got.PB.Short)
 	require.Equal(t, 12.0, *got.PB.Median)
 	require.Equal(t, 2, *got.PB.Rank)
+}
+
+func TestValuationHK(t *testing.T) {
+	defer gock.Off()
+	suggestKey("00700").Reply(200).BodyString(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`)
+	origHK := analyzeHK
+	t.Cleanup(func() { analyzeHK = origHK })
+	analyzeHK = func(ctx context.Context, exCode string, params valuation.DCFParams) (*valuation.Result, error) {
+		require.Equal(t, "HK00700", exCode)
+		r := sampleValuation()
+		r.Code, r.Name, r.Currency = "HK00700", "腾讯控股", "HKD"
+		return r, nil
+	}
+	res, data, err := callValuationJSON(t, `{"code":"HK00700"}`)
+	require.NoError(t, err)
+	require.Equal(t, "HK00700", data.ExCode)
+	require.Equal(t, "HKD", data.Currency)
+	require.Contains(t, res.Source, "东方财富港股")
+	require.Contains(t, strings.Join(res.Notes, "\n"), "金额单位是亿港元")
 }
