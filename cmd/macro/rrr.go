@@ -16,7 +16,7 @@ import (
 )
 
 func newRRRCLI() *cobra.Command {
-	command := &cobra.Command{Use: "rrr", Short: "人民币存款准备金率调整、适用机构与分批生效日期（自2018年起）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "rrr", Short: "人民币存款准备金率调整、适用机构与分批生效日期（自2006年起）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		begin, _ := cmd.Flags().GetString("begin")
 		end, _ := cmd.Flags().GetString("end")
 		if begin == "" {
@@ -59,7 +59,7 @@ func newRRRCLI() *cobra.Command {
 	}}
 	addQueryFlags(command)
 	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留调整幅度区间和机构范围，不推算准备金率水平")
-	command.Flags().Lookup("begin").Usage = "开始生效日期 YYYYMMDD，默认20180101"
+	command.Flags().Lookup("begin").Usage = fmt.Sprintf("开始生效日期 YYYYMMDD，默认%s", pbc.RRRCoverageStart)
 	command.Flags().Lookup("end").Usage = "截至生效日期 YYYYMMDD，默认北京时间今天"
 	return command
 }

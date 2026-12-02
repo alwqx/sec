@@ -18,8 +18,15 @@ import (
 func TestRRREmbeddedHistory(t *testing.T) {
 	history, err := loadRRRHistory()
 	require.NoError(t, err)
-	require.Equal(t, 17, history.AnnouncementCount)
-	require.Len(t, history.Events, 24)
+	require.Equal(t, 62, history.AnnouncementCount)
+	require.Len(t, history.Events, 84)
+	require.Equal(t, "20060705", history.Events[0].EffectiveDate)
+	scopes := map[string]int{}
+	for _, event := range history.Events {
+		scopes[event.ScopeType]++
+		require.GreaterOrEqual(t, strings.ReplaceAll(event.PublishedAt[:10], "-", ""), RRRCoverageStart)
+	}
+	require.Equal(t, map[string]int{"broad": 54, "targeted": 30}, scopes)
 	announcementEvents := map[string]int{}
 	for _, event := range history.Events {
 		announcementEvents[event.PublishedAt[:10]]++
@@ -46,6 +53,18 @@ func TestRRREmbeddedHistory(t *testing.T) {
 	require.Equal(t, "history-only", result.UpdateStatus)
 	require.Equal(t, 0, result.ScannedPages)
 	require.Nil(t, result.ListFetchedAt)
+	result, err = client.RRR(context.Background(), RRRRequest{"20080101", "20081231"})
+	require.NoError(t, err)
+	require.Len(t, result.Events, 12, "2008年5次上调（6月分两批缴款）与4次下调（9月、12月按机构拆分）均离线可查")
+	raised := 0
+	for _, event := range result.Events {
+		if event.ChangePPLower > 0 {
+			raised++
+		}
+	}
+	require.Equal(t, 6, raised)
+	require.Equal(t, []string{"20080615", "20080625"}, []string{result.Events[4].EffectiveDate, result.Events[5].EffectiveDate})
+	require.Equal(t, "地震重灾区法人金融机构", result.Events[4].Exclusions)
 	result, err = client.RRR(context.Background(), RRRRequest{"20191001", "20191130"})
 	require.NoError(t, err)
 	require.Len(t, result.Events, 2)

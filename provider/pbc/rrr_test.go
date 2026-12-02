@@ -127,7 +127,7 @@ func TestRRRCollection(t *testing.T) {
 	defer server.Close()
 	client := NewClient(t.TempDir())
 	client.origin = server.URL
-	result, err := client.scanRRR(context.Background(), RRRCoverageStart, nil)
+	result, err := client.scanRRR(context.Background(), "20180101", nil)
 	require.NoError(t, err)
 	require.Len(t, result.Events, 4)
 	require.Equal(t, "20200415", result.Events[0].EffectiveDate)
@@ -135,24 +135,109 @@ func TestRRRCollection(t *testing.T) {
 	require.Equal(t, 3, result.ScannedPages)
 	require.Equal(t, 2, result.ScannedAnnouncements)
 	require.Equal(t, int32(5), calls.Load(), "不获取外汇、问答或置顶旧新闻正文")
-	_, err = client.scanRRR(context.Background(), RRRCoverageStart, nil)
+	_, err = client.scanRRR(context.Background(), "20180101", nil)
 	require.NoError(t, err)
 	require.Equal(t, int32(8), calls.Load(), "只实时读取目录，公告正文仍复用缓存")
 	result, err = client.RRR(context.Background(), RRRRequest{"20250507", "20250507"})
 	require.NoError(t, err)
 	require.Empty(t, result.Events, "公布日不等于生效日")
 	client.Refresh = true
-	_, err = client.scanRRR(context.Background(), RRRCoverageStart, nil)
+	_, err = client.scanRRR(context.Background(), "20180101", nil)
 	require.NoError(t, err)
 	require.Equal(t, int32(13), calls.Load())
 	files["/page2"] = strings.ReplaceAll(files["/page2"], "/page3", rrrNewsPath)
-	_, err = client.scanRRR(context.Background(), RRRCoverageStart, nil)
+	_, err = client.scanRRR(context.Background(), "20180101", nil)
 	require.ErrorContains(t, err, "分页循环")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = client.scanRRR(ctx, RRRCoverageStart, nil)
+	_, err = client.scanRRR(ctx, "20180101", nil)
 	require.ErrorIs(t, err, context.Canceled)
-	for _, req := range []RRRRequest{{"20171231", "20250101"}, {"20250230", "20250515"}, {"20250516", "20250515"}} {
+	for _, req := range []RRRRequest{{"20051231", "20250101"}, {"20250230", "20250515"}, {"20250516", "20250515"}} {
 		require.Error(t, req.Validate())
+	}
+}
+
+func TestRRRLegacyAnnouncements(t *testing.T) {
+	// 2006—2016 年货币政策司“人民币存款准备金”栏目公告的早期写法。
+	_, events := rrrSample(t, "20060721")
+	require.Len(t, events, 1)
+	require.Equal(t, 0.5, events[0].ChangePPLower, "上调为正值")
+	require.Equal(t, "broad", events[0].ScopeType)
+	require.Equal(t, "农村信用社（含农村合作银行）", events[0].Exclusions, "同句“暂不上调”记为豁免")
+	_, events = rrrSample(t, "20060616")
+	require.Len(t, events, 1, "“此次存款准备金率提高……”是解释句，不重复计入")
+	require.Equal(t, "农村信用社（含农村合作银行）", events[0].Exclusions, "下一句“……的存款准备金率暂不上调，继续执行现行存款准备金率”也是豁免")
+	for _, date := range []string{"20100112", "20100212"} {
+		_, events = rrrSample(t, date)
+		require.Len(t, events, 1)
+		require.Equal(t, "农村信用社等小型金融机构", events[0].Exclusions, "句首目的状语后的“暂不上调”仍是豁免")
+	}
+	// 豁免句与调整句之间隔了其他说明时不回填，避免误挂到前文事件。
+	doc, _ := rrrSample(t, "20100112")
+	text := compact(doc.Find("#zoom").Text())
+	doc.Find("#zoom").SetText(strings.Replace(text, "。为增强", "。今年以来经济平稳增长。为增强", 1))
+	events, err := parseRRR(doc, "中国人民银行决定上调存款准备金率")
+	require.NoError(t, err)
+	require.Empty(t, events[0].Exclusions)
+	// 分批缴款句的首个缴款日不能被其他无日期条款当作共享生效日。
+	doc, _ = rrrSample(t, "20080607")
+	text = compact(doc.Find("#zoom").Text())
+	doc.Find("#zoom").SetText(strings.Replace(text, "地震重灾区法人金融机构暂不上调。", "对财务公司额外上调存款准备金率1个百分点。", 1))
+	_, err = parseRRR(doc, "中国人民银行决定上调存款准备金率")
+	require.ErrorContains(t, err, "缺少可确认的生效日期")
+	_, events = rrrSample(t, "20080607")
+	require.Len(t, events, 2)
+	for i, event := range events {
+		require.Equal(t, []string{"20080615", "20080625"}[i], event.EffectiveDate)
+		require.Equal(t, 0.5, event.ChangePPLower, "总幅度1个百分点分两次各缴0.5")
+		require.Equal(t, "explicit-phased-dates", event.EffectiveDateBasis)
+		require.Equal(t, "地震重灾区法人金融机构", event.Exclusions, "独立成句的暂不上调归入上一句调整")
+	}
+	_, events = rrrSample(t, "20080915")
+	require.Len(t, events, 2, "冒号前的总述和贷款利率不生成事件")
+	require.Equal(t, "其他存款类金融机构人民币", events[0].Scope)
+	require.Equal(t, "工商银行、农业银行、中国银行、建设银行、交通银行、邮政储蓄银行", events[0].Exclusions)
+	require.Equal(t, -1.0, events[0].ChangePPLower)
+	require.Equal(t, "汶川地震重灾区地方法人金融机构", events[1].Scope)
+	require.Equal(t, -2.0, events[1].ChangePPLower)
+	require.Equal(t, "20080925", events[1].EffectiveDate, "不能误用9月16日的贷款利率生效日")
+	_, events = rrrSample(t, "20081126")
+	require.Len(t, events, 2)
+	require.Equal(t, "20081205", events[0].EffectiveDate)
+	require.Equal(t, []float64{-1, -2}, []float64{events[0].ChangePPLower, events[1].ChangePPLower})
+	_, events = rrrSample(t, "20140609")
+	require.Len(t, events, 2)
+	require.Equal(t, "符合审慎经营要求且“三农”和小微企业贷款达到一定比例的商业银行", events[0].Scope)
+	require.Equal(t, "不含2014年4月25日已下调过准备金率的机构", events[0].Exclusions, "括注中的“已下调过准备金率”不是新调整")
+	require.Equal(t, "财务公司、金融租赁公司和汽车金融公司", events[1].Scope, "“下调其”指代前文鼓励的机构")
+	require.Equal(t, "shared-announcement-effective-date", events[1].EffectiveDateBasis)
+	_, events = rrrSample(t, "20150419")
+	require.Len(t, events, 4, "“统一下调农村合作银行存款准备金率至农信社水平”无百分点幅度，不生成事件")
+	require.Equal(t, "broad", events[0].ScopeType)
+	require.Equal(t, -1.0, events[0].ChangePPLower)
+	require.True(t, events[3].Additional)
+	require.Equal(t, -0.5, events[3].ChangePPLower, "较同类机构法定水平低0.5个百分点")
+	_, events = rrrSample(t, "20150825")
+	require.Len(t, events, 3, "“准备金率”省略“存款”也要识别")
+	require.Equal(t, "金融租赁公司和汽车金融公司", events[2].Scope)
+	require.Equal(t, -3.0, events[2].ChangePPLower)
+	require.True(t, events[2].Additional)
+	_, events = rrrSample(t, "20151023")
+	require.Len(t, events, 2)
+	require.Equal(t, "20151024", events[0].EffectiveDate, "“自同日起”沿用前句降息生效日")
+	require.Equal(t, "same-day-as-preceding-decision", events[0].EffectiveDateBasis)
+	require.Equal(t, "20151024", events[1].EffectiveDate)
+
+	for _, tc := range []struct{ date, old, replacement, message string }{
+		{"20080607", "分别按0.5个百分点缴款", "分别按0.25个百分点缴款", "分批缴款幅度"},
+		{"20080607", "和25日", "和35日", "分批缴款日期无效"},
+		{"20151023", "自2015年10月24日起，下调金融机构人民币贷款", "下调金融机构人民币贷款", "缺少可确认的生效日期"},
+	} {
+		doc, _ := rrrSample(t, tc.date)
+		text := compact(doc.Find("#zoom").Text())
+		require.Contains(t, text, tc.old)
+		doc.Find("#zoom").SetText(strings.ReplaceAll(text, tc.old, tc.replacement))
+		_, err := parseRRR(doc, "中国人民银行决定上调存款准备金率")
+		require.ErrorContains(t, err, tc.message)
 	}
 }

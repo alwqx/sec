@@ -15,8 +15,9 @@ import (
 
 const rrrNewsPath = "/goutongjiaoliu/113456/113469/index.html"
 
-// RRRCoverageStart 是本采集器覆盖的人民币准备金率决策公告起点。
-const RRRCoverageStart = "20180101"
+// RRRCoverageStart 是本采集器覆盖的人民币准备金率决策公告起点（按公布日）。
+// 2004 年两篇公告网页公布日期与生效日相同且时间为零点，2003 年 9 月调整未收录，暂不纳入。
+const RRRCoverageStart = "20060101"
 
 type RRRRequest struct{ Begin, End string }
 
@@ -33,7 +34,7 @@ func (r RRRRequest) Validate() error {
 		return fmt.Errorf("开始日期不能晚于结束日期")
 	}
 	if r.Begin < RRRCoverageStart {
-		return fmt.Errorf("人民币存款准备金率调整公告当前覆盖自 20180101 起")
+		return fmt.Errorf("人民币存款准备金率调整公告当前覆盖自 %s 起", RRRCoverageStart)
 	}
 	return nil
 }
@@ -80,8 +81,22 @@ type RRRResult struct {
 	Note                   string     `json:"note"`
 }
 
-var rrrMainChange = regexp.MustCompile(`(下调|降低|上调|提高)([^。；;，,]*?)存款准备金率([0-9.]+)(?:至([0-9.]+))?个百分点`)
-var rrrDirectSubject = regexp.MustCompile(`(?:下调|降低|上调|提高)[^。；;，,]*?存款准备金率`)
+var rrrMainChange = regexp.MustCompile(`(下调|降低|上调|提高)([^。；;，,]*?)(?:存款)?准备金率([0-9.]+)(?:至([0-9.]+))?个百分点`)
+var rrrDirectSubject = regexp.MustCompile(`(?:下调|降低|上调|提高)[^。；;，,]*?准备金率`)
+var rrrReverseChange = regexp.MustCompile(`(?:^|[，,])([^，,：:]+?)(?:存款)?准备金率(下调|降低|上调|提高)([0-9.]+)(?:至([0-9.]+))?个百分点`)
+var rrrPeerLevel = regexp.MustCompile(`对([^，,；;]+?)可执行较同类机构法定水平低([0-9.]+)个百分点的(?:存款)?准备金率`)
+var rrrPayInTranches = regexp.MustCompile(`于(\d{4}年\d{1,2}月\d{1,2}日)和(\d{1,2})日分别按([0-9.]+)个百分点缴款`)
+var rrrUnquantified = regexp.MustCompile(`^至[^0-9，,。；;]*水平`)
+var rrrTrailingExemption = regexp.MustCompile(`^[，,]([^，,。；;]+?)(?:人民币)?(?:存款)?(?:准备金率)?暂不(?:上调|下调)`)
+var rrrStandaloneExemption = regexp.MustCompile(`(?:^|[，,])([^，,。；;]+?)(?:的)?(?:人民币)?(?:存款)?(?:准备金率)?暂不(?:上调|下调)(?:$|[，,])`)
+var rrrExceptClause = regexp.MustCompile(`除([^，,]+?)暂不(?:上调|下调)外[，,]$`)
+var rrrPronounScope = regexp.MustCompile(`鼓励([^，,]+?)发挥`)
+var rrrScopeExclusion = regexp.MustCompile(`^(.+)（(不含[^（）]+)）$`)
+var rrrVerbParenthetical = regexp.MustCompile(`（[^（）]*(?:下调|降低|上调|提高)[^（）]*）`)
+var rrrDecisionHeader = regexp.MustCompile(`^[^：:]*决定[^：:]*[：:]`)
+
+// rrrBroadScopes 是公告中表示全部（存款类）金融机构的写法；仍可能另附豁免。
+var rrrBroadScopes = map[string]bool{"金融机构": true, "金融机构人民币": true, "存款类金融机构": true, "存款类金融机构人民币": true, "各类存款类金融机构人民币": true}
 var rrrTargetChange = regexp.MustCompile(`定向降准([0-9.]+)(?:至([0-9.]+))?个百分点`)
 var rrrAdditionalChange = regexp.MustCompile(`对(.+?)[，,]在(?:下调|降低)存款准备金率([0-9.]+)个百分点的基础上[，,]再额外(?:多降|下调|降低)([0-9.]+)个百分点`)
 var rrrPhasedChange = regexp.MustCompile(`每次(下调|降低|上调|提高)([0-9.]+)个百分点`)
@@ -141,6 +156,41 @@ func rrrScopeBefore(prefix string) string {
 	return strings.Trim(scope, "，,：:")
 }
 
+// rrrStatement 保存原句和用于匹配的遮蔽句；两者字节长度一致，匹配位置可直接回取原文。
+type rrrStatement struct{ text, match string }
+
+// rrrStatements 按句号、分号切分正文，去掉“决定：”式总述前缀，
+// 并遮蔽含调整动词的括注（如“不含已下调过准备金率的机构”），避免误识别为调整。
+func rrrStatements(text string) []rrrStatement {
+	var result []rrrStatement
+	for _, sentence := range rrrSentence.Split(text, -1) {
+		if header := rrrDecisionHeader.FindString(sentence); header != "" {
+			sentence = sentence[len(header):]
+		}
+		if strings.HasPrefix(sentence, "此次") && !rrrEffectiveDate.MatchString(sentence) {
+			continue // “此次存款准备金率提高……主要是为了”等是对决定的解释，不是新决定。
+		}
+		masked := rrrVerbParenthetical.ReplaceAllStringFunc(sentence, func(part string) string {
+			var b strings.Builder
+			for _, r := range part {
+				switch n := len(string(r)); {
+				case n == 3:
+					b.WriteString("＊")
+				default:
+					b.WriteString(strings.Repeat("_", n))
+				}
+			}
+			return b.String()
+		})
+		result = append(result, rrrStatement{text: sentence, match: masked})
+	}
+	return result
+}
+
+func rrrRelevant(statement string) bool {
+	return strings.Contains(statement, "准备金率") || strings.Contains(statement, "定向降准")
+}
+
 func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 	body := doc.Find("#zoom")
 	if body.Length() != 1 {
@@ -171,7 +221,6 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 		}
 		base.PublishedAt, base.PublishedPrecision = strings.Replace(stamp, " ", "T", 1)+"+08:00", "second"
 	}
-	statements := rrrSentence.Split(text, -1)
 	// 央行2019年1月公告把总幅度写在前句，再在“其中”分句列出两次生效日及单次幅度。
 	// 把该规范格式拆成两个明确事件，避免把总幅度错误地记作单日调整。
 	if match := rrrPairedTranche.FindStringSubmatch(text); match != nil {
@@ -197,34 +246,62 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 			}
 		}
 	}
+	statements := rrrStatements(text)
+	// 先确定每句可用的生效日：明确日期优先；“自同日起”沿用前文最近的明确日期。
+	statementDates := make([]string, len(statements))
 	sharedDates := map[string]bool{}
-	for _, statement := range statements {
-		if !strings.Contains(statement, "存款准备金率") && !strings.Contains(statement, "定向降准") {
-			continue
-		}
-		if strings.Contains(statement, "分两次") {
-			continue
-		}
-		for _, match := range rrrEffectiveDate.FindAllStringSubmatch(statement, -1) {
+	lastDate := ""
+	for i, statement := range statements {
+		relevant := rrrRelevant(statement.match) && !strings.Contains(statement.match, "分两次") && !rrrPayInTranches.MatchString(statement.match)
+		matches := rrrEffectiveDate.FindAllStringSubmatch(statement.match, -1)
+		for j, match := range matches {
 			date, err := rrrDateValue(match, pubDate)
 			if err != nil {
-				return nil, err
+				if relevant {
+					return nil, err
+				}
+				continue
 			}
-			sharedDates[date] = true
+			if relevant {
+				sharedDates[date] = true
+			}
+			if j == 0 {
+				statementDates[i] = date
+			}
+			lastDate = date
+		}
+		if len(matches) == 0 && strings.Contains(statement.match, "同日起") && lastDate != "" {
+			statementDates[i] = "same:" + lastDate
+			if relevant {
+				sharedDates[lastDate] = true
+			}
 		}
 	}
 	var events []RRREvent
-	for _, statement := range statements {
-		if (!strings.Contains(statement, "存款准备金率") && !strings.Contains(statement, "定向降准")) || len(rrrMagnitude.FindAllString(statement, -1)) == 0 {
+	previousStart := -1
+	for i, statement := range statements {
+		s, orig := statement.match, statement.text
+		// 紧跟调整句、不含幅度的“某机构暂不上调”独立句是对上一句调整的豁免；
+		// 中间隔了其他说明句则不再回填，避免误挂到前文事件。
+		start := previousStart
+		previousStart = -1
+		if match := rrrStandaloneExemption.FindStringSubmatchIndex(s); match != nil && start >= 0 && len(rrrMagnitude.FindAllString(s, -1)) == 0 {
+			for j := start; j < len(events); j++ {
+				if events[j].Exclusions == "" {
+					events[j].Exclusions = orig[match[2]:match[3]]
+				}
+			}
+			continue
+		}
+		if !rrrRelevant(s) || len(rrrMagnitude.FindAllString(s, -1)) == 0 {
 			continue
 		}
 		effective, basis := "", "explicit-date"
-		if match := rrrEffectiveDate.FindStringSubmatch(statement); match != nil {
-			effective, err = rrrDateValue(match, pubDate)
-			if err != nil {
-				return nil, err
-			}
-		} else if strings.Contains(statement, "即日起") {
+		if date := statementDates[i]; strings.HasPrefix(date, "same:") {
+			effective, basis = strings.TrimPrefix(date, "same:"), "same-day-as-preceding-decision"
+		} else if date != "" {
+			effective = date
+		} else if strings.Contains(s, "即日起") {
 			effective, basis = pubDate.Format("20060102"), "immediate-on-publication-date"
 		} else if len(sharedDates) == 1 {
 			for date := range sharedDates {
@@ -239,7 +316,10 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 			event := base
 			event.EffectiveDate, event.EffectiveDateBasis = effective, basis
 			event.Scope, event.Additional, event.ScopeType = strings.Trim(scope, "，,：:"), additional, "targeted"
-			if event.Scope == "金融机构" || event.Scope == "金融机构人民币" {
+			if match := rrrScopeExclusion.FindStringSubmatch(event.Scope); match != nil {
+				event.Scope, event.Exclusions = match[1], match[2]
+			}
+			if rrrBroadScopes[event.Scope] {
 				event.ScopeType = "broad"
 			}
 			if event.Scope == "" {
@@ -248,24 +328,25 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 			event.ChangePPLower, event.ChangePPUpper, err = rrrChange(action, lower, upper)
 			return event, err
 		}
-		if match := rrrAdditionalChange.FindStringSubmatch(statement); match != nil {
-			baseline, baselineErr := strconv.ParseFloat(match[2], 64)
+		before := len(events)
+		if match := rrrAdditionalChange.FindStringSubmatchIndex(s); match != nil {
+			baseline, baselineErr := strconv.ParseFloat(s[match[4]:match[5]], 64)
 			if baselineErr != nil || len(events) == 0 || events[0].ScopeType != "broad" || events[0].ChangePPLower != events[0].ChangePPUpper || math.Abs(events[0].ChangePPLower+baseline) > 1e-8 {
 				return nil, fmt.Errorf("额外降准引用的全面降准幅度不一致")
 			}
-			event, err := makeEvent(rrrScopeBefore("对"+match[1]), "下调", match[3], "", true)
+			event, err := makeEvent(rrrScopeBefore("对"+orig[match[2]:match[3]]), "下调", s[match[6]:match[7]], "", true)
 			if err != nil {
 				return nil, err
 			}
 			events = append(events, event)
+			previousStart = before
 			continue // 基础降幅已在全面调整中保存，不再计为本机构的额外降幅。
 		}
-		before := len(events)
-		mainMatches := rrrMainChange.FindAllStringSubmatchIndex(statement, -1)
+		mainMatches := rrrMainChange.FindAllStringSubmatchIndex(s, -1)
 		subjects := 0
-		for _, subject := range rrrDirectSubject.FindAllString(statement, -1) {
-			if strings.Contains(subject, "加权平均") {
-				continue
+		for _, subject := range rrrDirectSubject.FindAllStringIndex(s, -1) {
+			if strings.Contains(s[subject[0]:subject[1]], "加权平均") || rrrUnquantified.MatchString(s[subject[1]:]) {
+				continue // “下调至农信社水平”等未给出百分点幅度的调整不生成事件。
 			}
 			subjects++
 		}
@@ -273,40 +354,104 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 			return nil, fmt.Errorf("准备金率直接调整幅度未完整识别")
 		}
 		for _, match := range mainMatches {
-			scope := statement[match[4]:match[5]]
-			prefix := statement[:match[0]]
-			if scope == "" {
+			scope := orig[match[4]:match[5]]
+			prefix := orig[:match[0]]
+			switch scope {
+			case "", "人民币":
 				scope = rrrScopeBefore(prefix)
+			case "其", "其人民币":
+				scope = ""
+				if found := rrrPronounScope.FindAllStringSubmatch(prefix, -1); len(found) > 0 {
+					scope = found[len(found)-1][1]
+				}
 			}
 			upper := ""
 			if match[8] >= 0 {
-				upper = statement[match[8]:match[9]]
+				upper = s[match[8]:match[9]]
 			}
-			event, err := makeEvent(scope, statement[match[2]:match[3]], statement[match[6]:match[7]], upper, strings.Contains(prefix, "额外"))
+			event, err := makeEvent(scope, s[match[2]:match[3]], s[match[6]:match[7]], upper, strings.Contains(prefix, "额外"))
 			if err != nil {
 				return nil, err
 			}
-			if exclusion := rrrExclusion.FindStringSubmatch(statement[match[1]:]); exclusion != nil {
+			if exclusion := rrrExclusion.FindStringSubmatch(orig[match[1]:]); exclusion != nil && event.Exclusions == "" {
 				event.Exclusions = exclusion[1]
+			} else if exemption := rrrTrailingExemption.FindStringSubmatchIndex(s[match[1]:]); exemption != nil && event.Exclusions == "" {
+				event.Exclusions = orig[match[1]+exemption[2] : match[1]+exemption[3]]
 			}
 			events = append(events, event)
 		}
-		for _, match := range rrrTargetChange.FindAllStringSubmatchIndex(statement, -1) {
-			prefix := statement[:match[0]]
+		// 早期公告存在“某机构存款准备金率下调X个百分点”的主谓倒装写法。
+		for _, match := range rrrReverseChange.FindAllStringSubmatchIndex(s, -1) {
+			scope := orig[match[2]:match[3]]
+			upper := ""
+			if match[8] >= 0 {
+				upper = s[match[8]:match[9]]
+			}
+			event, err := makeEvent(scope, s[match[4]:match[5]], s[match[6]:match[7]], upper, false)
+			if err != nil {
+				return nil, err
+			}
+			if strings.HasPrefix(scope, "其他") {
+				if except := rrrExceptClause.FindStringSubmatch(orig[:match[2]]); except != nil {
+					event.Exclusions = except[1]
+				}
+			}
+			events = append(events, event)
+		}
+		for _, match := range rrrPeerLevel.FindAllStringSubmatchIndex(s, -1) {
+			event, err := makeEvent(orig[match[2]:match[3]], "下调", s[match[4]:match[5]], "", true)
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, event)
+		}
+		for _, match := range rrrTargetChange.FindAllStringSubmatchIndex(s, -1) {
+			prefix := orig[:match[0]]
 			upper := ""
 			if match[4] >= 0 {
-				upper = statement[match[4]:match[5]]
+				upper = s[match[4]:match[5]]
 			}
-			event, err := makeEvent(rrrScopeBefore(prefix), "下调", statement[match[2]:match[3]], upper, strings.Contains(prefix, "额外"))
+			event, err := makeEvent(rrrScopeBefore(prefix), "下调", s[match[2]:match[3]], upper, strings.Contains(prefix, "额外"))
 			if err != nil {
 				return nil, err
 			}
 			events = append(events, event)
 		}
-		if strings.Contains(statement, "分两次") {
-			parts := rrrPhasedChange.FindAllStringSubmatch(statement, -1)
-			dates := rrrDate.FindAllStringSubmatch(statement, -1)
-			if len(events)-before != 1 || len(parts) != 1 || len(dates) != 2 || len(rrrMagnitude.FindAllString(statement, -1)) != 2 {
+		if payIn := rrrPayInTranches.FindStringSubmatch(s); payIn != nil {
+			// 2008年6月公告：总幅度1个百分点，于两个日期分别按0.5个百分点缴款。
+			if len(events)-before != 1 || len(rrrMagnitude.FindAllString(s, -1)) != 2 {
+				return nil, fmt.Errorf("分批缴款日期或幅度无法识别")
+			}
+			total := events[before]
+			action := "下调"
+			if total.ChangePPLower > 0 {
+				action = "上调"
+			}
+			lo, hi, err := rrrChange(action, payIn[3], "")
+			if err != nil || math.Abs(lo*2-total.ChangePPLower) > 1e-8 || total.ChangePPLower != total.ChangePPUpper {
+				return nil, fmt.Errorf("分批缴款幅度与总调整不一致")
+			}
+			first, err := rrrDateValue(rrrDate.FindStringSubmatch(payIn[1]), pubDate)
+			if err != nil {
+				return nil, err
+			}
+			day, _ := strconv.Atoi(payIn[2])
+			second := fmt.Sprintf("%s%02d", first[:6], day)
+			if _, err := time.Parse("20060102", second); err != nil || second <= first {
+				return nil, fmt.Errorf("分批缴款日期无效: %s", second)
+			}
+			events = events[:before]
+			for j, date := range []string{first, second} {
+				event := total
+				event.EffectiveDate, event.EffectiveDateBasis = date, "explicit-phased-dates"
+				event.ChangePPLower, event.ChangePPUpper = lo, hi
+				event.TrancheIndex, event.TrancheCount = j+1, 2
+				events = append(events, event)
+			}
+		} else if strings.Contains(s, "分两次") {
+			parts := rrrPhasedChange.FindAllStringSubmatch(s, -1)
+			dates := rrrDate.FindAllStringSubmatch(s, -1)
+			if len(events)-before != 1 || len(parts) != 1 || len(dates) != 2 || len(rrrMagnitude.FindAllString(s, -1)) != 2 {
 				return nil, fmt.Errorf("分批降准日期或幅度无法识别")
 			}
 			total := events[before]
@@ -315,7 +460,7 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 				return nil, fmt.Errorf("分批降准幅度与总调整不一致")
 			}
 			events = events[:before]
-			for i, date := range dates {
+			for j, date := range dates {
 				event := total
 				event.EffectiveDate, err = rrrDateValue(date, pubDate)
 				if err != nil {
@@ -323,12 +468,13 @@ func parseRRR(doc *goquery.Document, title string) ([]RRREvent, error) {
 				}
 				event.EffectiveDateBasis = "explicit-phased-dates"
 				event.ChangePPLower, event.ChangePPUpper = lo, hi
-				event.TrancheIndex, event.TrancheCount = i+1, 2
+				event.TrancheIndex, event.TrancheCount = j+1, 2
 				events = append(events, event)
 			}
-		} else if len(events)-before != len(rrrMagnitude.FindAllString(statement, -1)) {
+		} else if len(events)-before != len(rrrMagnitude.FindAllString(s, -1)) {
 			return nil, fmt.Errorf("准备金率调整语句未完整识别")
 		}
+		previousStart = before
 	}
 	if len(events) == 0 {
 		return nil, fmt.Errorf("准备金率决策公告未识别到调整")
