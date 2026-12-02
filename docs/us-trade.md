@@ -33,10 +33,10 @@ sec macro us real-trade --component services --no-cache
 | 分类 | 出口 | 进口 | 官方实际净出口 | 水平起点 |
 | --- | --- | --- | --- | --- |
 | 商品与服务合计 | [EXPGSC1](https://fred.stlouisfed.org/series/EXPGSC1) | [IMPGSC1](https://fred.stlouisfed.org/series/IMPGSC1) | [NETEXC](https://fred.stlouisfed.org/series/NETEXC) | 出口/进口 1947Q1；净出口 1970Q1 |
-| 商品 | [A253RX1Q020SBEA](https://fred.stlouisfed.org/series/A253RX1Q020SBEA) | [A255RX1Q020SBEA](https://fred.stlouisfed.org/series/A255RX1Q020SBEA) | 本次未采集，保持 null | 1970Q1 |
-| 服务 | [A646RX1Q020SBEA](https://fred.stlouisfed.org/series/A646RX1Q020SBEA) | [B656RX1Q020SBEA](https://fred.stlouisfed.org/series/B656RX1Q020SBEA) | 本次未采集，保持 null | 1970Q1 |
+| 商品 | [A253RX1Q020SBEA](https://fred.stlouisfed.org/series/A253RX1Q020SBEA) | [A255RX1Q020SBEA](https://fred.stlouisfed.org/series/A255RX1Q020SBEA) | BEA不发布，保持 null | 1970Q1 |
+| 服务 | [A646RX1Q020SBEA](https://fred.stlouisfed.org/series/A646RX1Q020SBEA) | [B656RX1Q020SBEA](https://fred.stlouisfed.org/series/B656RX1Q020SBEA) | BEA不发布，保持 null | 1970Q1 |
 
-季度合计实际净出口直接读取官方 `NETEXC`。本次没有采集商品、服务各自的官方实际净额，因此不生成这些分项净额。BEA 链式美元分项通常不具有可加性，不通过相加分项还原合计，也不将分项相减默认为官方实际净额。覆盖起点以前保留 `null`；返回的 `series` 分别列明每个已采集序列的有效起止期。
+季度合计实际净出口直接读取官方 `NETEXC`。BEA不发布商品、服务各自的NIPA实际净额（核验结论见下节），因此不生成这些分项净额。BEA 链式美元分项通常不具有可加性，不通过相加分项还原合计，也不将分项相减默认为官方实际净额。覆盖起点以前保留 `null`；返回的 `series` 分别列明每个已采集序列的有效起止期。
 
 月度与季度数据的单位相差 1000 倍，同时存在名义/实际、BOP/NIPA、非折年/折年的差异，不能直接拼接成单条序列，不能仅将月度加总后当成实际季度水平。
 
@@ -60,6 +60,13 @@ JSON 明确记录 `frequency`、`price_basis`、`accounting_basis`、`unit`、`r
 
 `provider/fred/testdata/us-trade-monthly.csv`、`us-trade-quarterly.csv` 是 2026-10-28 从上述 FRED 公开 CSV URL 获取的真实离线快照。网页缓存、CSV 与未来修订可能不同，测试按所存 CSV 原值校验。
 
+## 分项实际净额核验结论
+
+2026-12-01 核验（SEC-17）：
+
+- **NIPA季度口径：BEA不发布商品、服务分项实际净出口。** BEA公开的NIPA全量序列登记表 [`SeriesRegister.txt`](https://apps.bea.gov/national/Release/TXT/SeriesRegister.txt)（10752条序列）中，链式美元（`Chained Dollars`）口径的净出口只有三条：`A019RX`（商品与服务合计，即FRED `NETEXC`，表1.1.6第15行）、`AB63RX`（机动车净出口，表7.2.6B）、`Y975RX`（转口贸易商品净出口，表4.2.6B）。表1.1.6与4.2.6分别发布商品、服务的实际出口（`A253RX`、`A646RX`）与实际进口（`A255RX`、`B656RX`），但不发布二者的实际净额。链式美元不可加，分项相减不等于官方值，因此 `real-trade --component goods|services` 的 `balance` 永久保持 `null`，不再作为待采集项。
+- **月度Census口径：有官方商品实际差额，与NIPA口径不同。** Census/BEA月度贸易报告（FT-900）附表11 *Real U.S. Trade in Petroleum and Non-Petroleum Products by End-Use* 发布2017年链式美元、季调、**Census基础**（未作BOP调整）的商品实际出口、进口与差额（Balance），以及石油、非石油分项。完整历史自1994-01起，见 [realpetr.xlsx](https://www.census.gov/foreign-trade/statistics/historical/realpetr.xlsx)（另有PDF、XLS版本），免密公开。该序列是月度Census口径，不是NIPA季度折年水平，不能填入 `real-trade` 的商品净额，也不能与季度数据拼接；季末月份前五个月会随价格指数修订。服务没有对应的官方实际差额。接入需作为独立的月度命令或分类另行实现，见 TODO。
+
 ## 官方说明
 
 - [Census：季调名义历史数据与 1992 年起月度覆盖](https://www.census.gov/foreign-trade/statistics/historical/seas.html)
@@ -67,5 +74,7 @@ JSON 明确记录 `frequency`、`price_basis`、`accounting_basis`、`unit`、`r
 - [BEA：国际商品与服务贸易](https://www.bea.gov/data/intl-trade-investment/international-trade-goods-and-services)
 - [BEA：NIPA Handbook 第八章，净出口](https://www.bea.gov/resources/methodologies/nipa-handbook/pdf/chapter-08.pdf)
 - [BEA：链式美元定义及不可加性](https://www.bea.gov/help/glossary)
+- [BEA：NIPA序列登记表](https://apps.bea.gov/national/Release/TXT/SeriesRegister.txt)
+- [Census：FT-900月度报告（附表10、11为链式美元商品贸易）](https://www.census.gov/foreign-trade/Press-Release/current_press_release/index.html)
 
-本次范围包括月度名义合计/商品/服务出口、进口、官方差额，以及季度实际合计/商品/服务出口、进口、官方合计净出口。商品/服务实际官方净额、独立月度实际商品贸易、历史发布版本与逐期公布时间仍属后续范围；不以现有序列推造这些数据。
+本次范围包括月度名义合计/商品/服务出口、进口、官方差额，以及季度实际合计/商品/服务出口、进口、官方合计净出口。NIPA商品/服务实际净额经核验BEA不发布，不再列为后续范围；Census口径月度实际商品贸易（含官方差额）、历史发布版本与逐期公布时间仍属后续范围；不以现有序列推造这些数据。
