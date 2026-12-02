@@ -52,6 +52,9 @@ func TestColumnForCode(t *testing.T) {
 		// SZSE ChiNext
 		{"300750", "szse"},
 		{"301000", "szse"},
+		// HKEX
+		{"00700", "hke"},
+		{"09988", "hke"},
 		// short / default
 		{"6", "szse"},
 		{"", "szse"},

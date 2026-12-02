@@ -129,7 +129,7 @@ PB      = 不复权收盘价（港元） ÷ (每股净资产 × 汇率)
 
 按「一个栏目一个 PR」推进，每个 PR 同时覆盖 CLI、MCP 和 Desktop：
 
-1. **公告**：`cninfo` 支持港股证券列表（`hke_stock.json`）和 `column=hke` 查询，找不到 orgId 时报错；`sec announce HK00700`、`list_filings`、Desktop 公告栏目。
+1. **公告**（已完成）：`cninfo` 支持港股证券列表（`hke_stock.json`，缓存在 `~/.sec/cache/cninfo_hk_stocks.json`）和 `column=hke` 查询，缺少 orgId 时直接报错；`sec announcements HK00700`、`list_filings`、Desktop 公告栏目。
 2. **分红**：`eastmoney.GetHKDividends` 解析 `PLAN_EXPLAIN`；修复 `sec info HK00700 -d`；Desktop 分红栏目。
 3. **财报**：`eastmoney` 读取原币利润表、资产负债表和人民币现金流量表（反推汇率换回原币），按 `REPORT` 标注期间和财年；`sec financials HK00700`、`get_financials`、Desktop 财报栏目（标明列报币种和会计准则）。
 4. **估值**：依赖 2、3 和现有汇率接口，先做 PE、PB、股息率历史分位，DCF 和相对估值按上面的边界逐步放开；`sec valuation HK00700`、`get_valuation`、Desktop 估值栏目。

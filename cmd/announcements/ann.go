@@ -18,14 +18,14 @@ func NewAnnouncementsCLI() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:               "announcements",
 		Aliases:           []string{"ann"},
-		Short:             "Show company announcements from CNINFO",
+		Short:             "Show A-share and HK company announcements from CNINFO",
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 		RunE:              runAnnouncements,
 	}
 	cmd.Flags().BoolP("debug", "D", false, "Enable debug mode")
-	cmd.Flags().StringP("type", "t", "", "Filter by type: annual, halfyear, q1, q3")
+	cmd.Flags().StringP("type", "t", "", "Filter by type: annual, halfyear, q1, q3 (A-share only)")
 	cmd.Flags().Bool("latest", false, "Show latest market-wide announcements (no stock filter)")
 	cmd.Flags().IntP("page", "p", 1, "Page number")
 	cmd.Flags().Bool("json", false, "Output JSON")
@@ -94,6 +94,9 @@ func runAnnouncements(cmd *cobra.Command, args []string) error {
 		}
 		sec := secs[0]
 		secName = sec.Name
+		if typeStr, _ := cmd.Flags().GetString("type"); typeStr != "" && cninfo.IsHKCode(sec.Code) {
+			return fmt.Errorf("港股公告没有类别，不支持 --type，请去掉 --type 查看全部公告")
+		}
 
 		orgID, _, err := cninfo.LookupOrgID(cmd.Context(), sec.Code)
 		if err != nil {

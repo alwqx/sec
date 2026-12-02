@@ -112,3 +112,21 @@ func TestFinancialsCancelIsNotAFailure(t *testing.T) {
 	root.SetArgs([]string{"financials", "600036"})
 	require.NoError(t, root.ExecuteContext(ctx), "按 Ctrl-C 取消不是报表失败")
 }
+
+// 巨潮能查到港股 orgId 后，只支持 A 股的增减持和年报下载要在查询前拦住港股，
+// 不能返回误导性的空结果或“港股公告不支持按类别筛选”。
+func TestAShareOnlyAnnouncementCommandsRejectHK(t *testing.T) {
+	for _, args := range [][]string{{"insider", "HK00700"}, {"annual-report", "HK00700"}} {
+		t.Run(args[0], func(t *testing.T) {
+			defer gock.Off()
+			gock.DisableNetworking()
+			defer gock.EnableNetworking()
+			mockSearch(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,ESG,,,";`)
+			_, err := runText(t, args...)
+			require.ErrorContains(t, err, "港股")
+			require.ErrorContains(t, err, "sec announcements HK00700")
+			require.True(t, gock.IsDone())
+			require.False(t, gock.HasUnmatchedRequest(), "不查巨潮")
+		})
+	}
+}

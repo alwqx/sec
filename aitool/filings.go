@@ -27,13 +27,13 @@ const filingsSchema = `{
   "properties": {
     "code": {
       "type": "string",
-      "description": "一只 A 股或美股的代码或名称，最好用 search_security 返回的 ex_code，如 SH600519、$AAPL。不支持港股、基金和指数",
+      "description": "一只 A 股、港股或美股的代码或名称，最好用 search_security 返回的 ex_code，如 SH600519、HK00700、$AAPL。不支持基金和指数",
       "minLength": 1
     },
     "category": {
       "type": "string",
       "enum": ["annual", "halfyear", "q1", "q3"],
-      "description": "只用于 A 股：annual 年报、halfyear 半年报、q1 一季报、q3 三季报。不传时列出全部公告"
+      "description": "只用于 A 股：annual 年报、halfyear 半年报、q1 一季报、q3 三季报。不传时列出全部公告。港股公告没有类别，不能用"
     },
     "forms": {
       "type": "array",
@@ -59,13 +59,13 @@ const filingsSchema = `{
   "additionalProperties": false
 }`
 
-// FilingsTool 返回 list_filings：A 股的巨潮资讯公告和美股的 SEC 申报列表。
+// FilingsTool 返回 list_filings：A 股、港股的巨潮资讯公告和美股的 SEC 申报列表。
 func FilingsTool() Tool {
 	return Tool{
 		Name: "list_filings",
-		Description: "列出一只 A 股在巨潮资讯的公告，或一只美股在 SEC EDGAR 的申报，按日期从新到旧：日期、标题和原文链接，最多 20 条。" +
-			"美股另带申报类型和报告期，A 股没有类型字段，可以看标题。只有标题和链接，不含正文。A 股可以用 category 只看定期报告，美股可以用 forms 只看某类申报（如 10-K、8-K），两者都可以用 begin、end 限定日期。" +
-			"不支持港股、基金和指数。",
+		Description: "列出一只 A 股或港股在巨潮资讯的公告，或一只美股在 SEC EDGAR 的申报，按日期从新到旧：日期、标题和原文链接，最多 20 条。" +
+			"美股另带申报类型和报告期，A 股和港股没有类型字段，可以看标题。只有标题和链接，不含正文。A 股可以用 category 只看定期报告，美股可以用 forms 只看某类申报（如 10-K、8-K），都可以用 begin、end 限定日期；港股不能按类别筛选。" +
+			"不支持基金和指数。",
 		InputSchema: json.RawMessage(filingsSchema),
 		Call:        callFilings,
 	}
@@ -82,8 +82,8 @@ type filingsInput struct {
 
 // filingItem 是一条公告或申报。
 type filingItem struct {
-	Date       string `json:"date"`                  // 公告日或申报日，北京时间（A 股）或美东时间（美股）
-	Title      string `json:"title"`                 // A 股是公告标题，美股是申报类型的中文说明（8-K 带事项）
+	Date       string `json:"date"`                  // 公告日或申报日，北京时间（A 股、港股）或美东时间（美股）
+	Title      string `json:"title"`                 // A 股、港股是公告标题，美股是申报类型的中文说明（8-K 带事项）
 	Form       string `json:"form,omitempty"`        // 只有美股：SEC 申报类型，如 10-K
 	ReportDate string `json:"report_date,omitempty"` // 只有美股：报告期末，8-K 等没有报告期时省略
 	URL        string `json:"url"`
@@ -93,7 +93,7 @@ type filingsData struct {
 	ExCode  string       `json:"ex_code"`
 	Name    string       `json:"name"`
 	Results []filingItem `json:"results"` // 从新到旧
-	// Total 只有 A 股：巨潮资讯符合条件的公告总数，大于 len(results) 时只列了最近几条。
+	// Total 只有 A 股、港股：巨潮资讯符合条件的公告总数，大于 len(results) 时只列了最近几条。
 	Total *int `json:"total,omitempty"`
 }
 
@@ -131,7 +131,7 @@ func callFilings(ctx context.Context, input json.RawMessage) (*Result, error) {
 	}
 	code := strings.TrimSpace(in.Code)
 	if code == "" {
-		return nil, Inputf("code 不能为空，请给出一只 A 股或美股的代码或名称")
+		return nil, Inputf("code 不能为空，请给出一只 A 股、港股或美股的代码或名称")
 	}
 	limit := defaultFilings
 	if in.Limit != nil {
@@ -175,7 +175,7 @@ func callFilings(ctx context.Context, input json.RawMessage) (*Result, error) {
 		}
 	}
 	if !filingsSupported(sec) {
-		return nil, Inputf("%s 暂不支持公告和申报，只支持 A 股和美股的公司", securityLabel(sec.ExCode, sec.Name))
+		return nil, Inputf("%s 暂不支持公告和申报，只支持 A 股、港股和美股的公司", securityLabel(sec.ExCode, sec.Name))
 	}
 	us := strings.HasPrefix(sec.ExCode, "$")
 	if us && category != "" {
@@ -184,18 +184,22 @@ func callFilings(ctx context.Context, input json.RawMessage) (*Result, error) {
 	if !us && len(forms) > 0 {
 		return nil, Inputf("forms 只用于美股，A 股请用 category（annual、halfyear、q1、q3）")
 	}
+	if types.IsHCode(sec.ExCode) && category != "" {
+		return nil, Inputf("港股公告没有类别，不能用 category，可以看标题或用 begin、end 限定日期")
+	}
 	if us {
 		return listSECFilings(ctx, sec, forms, begin, end, limit)
 	}
 	return listAnnouncements(ctx, sec, category, begin, end, limit)
 }
 
-// filingsSupported 判断是不是 A 股或美股的公司：基金、指数和港股没有公告或申报列表。
+// filingsSupported 判断是不是 A 股、港股或美股的公司：基金和指数没有公告或申报列表。
+// 港股只有 5 位数字代码的公司在巨潮资讯有公告。
 func filingsSupported(sec *sina.BasicSecurity) bool {
 	if sec.SecurityType != types.SecurityTypeStock {
 		return false
 	}
-	return strings.HasPrefix(sec.ExCode, "$") || types.IsACode(sec.ExCode)
+	return strings.HasPrefix(sec.ExCode, "$") || types.IsACode(sec.ExCode) || types.IsHCode(sec.ExCode) && cninfo.IsHKCode(sec.Code)
 }
 
 // filingsRange 解析日期，空字符串表示不限。只给开始日期时结束日期是今天。

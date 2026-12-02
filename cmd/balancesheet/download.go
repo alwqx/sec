@@ -48,6 +48,10 @@ func BalanceSheetDownloadHandler(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	sec := secs[0]
+	// 港股公告没有年报类别，巨潮能查到港股 orgId 后要在这里拦住，保持“仅支持A股”的提示。
+	if cninfo.IsHKCode(sec.Code) {
+		return fmt.Errorf("年报下载仅支持A股，%s 是港股，可以用 sec announcements %s 查看公告", sec.Name, sec.ExCode)
+	}
 
 	// Look up orgId from CNINFO
 	orgID, cnName, err := cninfo.LookupOrgID(cmd.Context(), sec.Code)
