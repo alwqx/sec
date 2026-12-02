@@ -46,7 +46,8 @@ const (
 	publisherTreasuryBFS = "美国财政部财政服务局（Bureau of the Fiscal Service）"
 	publisherUSTreasury  = "美国财政部（U.S. Department of the Treasury）"
 
-	distributorFRED = "圣路易斯联储 FRED"
+	distributorFRED        = "圣路易斯联储 FRED"
+	distributorPhillyRTDSM = "费城联邦储备银行实时数据集（Philadelphia Fed RTDSM）"
 
 	// 版权、使用条款与引用声明（经逐源核对）
 	copyrightNBS              = "国家统计局公开统计数据；引用须注明来源为国家统计局（www.stats.gov.cn），不得曲解或修改原意。"
@@ -59,6 +60,7 @@ const (
 	copyrightMOFCOM           = "商务部公开统计数据；引用须注明来源为中华人民共和国商务部（data.mofcom.gov.cn）。"
 	copyrightPublicDomain     = "Public Domain: Citation Requested"
 	copyrightBLS              = "Public Domain: Citation Requested. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov."
+	copyrightBLSViaRTDSM      = "BLS original values are Public Domain: Citation Requested. Release vintages compiled by the Federal Reserve Bank of Philadelphia Real-Time Data Set for Macroeconomists; cite Croushore and Stark (2001), Journal of Econometrics 105."
 	copyrightNYFed            = "© Federal Reserve Bank of New York. Content from the New York Fed subject to the Terms of Use at newyorkfed.org."
 	copyrightNAR              = "Copyright, 2016, National Association of Realtors. FRED: Reprinted with permission. Copyrighted: Citation Required."
 )
@@ -88,6 +90,9 @@ var (
 	attrBLSCPI = attribution{publisher: publisherBLS, sourceURL: "https://www.bls.gov/cpi/", copyright: copyrightBLS}
 	attrBLSCES = attribution{publisher: publisherBLS, sourceURL: "https://www.bls.gov/ces/", copyright: copyrightBLS}
 	attrBLSCPS = attribution{publisher: publisherBLS, sourceURL: "https://www.bls.gov/cps/", copyright: copyrightBLS}
+
+	// US: BLS历次公布值，经费城联储RTDSM整理分发
+	attrBLSCESReleases = attribution{publisher: publisherBLS, distributor: distributorPhillyRTDSM, sourceURL: "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/employ", copyright: copyrightBLSViaRTDSM}
 
 	// US: FRED 分发（保留真实编制机构与官方说明页）
 	attrUSGDP                 = attribution{publisher: publisherBEA, distributor: distributorFRED, sourceURL: "https://www.bea.gov/data/gdp/gross-domestic-product", copyright: copyrightPublicDomain}

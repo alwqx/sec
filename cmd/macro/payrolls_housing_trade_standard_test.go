@@ -150,3 +150,58 @@ func TestPayrollsHousingTradeStandardErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestPayrollsReleasesStandardAndTable(t *testing.T) {
+	defer gock.Off()
+	raw, err := os.ReadFile("../../provider/bls/testdata/payrolls-2024-2026.json")
+	require.NoError(t, err)
+	workbook, err := os.ReadFile("../../provider/bls/testdata/philadelphiafed-employ-releases.xlsx")
+	require.NoError(t, err)
+	gock.New("https://api.bls.gov").Post("/publicAPI/v1/timeseries/data/").Reply(200).BodyString(string(raw))
+	gock.New("https://www.philadelphiafed.org").Get("/-/media/frbp/assets/surveys-and-data/real-time-data/data-files/xlsx/employ_level_first_second_third.xlsx").Reply(200).Body(bytes.NewReader(workbook))
+	cmd := NewMacroCLI()
+	cmd.SetArgs([]string{"us", "payrolls", "--begin", "202501", "--end", "202609", "--no-cache", "--releases", "--standard-json"})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	require.NoError(t, cmd.Execute())
+	var result macrodata.Dataset
+	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	require.Len(t, result.Series, 5)
+	require.Len(t, result.Observations, 21*5)
+	byKey := map[string]macrodata.Observation{}
+	for _, o := range result.Observations {
+		byKey[o.SeriesID+"@"+o.Period] = o
+	}
+	for _, s := range result.Series[2:] {
+		require.Equal(t, "official", s.ValueOrigin)
+		require.Equal(t, "jobs_thousand", s.Unit)
+		require.Contains(t, s.Distributor, "RTDSM")
+	}
+	first := byKey["us.payrolls.monthly_change_first_release@202609"]
+	require.Equal(t, 29.0, *first.Value)
+	require.Equal(t, "first_release", first.DataVersion)
+	require.Equal(t, "29.0000", *first.RawValue)
+	second := byKey["us.payrolls.monthly_change_second_release@202609"]
+	require.Equal(t, 60.0, *second.Value)
+	third := byKey["us.payrolls.monthly_change_third_release@202609"]
+	require.Nil(t, third.Value)
+	require.Nil(t, third.RawValue, "#N/A不作为原始数值")
+	require.Equal(t, "missing", third.Status)
+	require.Equal(t, "release_not_in_archive", *third.MissingReason)
+	require.Nil(t, byKey["us.payrolls.monthly_change_first_release@202510"].Value)
+	require.Equal(t, 143.0, *byKey["us.payrolls.monthly_change_first_release@202501"].Value)
+	require.True(t, gock.IsDone())
+
+	gock.New("https://api.bls.gov").Post("/publicAPI/v1/timeseries/data/").Reply(200).BodyString(string(raw))
+	gock.New("https://www.philadelphiafed.org").Get("/-/media/frbp/assets/surveys-and-data/real-time-data/data-files/xlsx/employ_level_first_second_third.xlsx").Reply(200).Body(bytes.NewReader(workbook))
+	cmd = NewMacroCLI()
+	cmd.SetArgs([]string{"us", "payrolls", "--begin", "202501", "--end", "202609", "--no-cache", "--releases"})
+	out.Reset()
+	cmd.SetOut(&out)
+	require.NoError(t, cmd.Execute())
+	text := out.String()
+	require.Contains(t, text, "首次公布")
+	require.Contains(t, text, "公布值来源：费城联储实时数据集（RTDSM）")
+	require.Contains(t, text, "196411至202610")
+	require.True(t, gock.IsDone())
+}
