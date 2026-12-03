@@ -457,9 +457,21 @@ export interface MacroObservation {
   preliminary?: boolean; derived_from_preliminary?: boolean; base?: MacroBase | null
   published_date?: string | null; published_at?: string | null; break_note?: string; note?: string; source?: string | null; raw_value?: string | null
 }
+export interface MacroSummaryPoint {
+  period: string; event_id?: string; value: number | null; preliminary?: boolean; derived_from_preliminary?: boolean
+}
+export interface MacroSummaryChange {
+  base: MacroSummaryPoint | null; change: number | null; change_unit?: string; percent?: number; basis_points?: number
+  derived_from_preliminary?: boolean; reason?: string; reason_text?: string; note?: string
+}
+export interface MacroSeriesSummary {
+  series_id: string; frequency: string; change_kind: 'level' | 'rate' | 'index_points'; window: string; window_label: string
+  latest: MacroSummaryPoint | null; previous: MacroSummaryChange; recent: MacroSummaryChange; notes?: string[]
+}
 export interface MacroDataset {
   begin: string; end: string; stale?: boolean; series: MacroSeries[]; observations: MacroObservation[]
   events?: Record<string, unknown>[]; policy_events?: Record<string, unknown>[]
+  summary?: MacroSeriesSummary[]
 }
 
 export interface FxObservation {

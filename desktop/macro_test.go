@@ -53,6 +53,9 @@ func TestMacroData(t *testing.T) {
 	require.Contains(t, dataset, "series")
 	require.Contains(t, string(dataset["series"]), "美国财政部")
 	require.Contains(t, string(dataset["observations"]), "us.treasury.10y.yield")
+	// 页面展示后端计算的前值与近期变化。
+	require.Contains(t, dataset, "summary")
+	require.Contains(t, string(dataset["summary"]), `"series_id":"us.treasury.10y.yield"`)
 
 	// 删除 original 后，NAR 成屋销售等带版权序列仍完整保留真实发布机构、分发渠道与版权声明。
 	housingCSV, err := os.ReadFile("../provider/fred/testdata/us-housing-sales.csv")

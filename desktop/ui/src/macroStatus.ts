@@ -1,4 +1,4 @@
-import type { MacroIndicator, MacroObservation, MacroSeries } from './types'
+import type { MacroIndicator, MacroObservation, MacroSeries, MacroSummaryChange, MacroSummaryPoint } from './types'
 
 const missingLabels: Record<string, string> = {
   source_value_missing: '官方未公布', current_value_missing: '当期值缺失', source_series_unavailable: '当期目录没有此序列', report_not_found: '未检索到报告',
@@ -309,4 +309,36 @@ export function resolveIndicatorRange(
     }
   }
   return { ok: true, begin, end, notice: notices.join('；') }
+}
+
+const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString('zh-CN', { maximumFractionDigits: 4 })}`
+
+// summaryValueText 显示摘要引用的一期数值，缺失时不显示为 0。
+export function summaryValueText(point?: MacroSummaryPoint | null): string {
+  if (!point || point.value === null) return '—'
+  const text = point.value.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  return point.preliminary || point.derived_from_preliminary ? `${text}（初）` : text
+}
+
+// summaryChangeText 显示后端计算的变化量：利率与百分比类为百分点和基点，水平值附涨跌幅，指数为点数；不计算时显示原因。
+export function summaryChangeText(change?: MacroSummaryChange | null): string {
+  if (!change) return '—'
+  if (change.change === null) return `不计算：${change.reason_text || change.reason || '原因未知'}`
+  let text = signed(change.change)
+  switch (change.change_unit) {
+    case 'percentage_points':
+      text += ' 百分点'
+      if (change.basis_points !== undefined) text += `（${signed(change.basis_points)}bp）`
+      break
+    case 'basis_points':
+      text += 'bp'
+      break
+    case 'index_points':
+      text += ' 点'
+      break
+    default:
+      if (change.percent !== undefined) text += `（${signed(change.percent)}%）`
+  }
+  if (change.derived_from_preliminary) text += '（含初步值）'
+  return text
 }

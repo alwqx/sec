@@ -1,11 +1,16 @@
 package macro
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -57,6 +62,7 @@ func TestIndicatorsMatchCommands(t *testing.T) {
 			require.Equal(t, indicator.Command, command.Name())
 			require.Equal(t, indicator.Category, command.GroupID)
 			require.NotNil(t, command.Flags().Lookup("standard-json"), indicator.Command)
+			require.NotNil(t, command.Flags().Lookup("summary"), "%s %s 必须支持 --summary", region, indicator.Command)
 			require.NotNil(t, command.Flags().Lookup("refresh"), "%s %s 必须支持 --refresh", region, indicator.Command)
 			require.NotNil(t, command.Flags().Lookup("no-cache"), "%s %s 必须支持 --no-cache", region, indicator.Command)
 			for _, option := range indicator.Options {
@@ -69,6 +75,9 @@ func TestIndicatorsMatchCommands(t *testing.T) {
 			}
 		}
 		for _, command := range parent.Commands() {
+			if command.Name() == "overview" {
+				continue
+			}
 			require.True(t, listed[command.Name()], "%s %s 不在指标清单内", region, command.Name())
 		}
 	}
@@ -115,6 +124,35 @@ func TestExportRejectsUnlistedQuery(t *testing.T) {
 	}
 }
 
+func TestExportSummary(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defer gock.Off()
+	mockUSTreasuryYear("2026", 200, usTreasuryFeed)
+	raw, err := Export(context.Background(), ExportQuery{Region: "us", Command: "treasury", Begin: "20260101", End: "20260131", Summary: true})
+	require.NoError(t, err)
+	var dataset macrodata.Dataset
+	require.NoError(t, json.Unmarshal(raw, &dataset))
+	require.Len(t, dataset.Summary, len(dataset.Series))
+	for _, summary := range dataset.Summary {
+		require.Equal(t, "daily", summary.Frequency)
+		require.Equal(t, macrodata.ChangeRate, summary.ChangeKind)
+	}
+
+	// 不请求时不输出 summary。
+	raw, err = Export(context.Background(), ExportQuery{Region: "us", Command: "treasury", Begin: "20260101", End: "20260131"})
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), `"summary"`)
+}
+
+func TestSummaryFlagRequiresStandardJSON(t *testing.T) {
+	root := NewMacroCLI()
+	root.SetArgs([]string{"us", "treasury", "--summary"})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	err := root.Execute()
+	require.ErrorContains(t, err, "--summary 需要与 --standard-json 一起使用")
+}
+
 // 未列入清单的选项不会传给命令。
 func TestExportIgnoresUnlistedOptions(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -123,4 +161,63 @@ func TestExportIgnoresUnlistedOptions(t *testing.T) {
 	raw, err := Export(context.Background(), ExportQuery{Region: "us", Command: "treasury", Begin: "20260101", End: "20260131", Options: map[string]string{"json": "true"}})
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `"schema_version"`)
+}
+
+// 请求摘要且未指定 --begin 时，周度指标默认区间也能算出近13周变化（命令自身默认只取 12 个周六）。
+func TestSummaryDefaultRangeCoversWeeklyWindow(t *testing.T) {
+	defer gock.Off()
+	raw, err := os.ReadFile("../../provider/fred/testdata/jobless-claims.csv")
+	require.NoError(t, err)
+	gock.New("https://fred.stlouisfed.org").Get("/graph/fredgraph.csv").MatchParam("id", "ICSA,CCSA").Reply(200).BodyString(string(raw))
+	root := NewMacroCLI()
+	root.SetArgs([]string{"us", "initial-claims", "--end", "20261017", "--standard-json", "--summary", "--no-cache"})
+	var out bytes.Buffer
+	root.SetOut(&out)
+	require.NoError(t, root.Execute())
+	var dataset macrodata.Dataset
+	require.NoError(t, json.Unmarshal(out.Bytes(), &dataset))
+	require.Equal(t, "20260609", dataset.Begin)
+	found := false
+	for _, summary := range dataset.Summary {
+		if summary.Latest == nil || summary.Latest.Period != "20261017" {
+			continue
+		}
+		found = true
+		require.Equal(t, "20260718", summary.Recent.Base.Period, summary.SeriesID)
+		require.NotNil(t, summary.Recent.Change, "%s %s", summary.SeriesID, summary.Recent.ReasonText)
+	}
+	require.True(t, found)
+}
+
+func TestWidenSummaryBegin(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	find := func(args ...string) *cobra.Command {
+		command, _, err := NewMacroCLI().Find(args)
+		require.NoError(t, err)
+		return command
+	}
+	for _, args := range [][]string{{"cn", "treasury"}, {"us", "treasury"}, {"us", "effr"}, {"us", "debt"}, {"us", "debt-cash"}, {"us", "continued-claims"}} {
+		command := find(args...)
+		require.NoError(t, widenSummaryBegin(command, now))
+		begin, _ := command.Flags().GetString("begin")
+		require.Equal(t, "20260726", begin, args)
+	}
+	// 显式 --end 时从截至日往前推。
+	command := find("cn", "treasury")
+	require.NoError(t, command.Flags().Set("end", "20260630"))
+	require.NoError(t, widenSummaryBegin(command, now))
+	begin, _ := command.Flags().GetString("begin")
+	require.Equal(t, "20260220", begin)
+	// 用户给出 --begin 时不改动。
+	command = find("us", "effr")
+	require.NoError(t, command.Flags().Set("begin", "20261101"))
+	require.NoError(t, widenSummaryBegin(command, now))
+	begin, _ = command.Flags().GetString("begin")
+	require.Equal(t, "20261101", begin)
+	// 月度、季度、事件型沿用命令默认值。
+	for _, args := range [][]string{{"cn", "cpi"}, {"us", "gdp"}, {"us", "target-rate"}, {"us", "auctions"}, {"cn", "reverse-repo-history"}} {
+		command := find(args...)
+		require.NoError(t, widenSummaryBegin(command, now))
+		require.False(t, command.Flags().Lookup("begin").Changed, args)
+	}
 }
