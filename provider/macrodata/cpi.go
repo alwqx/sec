@@ -33,6 +33,9 @@ func CPI(result *bls.CPIResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(result.Batches) > 0 {
+		d.fetchedAt = result.Batches[len(result.Batches)-1].FetchedAt
+	}
 	specs := []struct {
 		key, measure, id, adjustment string
 		derived                      bool
@@ -99,5 +102,5 @@ func CPI(result *bls.CPIResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

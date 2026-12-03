@@ -36,6 +36,9 @@ func EFFR(result *nyfed.EFFRResult) (*Dataset, error) {
 		if item.EffectiveDate < "2016-03-01" {
 			method = "broker-volume-weighted-mean"
 		}
+		effrBreaks := []SeriesBreak{
+			{Period: "20160301", Kind: "methodology_change", Comparable: false, Summary: "2016年3月1日起EFFR计算方法由经纪商交易量加权均值切换为FR 2420交易量加权中位数，前后分列序列"},
+		}
 		for _, spec := range []struct {
 			measure, unit string
 			value         *float64
@@ -43,7 +46,7 @@ func EFFR(result *nyfed.EFFRResult) (*Dataset, error) {
 			{"rate", "percent", &item.RatePercent}, {"previous_observation_change", "basis_points", item.ChangeBasisPoints},
 		} {
 			id := "us.effr." + method + "." + spec.measure
-			s := attrUSEFFR.apply(Series{ID: id, Indicator: "effr", Measure: spec.measure, Unit: spec.unit, Frequency: "daily", PeriodBasis: "overnight-transaction-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: item.Methodology})
+			s := attrUSEFFR.apply(Series{ID: id, Indicator: "effr", Measure: spec.measure, Unit: spec.unit, Frequency: "daily", PeriodBasis: "overnight-transaction-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: item.Methodology, Breaks: effrBreaks, stalenessExempt: method != "fr2420-volume-weighted-median"})
 			o := Observation{SeriesID: id, Period: date.Format("20060102"), Value: spec.value, SourceSeriesID: result.SeriesID, Source: text(result.SourceURL), FetchedAt: timestamp(item.FetchedAt), PublishedAt: item.PublishedAt, RevisionIndicator: item.RevisionIndicator, DataVersion: "current_visible_revision"}
 			reason := "previous_observation_missing"
 			if spec.measure == "previous_observation_change" {
@@ -81,5 +84,5 @@ func EFFR(result *nyfed.EFFRResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

@@ -89,7 +89,7 @@ func TargetRate(result *federalreserve.TargetRateResult) (*Dataset, error) {
 		}
 		previous = event
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // validateTargetEvent 同时用于窗口内事件和区间前基准，后者也会进入base和original。

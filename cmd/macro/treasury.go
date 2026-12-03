@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/alwqx/sec/provider/chinabond"
 	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -20,9 +22,20 @@ func newTreasuryCLI() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		cacheDir := ""
+		noCache, _ := cmd.Flags().GetBool("no-cache")
+		if !noCache {
+			cacheDir, err = utils.SecDir("cache", "chinabond")
+			if err != nil {
+				slog.Warn("创建中债缓存目录失败，降级为无缓存模式", "error", err)
+				cacheDir = ""
+			}
+		}
+		client := chinabond.NewClient(cacheDir)
+		client.Refresh, _ = cmd.Flags().GetBool("refresh")
 		start, _ := time.Parse("20060102", begin)
 		finish, _ := time.Parse("20060102", end)
-		result, err := chinabond.GetChinaBond(cmd.Context(), &chinabond.GetChinaBondReq{
+		result, err := client.GetChinaBond(cmd.Context(), &chinabond.GetChinaBondReq{
 			Start: start.Format("2006-01-02"), End: finish.Format("2006-01-02"),
 		})
 		if err != nil {
@@ -30,7 +43,11 @@ func newTreasuryCLI() *cobra.Command {
 		}
 		standard, _ := cmd.Flags().GetBool("standard-json")
 		if standard {
-			dataset, err := macrodata.CNTreasury(result, chinabond.HistoryQueryURL, time.Now(), begin, end)
+			source := result.SourceURL
+			if source == "" {
+				source = chinabond.HistoryQueryURL
+			}
+			dataset, err := macrodata.CNTreasury(result, source, result.FetchedAt, begin, end)
 			return writeDataset(cmd, dataset, err)
 		}
 		if err := chinabond.ValidateTableYields(result); err != nil {
@@ -47,6 +64,8 @@ func newTreasuryCLI() *cobra.Command {
 	command.Flags().StringP("begin", "b", "", "开始日期 YYYYMMDD，默认截至日前29天，最早20060301")
 	command.Flags().StringP("end", "e", "", "截至日期 YYYYMMDD，默认北京时间今天；单次区间小于一年")
 	command.Flags().Bool("json", false, "输出中债原始字段 JSON")
+	command.Flags().Bool("refresh", false, "重新采集并更新缓存")
+	command.Flags().Bool("no-cache", false, "不读写磁盘缓存")
 	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留全部关键期限和原文")
 	command.Flags().BoolP("debug", "D", false, "显示调试日志")
 	return command

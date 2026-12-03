@@ -13,7 +13,15 @@ import (
 
 type LoanRequest struct{ Begin, End string }
 
-func (r LoanRequest) Validate() error { return FinancingRequest(r).Validate() }
+func (r LoanRequest) Validate() error {
+	if err := FinancingRequest(r).Validate(); err != nil {
+		return err
+	}
+	if r.Begin < "202001" {
+		return fmt.Errorf("人民币贷款结构查询支持自 202001 起")
+	}
+	return nil
+}
 
 type LoanComponent struct {
 	Key                    string   `json:"key"`

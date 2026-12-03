@@ -1,7 +1,22 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { macroCatalog, macroData } from '../api'
 import { useResource } from '../hooks/useResource'
-import { isRestrictedCopyright, observationStatus, preliminaryLabel, seriesAttribution, seriesPublisherShort } from '../macroStatus'
+import {
+  computeQuickRange,
+  formatMacroPeriod,
+  hasNonComparableBreak,
+  isRestrictedCopyright,
+  observationNoteText,
+  observationStatus,
+  preliminaryLabel,
+  resolveIndicatorRange,
+  seriesAttribution,
+  seriesBasisDetail,
+  seriesBasisSummary,
+  seriesPublisherShort,
+  staleNotice,
+  toInputPeriod,
+} from '../macroStatus'
 import type { MacroCatalog, MacroDataset, MacroIndicator, MacroObservation, MacroSeries } from '../types'
 import Bond from './Bond'
 import BondChart from './BondChart'
@@ -47,27 +62,6 @@ function eventText(data: MacroDataset, id?: string) {
 // 月份用文本框：WKWebView 不支持 type="month"。命令使用 YYYYMM、YYYYQ1、YYYYMMDD。
 const inputType = { month: 'text', date: 'date', quarter: 'text' } as const
 const placeholders = { month: '2026-01', date: undefined, quarter: '2026Q1' } as const
-const periodFormats = {
-  month: { pattern: /^\d{4}(0[1-9]|1[0-2])$/, message: '月份格式为 2026-01' },
-  quarter: { pattern: /^\d{4}Q[1-4]$/, message: '季度格式为 2026Q1' },
-  date: { pattern: /^\d{8}$/, message: '日期格式为 2026-01-31' },
-} as const
-function toInput(period: MacroIndicator['period'], value: string) {
-  if (period === 'month' && value.length === 6) return `${value.slice(0, 4)}-${value.slice(4)}`
-  if (period === 'date' && value.length === 8) return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6)}`
-  return value
-}
-const toQuery = (value: string) => value.trim().replace(/-/g, '').toUpperCase()
-
-// 从 anchor（YYYYMMDD）或今天往前推算开始所属期。
-function periodBefore(period: MacroIndicator['period'], days: number, anchor?: string) {
-  const end = anchor ? Date.UTC(+anchor.slice(0, 4), +anchor.slice(4, 6) - 1, +anchor.slice(6, 8)) : Date.now()
-  const date = new Date(end - days * 86400000)
-  const iso = date.toISOString().slice(0, 10)
-  if (period === 'date') return toQuery(iso)
-  if (period === 'month') return iso.slice(0, 7).replace('-', '')
-  return `${iso.slice(0, 4)}Q${Math.floor(date.getUTCMonth() / 3) + 1}`
-}
 const quickRanges = {
   date: [[30, '近1个月'], [90, '近3个月'], [365, '近1年']],
   month: [[365, '近1年'], [1095, '近3年'], [1825, '近5年']],
@@ -88,21 +82,34 @@ function SeriesHistory({ data, series }: { data: MacroDataset; series: MacroSeri
   const source = [...rows].reverse().find(item => item.source)?.source
   const attribution = seriesAttribution(series)
   const restricted = isRestrictedCopyright(series.copyright)
+  const staleText = staleNotice(series)
   const pageSize = 30, shown = [...rows].reverse().slice((page - 1) * pageSize, page * pageSize)
   return <section className="page-panel" aria-label="序列走势与明细">
     <div className="section-caption"><span>{seriesName(series)}（{unit}）</span><span>{series.value_origin === 'official' ? '官方值' : '计算值'} · {series.id}</span></div>
+    <p className="data-note">{seriesBasisDetail(series)}</p>
+    {staleText && <div className="macro-stale-notice" role="status"><strong>数据时效提示：</strong>{staleText}</div>}
     {attribution && <p className="data-note">发布机构：{attribution}{series.source_url ? ` · 官方说明：${series.source_url}` : ''}</p>}
     {!attribution && series.source_url && <p className="data-note">官方说明：{series.source_url}</p>}
     {series.copyright && (restricted
       ? <div className="macro-copyright-notice" role="note"><strong>版权与引用声明：</strong>{series.copyright}</div>
       : <p className="data-note">版权与引用说明：{series.copyright}</p>)}
+    {series.base_period_note && <p className="data-note">基期说明：{series.base_period_note}</p>}
+    {series.breaks && series.breaks.length > 0 && <div className="macro-copyright-notice" role="note">
+      <strong>统计断点与可比性说明：</strong>
+      {series.breaks.map((item, index) => (
+        <span key={`${item.period ?? item.kind}-${index}`}>
+          {index > 0 ? '；' : ''}
+          {item.period ? `[${formatMacroPeriod(item.period)}] ` : ''}{item.summary}（{item.comparable ? '总量可跨期比较' : '跨期不可直接拼接'}）
+        </span>
+      ))}
+    </div>}
     {series.formula && <p className="data-note">计算方式：{series.formula}</p>}
     {series.coverage && <p className="data-note">范围：{series.coverage}</p>}
     {isEventSeries(data, rows)
       ? <p className="data-note">这是事件型数据，各事件不是连续序列，因此不绘制走势，请查看下方明细。</p>
       : <BondChart key={series.id} title={seriesName(series)} points={rows.map(item => ({ label: item.period, value: item.value }))} format={value => `${valueText(value)} ${unit}`} tick={tickText} minPadding={0} emptyText="此区间暂无可用数据" valueLabel={`单位${unit}`} axisLabel="所属期" />}
     <div className="table-scroll"><table className="data-table"><thead><tr><th>所属期</th>{hasEvents && <th>事件</th>}<th>数值</th><th>状态</th><th>公布时间</th><th>说明</th></tr></thead>
-      <tbody>{shown.map((item, index) => <tr key={`${item.period}-${item.event_id ?? index}`}><td>{item.period}</td>{hasEvents && <td>{eventText(data, item.event_id)}</td>}<td>{valueText(item.value)}</td><td>{observationStatus(item)}</td><td>{item.published_at ?? item.published_date ?? '—'}</td><td>{item.note || ''}</td></tr>)}</tbody></table></div>
+      <tbody>{shown.map((item, index) => <tr key={`${item.period}-${item.event_id ?? index}`}><td>{item.period}</td>{hasEvents && <td>{eventText(data, item.event_id)}</td>}<td>{valueText(item.value)}</td><td>{observationStatus(item)}</td><td>{item.published_at ?? item.published_date ?? '—'}</td><td>{observationNoteText(item)}</td></tr>)}</tbody></table></div>
     <Pagination page={page} total={rows.length} hasMore={page * pageSize < rows.length} loading={false} onPage={setPage} />
     {source && <p className="data-note">抓取来源：{source}</p>}
   </section>
@@ -125,15 +132,21 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
   const keyword = filter.trim().toLowerCase()
   const visible = keyword ? withData.filter(series => `${seriesName(series)} ${series.id}`.toLowerCase().includes(keyword)) : withData
   const selected = withData.find(series => series.id === selectedID) ?? withData[0]
+  const anyStale = withData.some(series => series.stale)
   if (!withData.length) return <section className="page-panel"><div className="empty-state">所选区间没有数据，请调整日期。不代表数值为零。</div></section>
   return <>
     <section className="page-panel" aria-label="序列列表">
-      <div className="section-toolbar"><h2>序列</h2><span className="data-note">{data.begin} 至 {data.end} · {withData.length} 条序列 · {data.observations.length} 条观测</span>
+      <div className="section-toolbar"><h2>序列</h2><span className="data-note">{data.begin} 至 {data.end} · {withData.length} 条序列 · {data.observations.length} 条观测{anyStale ? ' · 部分序列可能滞后' : ''}</span>
         {withData.length > 8 && <input aria-label="筛选序列" placeholder="筛选序列名称" value={filter} onChange={event => onFilter(event.target.value)} />}</div>
-      <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>发布机构</th><th>口径</th></tr></thead>
+      <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>发布机构</th><th>统计口径</th></tr></thead>
         <tbody>{visible.map(series => { const entry = latest.get(series.id); return <tr key={series.id} aria-selected={series.id === selected?.id}>
-          <td><button className="text-link" aria-pressed={series.id === selected?.id} title={series.id} onClick={() => onSelect(series.id)}>{seriesName(series)}</button>{isRestrictedCopyright(series.copyright) && <span className="macro-copyright-badge">版权声明</span>}</td>
-          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td className="macro-publisher-cell">{seriesPublisherShort(series)}</td><td>{series.value_origin === 'official' ? '官方' : '计算'}</td></tr> })}</tbody></table></div>
+          <td>
+            <button className="text-link" aria-pressed={series.id === selected?.id} title={series.id} onClick={() => onSelect(series.id)}>{seriesName(series)}</button>
+            {series.stale && <span className="macro-warn-badge">数据滞后</span>}
+            {hasNonComparableBreak(series) && <span className="macro-copyright-badge">口径断点</span>}
+            {isRestrictedCopyright(series.copyright) && <span className="macro-copyright-badge">版权声明</span>}
+          </td>
+          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td className="macro-publisher-cell">{seriesPublisherShort(series)}</td><td className="macro-basis-cell">{seriesBasisSummary(series)}</td></tr> })}</tbody></table></div>
       {!visible.length && <div className="empty-state">没有匹配的序列</div>}
     </section>
     {selected && <SeriesHistory key={selected.id} data={data} series={selected} />}
@@ -143,9 +156,11 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
 interface Query { begin: string; end: string; options: Record<string, string>; refresh: boolean }
 
 function IndicatorView({ indicator }: { indicator: MacroIndicator }) {
-  const [query, setQuery] = useState<Query>({ begin: indicator.default_begin ?? '', end: '', options: {}, refresh: false })
-  const [draft, setDraft] = useState({ begin: toInput(indicator.period, indicator.default_begin ?? ''), end: '' })
+  const initialEnd = indicator.latest_end ?? ''
+  const [query, setQuery] = useState<Query>({ begin: indicator.default_begin ?? '', end: initialEnd, options: {}, refresh: false })
+  const [draft, setDraft] = useState({ begin: toInputPeriod(indicator.period, indicator.default_begin ?? ''), end: toInputPeriod(indicator.period, initialEnd) })
   const [validation, setValidation] = useState('')
+  const [rangeNotice, setRangeNotice] = useState('')
   // 查询期间数据会被清空，选中序列和筛选放在这一层，换指标时才重置。
   const [selectedID, setSelectedID] = useState('')
   const [filter, setFilter] = useState('')
@@ -156,30 +171,42 @@ function IndicatorView({ indicator }: { indicator: MacroIndicator }) {
     if (query.refresh) params.refresh = 'true'
     const data = await macroData(params, signal)
     // 只回填仍为空的输入框，不覆盖用户正在输入的日期。
-    setDraft(current => ({ begin: current.begin || toInput(indicator.period, data.begin), end: current.end || toInput(indicator.period, data.end) }))
+    setDraft(current => ({ begin: current.begin || toInputPeriod(indicator.period, data.begin), end: current.end || toInputPeriod(indicator.period, data.end) }))
     return data
   }, [indicator, query])
   const resource = useResource(load)
-  // 提交当前输入的日期和选项；格式不对时不发请求。
+  // 提交当前输入的日期和选项；格式不对或越界时由前端拦截或按最早可用期截断，不触发越界 502。
   const apply = (options: Record<string, string>) => {
-    const begin = toQuery(draft.begin), end = toQuery(draft.end)
-    const format = periodFormats[indicator.period]
-    if ((begin && !format.pattern.test(begin)) || (end && !format.pattern.test(end))) { setValidation(format.message); return }
-    if (begin && end && begin > end) { setValidation('开始不能晚于结束'); return }
+    const resolved = resolveIndicatorRange(indicator, draft.begin, draft.end)
+    if (!resolved.ok) {
+      setValidation(resolved.error)
+      setRangeNotice('')
+      return
+    }
     setValidation('')
-    setQuery({ begin, end, options, refresh: false })
+    setRangeNotice(resolved.notice)
+    setDraft({
+      begin: resolved.begin ? toInputPeriod(indicator.period, resolved.begin) : '',
+      end: resolved.end ? toInputPeriod(indicator.period, resolved.end) : '',
+    })
+    setQuery({ begin: resolved.begin, end: resolved.end, options, refresh: false })
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
     apply(query.options)
   }
   const quick = (days: number) => {
-    const anchor = indicator.latest_end
-    const begin = periodBefore(indicator.period, days, anchor), end = anchor ?? ''
+    const { begin, end, notice } = computeQuickRange(indicator, days)
     setValidation('')
-    setDraft({ begin: toInput(indicator.period, begin), end: toInput(indicator.period, end) })
+    setRangeNotice(notice)
+    setDraft({ begin: toInputPeriod(indicator.period, begin), end: toInputPeriod(indicator.period, end) })
     setQuery({ ...query, begin, end, refresh: false })
   }
+  const rangeHint = [
+    indicator.earliest_begin ? `最早可用期：${formatMacroPeriod(indicator.earliest_begin)}` : '',
+    indicator.latest_end ? `历史截至：${formatMacroPeriod(indicator.latest_end)}` : '',
+    indicator.max_days ? `单次跨度上限：${indicator.max_days} 天` : '',
+  ].filter(Boolean).join(' · ')
   const inputProps = { type: inputType[indicator.period], placeholder: placeholders[indicator.period] }
   return <div className="bond-page">
     <section className="page-panel" aria-label={`${indicator.title}查询`}>
@@ -192,7 +219,12 @@ function IndicatorView({ indicator }: { indicator: MacroIndicator }) {
         <button className="primary-button" type="submit">查询</button>
         <PageActions><button type="button" disabled={resource.loading} onClick={() => { setValidation(''); setQuery({ ...query, refresh: true }) }}>刷新</button></PageActions>
       </form>
-      <div className="bond-quick-ranges"><span className="data-note">快捷区间</span>{quickRanges[indicator.period].map(([days, label]) => <button key={days} type="button" onClick={() => quick(days)}>{label}</button>)}</div>
+      <div className="bond-quick-ranges">
+        <span className="data-note">快捷区间</span>
+        {quickRanges[indicator.period].map(([days, label]) => <button key={days} type="button" onClick={() => quick(days)}>{label}</button>)}
+        {rangeHint && <span className="data-note">{rangeHint}</span>}
+      </div>
+      {rangeNotice && <div className="macro-range-notice" role="status">{rangeNotice}</div>}
       {validation && <div className="error" role="alert">{validation}</div>}
     </section>
     <ResourceState {...resource} retry={resource.reload} />

@@ -28,12 +28,16 @@ func Credit(result *fred.CreditResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	s := spec.attr.apply(Series{ID: "us." + spec.indicator, Indicator: spec.indicator, Measure: "rate", Unit: "percent", Frequency: spec.frequency, PeriodBasis: spec.basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", Definition: spec.id, Coverage: result.Definition, Methodology: result.Methodology, ValueOrigin: "official"})
 	if spec.adjusted {
 		s.SeasonalAdjustment = "seasonally-adjusted"
 	}
 	if result.Metric == "bank" {
 		s.Measure, s.Unit, s.PriceBasis = "level", "USD_billion", "nominal"
+		s.Breaks = []SeriesBreak{
+			{Kind: "panel_reclassification", Comparable: false, Summary: "美联储H.8月平均商业银行信贷水平不做并购或非银转银行断点调整（level_ratio_not_break_adjusted）"},
+		}
 	}
 	if result.Metric == "standards" {
 		s.Survey = "SLOOS"
@@ -53,7 +57,7 @@ func Credit(result *fred.CreditResult) (*Dataset, error) {
 	if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{method: result.ChangeMethod, kind: percentOrPoints(result.Metric != "bank")}); err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // Investment 不转换SAAR水平为当期量，不将住房单元数与投资金额拼接。
@@ -93,6 +97,7 @@ func Investment(result *fred.InvestmentResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	point := func(v fred.InvestmentValue) periodicValue { return periodicValue{v.Period, v.Level, v.RawLevel} }
 	items := make([]periodicObservation, 0, len(result.Observations))
 	for _, o := range result.Observations {
@@ -101,5 +106,5 @@ func Investment(result *fred.InvestmentResult) (*Dataset, error) {
 	if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{method: "level_ratio"}); err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }

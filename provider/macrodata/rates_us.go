@@ -13,7 +13,11 @@ func USTreasury(result *bond.QueryBondResp, fetchedAt time.Time, begin, end stri
 	if result == nil {
 		return nil, fmt.Errorf("美国国债收益率结果不能为空")
 	}
-	if result.Data == nil || fetchedAt.IsZero() {
+	effectiveFetched := fetchedAt
+	if !result.FetchedAt.IsZero() {
+		effectiveFetched = result.FetchedAt
+	}
+	if result.Data == nil || effectiveFetched.IsZero() {
 		return nil, fmt.Errorf("美国国债收益率响应不符合统一导出契约")
 	}
 	items := append([]*bond.BondYieldItem{}, result.Data...)
@@ -26,6 +30,7 @@ func USTreasury(result *bond.QueryBondResp, fetchedAt time.Time, begin, end stri
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = effectiveFetched
 	tenors := []struct {
 		id    string
 		value func(*bond.BondYieldItem) float64
@@ -58,8 +63,16 @@ func USTreasury(result *bond.QueryBondResp, fetchedAt time.Time, begin, end stri
 			return nil, fmt.Errorf("美国国债收益率日期重复: %s", item.Date)
 		}
 		seen[item.Date] = true
+		obsSource := bond.YieldCurveYearURL(date.Year())
+		if item.SourceURL != "" {
+			obsSource = item.SourceURL
+		}
+		obsFetched := effectiveFetched
+		if !item.FetchedAt.IsZero() {
+			obsFetched = item.FetchedAt
+		}
 		for _, tenor := range tenors {
-			o := Observation{SeriesID: "us.treasury." + tenor.id + ".yield", Period: date.Format("20060102"), Source: text(bond.YieldCurveYearURL(date.Year())), FetchedAt: timestamp(fetchedAt), DataVersion: "current_visible_revision"}
+			o := Observation{SeriesID: "us.treasury." + tenor.id + ".yield", Period: date.Format("20060102"), RawValue: text(item.RawTenors[tenor.id]), Source: text(obsSource), FetchedAt: timestamp(obsFetched), DataVersion: "current_visible_revision"}
 			value := tenor.value(item)
 			if item.MissingTenors[tenor.id] {
 				if value != 0 {
@@ -73,5 +86,5 @@ func USTreasury(result *bond.QueryBondResp, fetchedAt time.Time, begin, end stri
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

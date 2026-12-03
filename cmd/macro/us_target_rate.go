@@ -44,6 +44,9 @@ func newUSTargetRateCLI() *cobra.Command {
 				dataset, err := macrodata.TargetRate(result)
 				return writeDataset(cmd, dataset, err)
 			}
+			if err := checkTargetRateReleaseFetch(result); err != nil {
+				return err
+			}
 			asJSON, _ := cmd.Flags().GetBool("json")
 			if asJSON {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
@@ -57,6 +60,22 @@ func newUSTargetRateCLI() *cobra.Command {
 	command.Flags().Lookup("begin").Usage = "开始生效日期 YYYYMMDD，默认截至日期前29天；最早" + federalreserve.EarliestDate
 	command.Flags().Lookup("end").Usage = "截至生效日期 YYYYMMDD，默认UTC今天；保留截至当日有效的区间"
 	return command
+}
+
+func checkTargetRateReleaseFetch(result *federalreserve.TargetRateResult) error {
+	if result == nil {
+		return nil
+	}
+	events := result.Events
+	if result.Baseline != nil {
+		events = append([]*federalreserve.TargetRateEvent{result.Baseline}, events...)
+	}
+	for _, event := range events {
+		if event != nil && event.ReleaseFetchFailed {
+			return fmt.Errorf("目标利率公布信息下载失败（%s）: %s", event.EffectiveDate, event.ReleaseNote)
+		}
+	}
+	return nil
 }
 
 func queryTargetRateDates(cmd *cobra.Command, now time.Time) (string, string, error) {

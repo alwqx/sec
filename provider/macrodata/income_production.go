@@ -18,6 +18,7 @@ func RealIncome(result *fred.RealIncomeResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	point := func(v fred.RealIncomeValue) periodicValue {
 		return periodicValue{v.Period, v.Level, v.RawValue}
 	}
@@ -29,7 +30,7 @@ func RealIncome(result *fred.RealIncomeResult) (*Dataset, error) {
 	if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{}); err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // Production 将生产指数增速与利用率百分点差分开；总量、NAICS制造业各自独立。
@@ -46,6 +47,7 @@ func Production(result *fred.ProductionResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	points := result.Indicator == "capacity-utilization"
 	s := attrUSProduction.apply(Series{ID: "us." + result.Indicator + "." + result.Sector, Indicator: result.Indicator, Measure: "index", Unit: "index", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "volume-index", ValueOrigin: "official", Definition: id, Coverage: result.Coverage, IndexBase: "2017=100", ReferenceYear: result.ReferenceYear})
 	if points {
@@ -70,5 +72,5 @@ func Production(result *fred.ProductionResult) (*Dataset, error) {
 	if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{kind: percentOrPoints(points)}); err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }

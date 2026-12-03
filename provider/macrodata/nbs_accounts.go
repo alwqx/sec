@@ -4,10 +4,30 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/alwqx/sec/provider/nbs"
 )
+
+func cnGDPSegmentedBreaks() []SeriesBreak {
+	return []SeriesBreak{
+		{Period: "2001Q1", Kind: "segmented_base_period", Comparable: false, Summary: "不变价基年由1990年切换为2000年，跨基期绝对额不可直接相除"},
+		{Period: "2006Q1", Kind: "segmented_base_period", Comparable: false, Summary: "不变价基年由2000年切换为2005年，跨基期绝对额不可直接相除"},
+		{Period: "2011Q1", Kind: "segmented_base_period", Comparable: false, Summary: "不变价基年由2005年切换为2010年，跨基期绝对额不可直接相除"},
+		{Period: "2016Q1", Kind: "segmented_base_period", Comparable: false, Summary: "不变价基年由2010年切换为2015年，跨基期绝对额不可直接相除"},
+		{Period: "2021Q1", Kind: "segmented_base_period", Comparable: false, Summary: "不变价基年由2015年切换为2020年，跨基期绝对额不可直接相除"},
+		{Period: "2026Q1", Kind: "segmented_base_period", Comparable: false, Summary: "不变价基年由2020年切换为2025年，跨基期绝对额不可直接相除"},
+	}
+}
+
+func isCNGDPSegmentedSwitchQuarter(period string) bool {
+	if len(period) != 6 || period[4:] != "Q1" {
+		return false
+	}
+	year, err := strconv.Atoi(period[:4])
+	return err == nil && year >= 2001 && year%5 == 1
+}
 
 // quarterYTDBegin 返回季度累计的起始季度，如2026Q3从2026Q1开始。
 func quarterYTDBegin(period string) string { return period[:4] + "Q1" }
@@ -60,6 +80,12 @@ func CNGDP(result *nbs.GDPResult) (*Dataset, error) {
 		if strings.HasSuffix(spec.measure, "_index") {
 			s.IndexBase = "上年同期=100"
 		}
+		if spec.price == "constant-prices" {
+			s.BasePeriodNote = "中国不变价GDP绝对值采用五年分段不变价基期（逢1、逢6年份Q1切换基年，如2016Q1切2015年基期、2021Q1切2020年基期、2026Q1切2025年基期），跨基期绝对额不可直接相除计算实际增速"
+			s.Breaks = cnGDPSegmentedBreaks()
+		} else {
+			s.BasePeriodNote = "官方不变价同比指数与季调环比增速已按可比价格衔接，跨五年基期轮换可直接比较增速，不应由分段不变价绝对额重算"
+		}
 		if spec.formula != "" {
 			s.ValueOrigin, s.Formula = "derived", text(spec.formula)
 		}
@@ -74,9 +100,13 @@ func CNGDP(result *nbs.GDPResult) (*Dataset, error) {
 			return nil, fmt.Errorf("GDP季度重复: %s", item.Period)
 		}
 		seen[item.Period] = true
+		switchQuarter := isCNGDPSegmentedSwitchQuarter(item.Period)
 		for i, spec := range specs {
 			source := sources[spec.key]
 			o := Observation{SeriesID: d.Series[i].ID, Period: item.Period, Value: spec.value(item), SourceSeriesID: source.SeriesID, Source: text(source.Source), FetchedAt: timestamp(source.FetchedAt), PublishedAt: result.PublishedAt, RevisionID: result.RevisionID, DataVersion: "current_visible_revision"}
+			if spec.price == "constant-prices" && switchQuarter {
+				o.BreakNote = "五年不变价基期切换首季，与上一五年基期绝对额不可直接相除"
+			}
 			if spec.cumulative {
 				o.PeriodBegin, o.PeriodEnd = quarterYTDBegin(item.Period), item.Period
 			}
@@ -94,7 +124,7 @@ func CNGDP(result *nbs.GDPResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // Household 现价累计金额和实际累计同比分开；全年含自产自用，与前三季度累计不可比，也不拆单季。
@@ -125,12 +155,15 @@ func Household(result *nbs.HouseholdResult) (*Dataset, error) {
 		{"cn.household.consumption.ytd_level", "household.consumption", "ytd_level", "consumption-ytd", "CNY_per_person", "nominal", "current-prices", func(o nbs.HouseholdObservation) *float64 { return o.ConsumptionYTD }},
 		{"cn.household.consumption.ytd_real_yoy_percent", "household.consumption", "ytd_real_yoy_percent", "consumption-real-yoy", "percent", "real", "real-growth", func(o nbs.HouseholdObservation) *float64 { return o.ConsumptionRealYTDYoY }},
 	}
+	householdBreaks := []SeriesBreak{
+		{Period: "every_Q4", Kind: "scope_change", Comparable: false, Summary: "全年（Q1-Q4）累计含自产自用部分，前三季度累计不含，不能用全年减前三季度推算第四季度单季"},
+	}
 	for _, spec := range specs {
 		source, ok := sources[spec.key]
 		if !ok || source.PriceBasis != spec.sourceBasis {
 			return nil, fmt.Errorf("居民收支序列口径不符合统一导出契约: %s", spec.key)
 		}
-		d.Series = append(d.Series, attrNBSData.apply(Series{ID: spec.id, Indicator: spec.indicator, Measure: spec.measure, Unit: spec.unit, Frequency: "quarterly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: spec.price, ValueOrigin: "official", Definition: strings.TrimSpace(source.SeriesName), Coverage: result.Population + "人均平均数；" + result.SurveyMethod + "；不是中位数或部门总额", Survey: result.SurveyMethod}))
+		d.Series = append(d.Series, attrNBSData.apply(Series{ID: spec.id, Indicator: spec.indicator, Measure: spec.measure, Unit: spec.unit, Frequency: "quarterly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: spec.price, ValueOrigin: "official", Definition: strings.TrimSpace(source.SeriesName), Coverage: result.Population + "人均平均数；" + result.SurveyMethod + "；不是中位数或部门总额", Survey: result.SurveyMethod, Breaks: householdBreaks}))
 	}
 	seen := map[string]bool{}
 	for _, item := range result.Observations {
@@ -149,13 +182,14 @@ func Household(result *nbs.HouseholdResult) (*Dataset, error) {
 			o := Observation{SeriesID: d.Series[i].ID, Period: item.Period, PeriodBegin: quarterYTDBegin(item.Period), PeriodEnd: item.Period, Value: spec.value(item), RawValue: rawJSONValue(item.RawValues[spec.key]), SourceSeriesID: source.SeriesID, Source: text(source.Source), FetchedAt: timestamp(source.FetchedAt), PublishedAt: result.PublishedAt, RevisionID: result.RevisionID, DataVersion: "current_visible_revision"}
 			if item.IncludesOwnProduction {
 				o.Note = "全年累计含自产自用部分，季度累计不含，不能相减得到第四季度"
+				o.BreakNote = o.Note
 			}
 			if err := d.append(o, "source_value_missing"); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // rawJSONValue 解码源字符串；JSON null和空字符串都是缺失，不写成字符串。
@@ -217,7 +251,10 @@ func CNInvestment(result *nbs.InvestmentResult, begin, end string) (*Dataset, er
 			measure, unit, note string
 			value               *float64
 		}{{"ytd_level", "CNY_100_million", levelNote, item.YTDAmount}, {"ytd_yoy_percent", "percent", growthNote, item.YTDGrowth}} {
-			s := attrNBSReleases.apply(Series{ID: "cn.investment." + key + "." + spec.measure, Indicator: "investment." + item.Sector, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: "official-monthly-release", Coverage: coverage[key]})
+			// 无范围后缀的基建占位序列（1月免报或缺稿）以及官方月报未公布绝对金额的制造业/基建水平序列豁免过期判定。
+			exempt := (item.Sector == "infrastructure" && item.InfrastructureScope == "") ||
+				(spec.measure == "ytd_level" && (item.Sector == "infrastructure" || item.Sector == "manufacturing"))
+			s := attrNBSReleases.apply(Series{ID: "cn.investment." + key + "." + spec.measure, Indicator: "investment." + item.Sector, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: "official-monthly-release", Coverage: coverage[key], stalenessExempt: exempt})
 			o := Observation{Period: item.Period, Value: spec.value, Source: text(item.Source), PublishedAt: item.PublishedAt, RevisionID: item.HistoricalVersion, DataVersion: "current_visible_revision", Note: spec.note}
 			if item.FetchedAt != nil {
 				o.FetchedAt = timestamp(*item.FetchedAt)
@@ -227,7 +264,7 @@ func CNInvestment(result *nbs.InvestmentResult, begin, end string) (*Dataset, er
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // CNEnterprise 按指标、调查范围和应收账款列报方式分序列，不跨断点连接；利润是累计流量，其余是月末余额。
@@ -242,6 +279,7 @@ func CNEnterprise(result *nbs.EnterpriseResult, begin, end string) (*Dataset, er
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	metrics := map[string]nbs.EnterpriseMetric{}
 	for _, metric := range result.Metrics {
 		if metric.ValueSeries.ID == "" || metric.GrowthSeries.ID == "" {
@@ -278,7 +316,9 @@ func CNEnterprise(result *nbs.EnterpriseResult, begin, end string) (*Dataset, er
 			measure, unit, sourceID, name string
 			value                         *float64
 		}{{level, "CNY_100_million", metric.ValueSeries.ID, metric.ValueSeries.Name, item.Value}, {change, "percent", metric.GrowthSeries.ID, metric.GrowthSeries.Name, item.YoY}} {
-			s := attrNBSData.apply(Series{ID: prefix + "." + spec.measure, Indicator: "enterprise." + item.Metric, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: strings.TrimSpace(spec.name), Coverage: item.SurveyScope})
+			exempt := item.ScopeStandard != "above_20m_since_2011" ||
+				(item.Metric == "receivables" && item.AccountingScope != "separate_accounts_receivable_since_2020")
+			s := attrNBSData.apply(Series{ID: prefix + "." + spec.measure, Indicator: "enterprise." + item.Metric, Measure: spec.measure, Unit: spec.unit, Frequency: "monthly", PeriodBasis: basis, SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Definition: strings.TrimSpace(spec.name), Coverage: item.SurveyScope, stalenessExempt: exempt})
 			o := Observation{Period: item.Period, Value: spec.value, AsOfDate: item.AsOfDate, SourceSeriesID: spec.sourceID, Source: text(result.Source), FetchedAt: timestamp(result.FetchedAt), PublishedAt: item.PublishedAt, RevisionID: result.HistoricalVersion, DataVersion: "current_visible_revision"}
 			missingReason := reason
 			// provider的整行备注说明缺失原因，有值的观测不带；同比不可计算只属于同比。
@@ -297,5 +337,5 @@ func CNEnterprise(result *nbs.EnterpriseResult, begin, end string) (*Dataset, er
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

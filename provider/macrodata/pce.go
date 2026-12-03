@@ -24,6 +24,7 @@ func PCE(result *fred.PCEResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	point := func(v fred.PCEValue) periodicValue { return periodicValue{v.Period, v.Index, v.RawIndex} }
 	items := make([]periodicObservation, 0, len(result.Observations))
 	for _, o := range result.Observations {
@@ -34,7 +35,7 @@ func PCE(result *fred.PCEResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // RealPCE 保留官方总量／分项，不相加链式金额或按比例生成贡献度。
@@ -50,6 +51,7 @@ func RealPCE(result *fred.RealPCEResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	point := func(v fred.RealPCEValue) periodicValue { return periodicValue{v.Period, v.Level, v.RawValue} }
 	items := make([]periodicObservation, 0, len(result.Observations))
 	for _, o := range result.Observations {
@@ -60,5 +62,5 @@ func RealPCE(result *fred.RealPCEResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }

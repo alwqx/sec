@@ -2,7 +2,9 @@ package macrodata
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/alwqx/sec/provider/bls"
@@ -13,6 +15,7 @@ type laborPoint struct {
 	value           *float64
 	fetchedAt       time.Time
 	preliminary     *bool
+	breakNote       string
 }
 
 type laborMeasure struct {
@@ -20,6 +23,24 @@ type laborMeasure struct {
 	value                  *float64
 	base                   *laborPoint
 	ratio                  bool
+	breakNote              string
+}
+
+func cpsFootnoteBreak(footnotes []bls.Footnote) (string, bool) {
+	parts := make([]string, 0, len(footnotes))
+	popControl := false
+	for _, fn := range footnotes {
+		text := strings.TrimSpace(fn.Text)
+		if text == "" {
+			continue
+		}
+		parts = append(parts, text)
+		lower := strings.ToLower(text)
+		if strings.Contains(lower, "population control") || strings.Contains(lower, "revised population") {
+			popControl = true
+		}
+	}
+	return strings.Join(parts, "; "), popControl
 }
 
 // Payrolls 保留CES岗位水平和严格相邻月差额，单位不转换为人数；本机观测版本只放在original。
@@ -33,6 +54,9 @@ func Payrolls(result *bls.PayrollResult) (*Dataset, error) {
 	d, err := newDataset("US", result.Begin, result.End, result)
 	if err != nil {
 		return nil, err
+	}
+	if len(result.Batches) > 0 {
+		d.fetchedAt = result.Batches[len(result.Batches)-1].FetchedAt
 	}
 	s := attrBLSCES.apply(Series{ID: "us.payrolls", Indicator: "payrolls", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: result.SeriesID, Coverage: "美国总非农工资岗位，所有雇员；按岗位计数，不是去重就业人数", Survey: result.Survey})
 	point := func(v bls.PayrollValue) laborPoint {
@@ -52,7 +76,7 @@ func Payrolls(result *bls.PayrollResult) (*Dataset, error) {
 			return nil, fmt.Errorf("非农新增缺少当月或上月水平: %s", o.Period)
 		}
 		previous := point(o.Previous)
-		specs := []laborMeasure{{"level", "jobs_thousand", "", o.Employment, nil, false}, {"monthly_change", "jobs_thousand", "current_level - base_level", o.Change, &previous, false}}
+		specs := []laborMeasure{{"level", "jobs_thousand", "", o.Employment, nil, false, ""}, {"monthly_change", "jobs_thousand", "current_level - base_level", o.Change, &previous, false, ""}}
 		if err := appendLaborRow(d, s, point(o.PayrollValue), specs, result.Source, result.PublishedAt, o.Note); err != nil {
 			return nil, err
 		}
@@ -62,7 +86,7 @@ func Payrolls(result *bls.PayrollResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // appendPayrollReleases 输出官方首次、第二次、第三次新增公布值，每次公布一条序列，用data_version区分版本。
@@ -120,9 +144,45 @@ func LaborForce(result *bls.LaborForceResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := attrBLSCPS.apply(Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: id, Coverage: result.Population, Survey: result.Survey, Numerator: result.Numerator, Denominator: result.Denominator})
+	if len(result.Batches) > 0 {
+		d.fetchedAt = result.Batches[len(result.Batches)-1].FetchedAt
+	}
+	popBreaks := map[string]string{}
+	for _, o := range result.Observations {
+		for _, v := range []bls.LaborForceValue{o.LaborForceValue, o.MoMBase, o.YoYBase} {
+			if text, isPop := cpsFootnoteBreak(v.Footnotes); isPop && v.Period != "" {
+				popBreaks[v.Period] = text
+			}
+		}
+	}
+	seriesBreaks := []SeriesBreak{
+		{Period: "annual_january", Kind: "population_control_adjustment", Comparable: false, Summary: "CPS住户调查通常于每年1月引入最新人口普查控制数且不追溯重算历史年份，跨调整边界比较时需关注BLS人口控制脚注"},
+	}
+	popPeriods := make([]string, 0, len(popBreaks))
+	for p := range popBreaks {
+		popPeriods = append(popPeriods, p)
+	}
+	sort.Strings(popPeriods)
+	for _, p := range popPeriods {
+		seriesBreaks = append(seriesBreaks, SeriesBreak{
+			Period:     p,
+			Kind:       "population_control_adjustment",
+			Comparable: false,
+			Summary:    popBreaks[p],
+		})
+	}
+	crossBreakNote := func(basePeriod, currentPeriod string) string {
+		for _, p := range popPeriods {
+			if basePeriod != "" && basePeriod < p && p <= currentPeriod {
+				return fmt.Sprintf("跨越 %s CPS人口控制数调整（%s），基期与当期人口控制基准不同", p, popBreaks[p])
+			}
+		}
+		return ""
+	}
+	s := attrBLSCPS.apply(Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", Definition: id, Coverage: result.Population, Survey: result.Survey, Numerator: result.Numerator, Denominator: result.Denominator, Breaks: seriesBreaks})
 	point := func(v bls.LaborForceValue) laborPoint {
-		return laborPoint{period: v.Period, id: v.SeriesID, raw: v.RawValue, value: v.Rate, fetchedAt: v.FetchedAt}
+		fnText, _ := cpsFootnoteBreak(v.Footnotes)
+		return laborPoint{period: v.Period, id: v.SeriesID, raw: v.RawValue, value: v.Rate, fetchedAt: v.FetchedAt, breakNote: fnText}
 	}
 	seen := map[string]bool{}
 	for _, o := range result.Observations {
@@ -130,13 +190,18 @@ func LaborForce(result *bls.LaborForceResult) (*Dataset, error) {
 			return nil, fmt.Errorf("劳动力比率月份重复: %s", o.Period)
 		}
 		seen[o.Period] = true
+		curr := point(o.LaborForceValue)
 		yoy, mom := point(o.YoYBase), point(o.MoMBase)
-		specs := []laborMeasure{{"rate", "percent", "", o.Rate, nil, false}, {"yoy_percentage_points", "percentage_points", "current_level - base_level", o.YoYChange, &yoy, false}, {"mom_percentage_points", "percentage_points", "current_level - base_level", o.MoMChange, &mom, false}}
-		if err := appendLaborRow(d, s, point(o.LaborForceValue), specs, result.Source, result.PublishedAt, o.Note); err != nil {
+		specs := []laborMeasure{
+			{"rate", "percent", "", o.Rate, nil, false, curr.breakNote},
+			{"yoy_percentage_points", "percentage_points", "current_level - base_level", o.YoYChange, &yoy, false, crossBreakNote(yoy.period, curr.period)},
+			{"mom_percentage_points", "percentage_points", "current_level - base_level", o.MoMChange, &mom, false, crossBreakNote(mom.period, curr.period)},
+		}
+		if err := appendLaborRow(d, s, curr, specs, result.Source, result.PublishedAt, o.Note); err != nil {
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // EarningsHours 保留CES私人非农全部雇员范围，不把平均时薪或工时当作收入总量。
@@ -157,6 +222,9 @@ func EarningsHours(result *bls.EarningsHoursResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(result.Batches) > 0 {
+		d.fetchedAt = result.Batches[len(result.Batches)-1].FetchedAt
+	}
 	s := attrBLSCES.apply(Series{ID: "us." + result.Indicator, Indicator: result.Indicator, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: price, Definition: id, Coverage: result.Population, Survey: "CES establishment survey"})
 	point := func(v bls.EarningsHoursValue) laborPoint {
 		return cesPoint(v.Period, v.SeriesID, v.RawValue, v.Value, v.FetchedAt, v.Preliminary)
@@ -168,12 +236,12 @@ func EarningsHours(result *bls.EarningsHoursResult) (*Dataset, error) {
 		}
 		seen[o.Period] = true
 		yoy, mom := point(o.YoYBase), point(o.MoMBase)
-		specs := []laborMeasure{{"level", unit, "", o.Value, nil, false}, {"monthly_change", unit, "current_level - base_level", o.Change, &mom, false}, {"yoy_percent", "percent", "(current_level / base_level - 1) * 100", o.YoY, &yoy, true}, {"mom_percent", "percent", "(current_level / base_level - 1) * 100", o.MoM, &mom, true}}
+		specs := []laborMeasure{{"level", unit, "", o.Value, nil, false, ""}, {"monthly_change", unit, "current_level - base_level", o.Change, &mom, false, ""}, {"yoy_percent", "percent", "(current_level / base_level - 1) * 100", o.YoY, &yoy, true, ""}, {"mom_percent", "percent", "(current_level / base_level - 1) * 100", o.MoM, &mom, true, ""}}
 		if err := appendLaborRow(d, s, point(o.EarningsHoursValue), specs, result.Source, result.PublishedAt, o.Note); err != nil {
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // cesPoint 只在返回了原点时设置初步标记，未知状态不写成false。
@@ -229,7 +297,7 @@ func appendLaborRow(d *Dataset, prefix Series, current laborPoint, specs []labor
 		s := prefix
 		s.ID += "." + spec.measure
 		s.Measure, s.Unit, s.ValueOrigin = spec.measure, spec.unit, "official"
-		o := Observation{SeriesID: s.ID, Period: current.period, Value: spec.value, SourceSeriesID: current.id, Source: text(source), FetchedAt: timestamp(current.fetchedAt), PublishedAt: publishedAt, DataVersion: "current_visible_revision", Note: note}
+		o := Observation{SeriesID: s.ID, Period: current.period, Value: spec.value, SourceSeriesID: current.id, Source: text(source), FetchedAt: timestamp(current.fetchedAt), PublishedAt: publishedAt, DataVersion: "current_visible_revision", BreakNote: spec.breakNote, Note: note}
 		reason := "source_value_missing"
 		if spec.base == nil {
 			o.RawValue, o.Preliminary = text(current.raw), current.preliminary

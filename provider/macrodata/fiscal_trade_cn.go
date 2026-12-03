@@ -75,7 +75,7 @@ func CNFiscal(result *mof.FiscalResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // CNTrade 人民币和美元各成序列，不换算；伙伴行范围交叠，不相加也不由累计差分月值。
@@ -163,7 +163,7 @@ func CNTrade(result *mofcom.TradeResult) (*Dataset, error) {
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // appendTradePartner 序列ID保留官方行名：组织和成员范围交叠，行名变化时序列也会变化。
@@ -273,5 +273,5 @@ func CNServices(result *mofcom.ServicesResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

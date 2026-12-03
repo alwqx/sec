@@ -25,6 +25,7 @@ func Claims(result *fred.ClaimsResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	for _, measure := range []string{"count", "weekly_change", "four_week_average"} {
 		s := attrUSClaims.apply(Series{ID: "us." + result.Indicator + "." + measure, Indicator: result.Indicator, Measure: measure, Unit: unit, Frequency: "weekly", PeriodBasis: "week-ending-saturday", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: id})
 		if measure == "weekly_change" {
@@ -82,5 +83,5 @@ func Claims(result *fred.ClaimsResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

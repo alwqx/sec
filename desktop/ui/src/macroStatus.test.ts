@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isRestrictedCopyright, observationStatus, preliminaryLabel, seriesAttribution, seriesPublisherShort } from './macroStatus.ts'
+import {
+  computeQuickRange,
+  hasNonComparableBreak,
+  isRestrictedCopyright,
+  observationNoteText,
+  observationStatus,
+  preliminaryLabel,
+  resolveIndicatorRange,
+  seriesAttribution,
+  seriesBasisDetail,
+  seriesBasisSummary,
+  seriesPublisherShort,
+  staleNotice,
+} from './macroStatus.ts'
 import type { MacroObservation } from './types.ts'
 
 const baseObs: MacroObservation = {
@@ -66,4 +79,89 @@ test('isRestrictedCopyright 区分带专有版权/授权限制的序列与常规
   )
   assert.equal(isRestrictedCopyright('国家统计局公开统计数据；引用须注明来源为国家统计局（www.stats.gov.cn），不得曲解或修改原意。'), false)
   assert.equal(isRestrictedCopyright(undefined), false)
+})
+
+test('seriesBasisSummary 与 seriesBasisDetail 完整展示季调、价格基准、期间口径与折年方式', () => {
+  const usGDP = {
+    value_origin: 'official',
+    frequency: 'quarterly',
+    period_basis: 'quarter',
+    seasonal_adjustment: 'seasonally-adjusted',
+    price_basis: 'real-chained',
+    reference_year: 2017,
+    annualized: true,
+  }
+  assert.equal(seriesBasisSummary(usGDP), '官方 · 单季 · 季调 · 链式实际（2017年基准） · 折年')
+  assert.equal(
+    seriesBasisDetail(usGDP),
+    '数据性质：官方值 · 期间口径：单季 · 季调口径：季调 · 价格基准：链式实际（2017年基准） · 折年方式：折年',
+  )
+
+  const cnGDP = {
+    value_origin: 'official',
+    frequency: 'quarterly',
+    period_basis: 'year-to-date',
+    seasonal_adjustment: 'not-seasonally-adjusted',
+    price_basis: 'constant-prices',
+    annualized: false,
+  }
+  assert.equal(seriesBasisSummary(cnGDP), '官方 · 年初累计 · 未季调 · 不变价（分段基期） · 未折年')
+})
+
+test('staleNotice、hasNonComparableBreak 与 observationNoteText 展示过期与统计断点信息', () => {
+  assert.equal(staleNotice({ stale: false, expected_latest_period: '202610' }), '')
+  assert.match(staleNotice({ stale: true, expected_latest_period: '202610' }), /2026-10/)
+  assert.equal(hasNonComparableBreak({ breaks: [{ period: '202005', kind: 'reclassification', comparable: true, summary: 'M2连续' }] }), false)
+  assert.equal(hasNonComparableBreak({ breaks: [{ period: '202601', kind: 'base_period_rotation', comparable: false, summary: '五年基期轮换' }] }), true)
+  assert.equal(
+    observationNoteText({ break_note: '五年基期轮换首月', note: '初步数' }),
+    '【口径提示】五年基期轮换首月；初步数',
+  )
+})
+
+test('computeQuickRange 与 resolveIndicatorRange 防护短历史指标、中债 364 天跨度与北京时间跨日', () => {
+  // 北京时间 2026-12-02 02:00（UTC 2026-12-01 18:00）：中国指标必须锚定 2026-12-02，美国指标锚定 2026-12-01。
+  const cstEarlyMorning = Date.UTC(2026, 11, 1, 18, 0, 0)
+
+  // 1. 中债国债收益率“近1年”（365天）自动截断为 364 天且起止同按北京时间计算，跨度严格小于1年。
+  const cnTreasury = { region: 'cn' as const, period: 'date' as const, earliest_begin: '20060301', max_days: 364 }
+  const q1y = computeQuickRange(cnTreasury, 365, cstEarlyMorning)
+  assert.equal(q1y.end, '20261202')
+  assert.equal(q1y.begin, '20251203')
+  assert.match(q1y.notice, /364 天/)
+
+  // 手动输入整1年跨度在前端直接拦截，不发越界请求。
+  const manualOverSpan = resolveIndicatorRange(cnTreasury, '2025-12-02', '2026-12-02', cstEarlyMorning)
+  assert.equal(manualOverSpan.ok, false)
+
+  // 2. 短历史指标（LPR、固定资产投资）点击“近5年”自动截断到 earliest_begin。
+  const cnInvestment = { region: 'cn' as const, period: 'month' as const, earliest_begin: '202510' }
+  const inv5y = computeQuickRange(cnInvestment, 1825, cstEarlyMorning)
+  assert.equal(inv5y.begin, '202510')
+  assert.match(inv5y.notice, /2025-10/)
+
+  // 3. 切换分项（如美国设备投资从名义 1960Q1 切回实际 2007Q1）自动截断 begin 到 earliest_begin。
+  const usEquip = { region: 'us' as const, period: 'quarter' as const, earliest_begin: '2007Q1' }
+  const switched = resolveIndicatorRange(usEquip, '1960Q1', '2025Q4', cstEarlyMorning)
+  assert.equal(switched.ok, true)
+  if (switched.ok) {
+    assert.equal(switched.begin, '2007Q1')
+    assert.equal(switched.end, '2025Q4')
+    assert.match(switched.notice, /2007Q1/)
+  }
+
+  // 4. 结束时间早于 earliest_begin 或晚于当前 UTC 所属期直接拦截。
+  const endTooEarly = resolveIndicatorRange(usEquip, '1960Q1', '2000Q4', cstEarlyMorning)
+  assert.equal(endTooEarly.ok, false)
+  const usTreasury = { region: 'us' as const, period: 'date' as const, earliest_begin: '19900102' }
+  const futureUS = resolveIndicatorRange(usTreasury, '2026-11-01', '2026-12-02', cstEarlyMorning)
+  assert.equal(futureUS.ok, false, 'UTC 仍为 2026-12-01 时美国日度指标结束日 2026-12-02 应被拦截')
+
+  // 5. 已封存历史指标（cn reverse-repo-history）超过 latest_end 自动截断。
+  const repoHist = { region: 'cn' as const, period: 'date' as const, earliest_begin: '20150122', latest_end: '20240719' }
+  const clampedEnd = resolveIndicatorRange(repoHist, '2024-01-01', '2025-01-01', cstEarlyMorning)
+  assert.equal(clampedEnd.ok, true)
+  if (clampedEnd.ok) {
+    assert.equal(clampedEnd.end, '20240719')
+  }
 })

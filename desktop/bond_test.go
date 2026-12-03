@@ -73,6 +73,7 @@ func mockBondYears(t *testing.T, begin, end string, fixtures map[int]string, fai
 }
 func requestBond(t *testing.T, query string) *httptest.ResponseRecorder {
 	t.Helper()
+	isolateHome(t)
 	rr := httptest.NewRecorder()
 	(&desktopServer{dev: true}).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/bond"+query, nil))
 	return rr

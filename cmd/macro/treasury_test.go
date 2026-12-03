@@ -14,13 +14,14 @@ import (
 )
 
 func TestTreasuryCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	defer gock.Off()
 	raw, err := os.ReadFile("../../provider/chinabond/testdata/treasury-20060301-20060307.json")
 	require.NoError(t, err)
 	for _, asJSON := range []bool{false, true} {
 		gock.New("https://yield.chinabond.com.cn").Get("/cbweb-czb-web/czb/historyQuery").MatchParam("startDate", "2006-03-01").MatchParam("endDate", "2006-03-07").Reply(200).BodyString(string(raw))
 		cmd := NewMacroCLI()
-		args := []string{"cn", "treasury", "--begin", "20060301", "--end", "20060307"}
+		args := []string{"cn", "treasury", "--begin", "20060301", "--end", "20060307", "--no-cache"}
 		if asJSON {
 			args = append(args, "--json")
 		}
@@ -81,12 +82,13 @@ func TestTreasuryDatesAndArguments(t *testing.T) {
 
 // 核心期限返回 "--" 时，统一导出按缺失处理，表格和普通 --json 报错。
 func TestTreasuryNonNumericMarker(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	defer gock.Off()
 	body := `{"flag":"0","heList":[{"workTime":"2026-10-20","threeMonth":"1.20","tenYear":"--","twentyYear":"--","thirtyYear":"2.10"}]}`
 	for _, mode := range []string{"--standard-json", "--json", ""} {
 		gock.New("https://yield.chinabond.com.cn").Get("/cbweb-czb-web/czb/historyQuery").MatchParam("startDate", "2026-10-20").MatchParam("endDate", "2026-10-20").Reply(200).BodyString(body)
 		cmd := NewMacroCLI()
-		args := []string{"cn", "treasury", "--begin", "20261020", "--end", "20261020"}
+		args := []string{"cn", "treasury", "--begin", "20261020", "--end", "20261020", "--no-cache"}
 		if mode != "" {
 			args = append(args, mode)
 		}

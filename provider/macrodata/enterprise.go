@@ -27,6 +27,7 @@ func Enterprise(result *fred.EnterpriseResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	s := spec.attr.apply(Series{ID: "us." + spec.indicator, Indicator: spec.indicator, Measure: "level", Unit: spec.unit, Frequency: spec.frequency, PeriodBasis: spec.basis, SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "nominal", Annualized: result.LevelAnnualized, Coverage: result.Definition, Definition: spec.id, TaxBasis: result.TaxBasis, ValueOrigin: "official"})
 	point := func(v fred.EnterpriseValue) periodicValue { return periodicValue{v.Period, v.Level, v.RawLevel} }
 	items := make([]periodicObservation, 0, len(result.Observations))
@@ -36,5 +37,5 @@ func Enterprise(result *fred.EnterpriseResult) (*Dataset, error) {
 	if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{positiveBase: true}); err != nil {
 		return nil, err
 	}
-	return d, nil
+	return d.finalize(), nil
 }

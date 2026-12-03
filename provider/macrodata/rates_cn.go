@@ -106,7 +106,12 @@ func LPR(items []pbc.LPRObservation, begin, end string) (*Dataset, error) {
 			if !released {
 				rate.Note = item.Note
 			}
-			if err := d.appendNBSReason(attrLPR.apply(cnRateSeries("cn.lpr."+tenor.id+".rate", "lpr."+tenor.id, "rate", "percent", "monthly", "month", tenor.name, coverage)), rate, false, "", missing); err != nil {
+			lprBreaks := []SeriesBreak{
+				{Period: "201908", Kind: "methodology_change", Comparable: false, Summary: "2019年8月LPR报价形成机制改革（按公开市场操作利率加点形成），不与改革前旧LPR拼接比较"},
+			}
+			rateSeries := attrLPR.apply(cnRateSeries("cn.lpr."+tenor.id+".rate", "lpr."+tenor.id, "rate", "percent", "monthly", "month", tenor.name, coverage))
+			rateSeries.Breaks = lprBreaks
+			if err := d.appendNBSReason(rateSeries, rate, false, "", missing); err != nil {
 				return nil, err
 			}
 			if tenor.change != nil {
@@ -139,13 +144,13 @@ func LPR(items []pbc.LPRObservation, begin, end string) (*Dataset, error) {
 				change.Note = item.Note
 			}
 			s := attrLPR.apply(cnRateSeries("cn.lpr."+tenor.id+".change", "lpr."+tenor.id, "previous_month_change", "basis_points", "monthly", "month", tenor.name+"相邻月变化", coverage))
-			s.ValueOrigin, s.Formula, s.ChangeMethod = "derived", text("(current_rate - previous_month_rate) * 100"), "difference-of-adjacent-monthly-releases"
+			s.ValueOrigin, s.Formula, s.ChangeMethod, s.Breaks = "derived", text("(current_rate - previous_month_rate) * 100"), "difference-of-adjacent-monthly-releases", lprBreaks
 			if err := d.appendNBSReason(s, change, false, "", reason); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // ReverseRepo 只输出窗口内的官方调整公告；调整前利率来自公告原文，区间前最后一次公告保留在original。
@@ -202,7 +207,7 @@ func ReverseRepo(result *pbc.ReverseRepoResult) (*Dataset, error) {
 		current := event
 		previous = &current
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // ReverseRepoHistory 保留固定利率机制前的逐次中标利率；所属期是公告公布日，同日可有多次操作。
@@ -247,7 +252,7 @@ func ReverseRepoHistory(result *pbc.ReverseRepoHistoryResult) (*Dataset, error) 
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // RRR 只导出官方调整幅度，不推算准备金率水平；同一生效日可有多个机构范围，用event_id区分。
@@ -295,7 +300,7 @@ func RRR(result *pbc.RRRResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // CNTreasury 保留全部关键期限的官方收益率原文；空值和 "--" 等非数值标记都按缺失处理，接口不提供公布时间。
@@ -310,6 +315,7 @@ func CNTreasury(result *chinabond.GetChinaBondResp, source string, fetchedAt tim
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = fetchedAt
 	tenors := []struct {
 		id    string
 		value func(*chinabond.ChinaBondItem) string
@@ -362,5 +368,5 @@ func CNTreasury(result *chinabond.GetChinaBondResp, source string, fetchedAt tim
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

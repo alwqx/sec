@@ -12,10 +12,23 @@ func TestAISource(t *testing.T) {
 	source := AISource()
 	got := source.Indicators()
 	require.Len(t, got, len(indicators))
-	require.Equal(t, aitool.MacroIndicator{Region: "cn", Command: "gdp", Title: "实际GDP", Category: "增长与产出", Period: "quarter"}, got[0], "分类换成中文名")
+	require.Equal(t, aitool.MacroIndicator{Region: "cn", Command: "gdp", Title: "实际GDP", Category: "增长与产出", Period: "quarter", EarliestBegin: "1992Q1"}, got[0], "分类换成中文名")
 	for _, item := range got {
+		require.NotEmpty(t, item.EarliestBegin, "%s.%s 必须透传 EarliestBegin", item.Region, item.Command)
 		if item.Region == "us" && item.Command == "target-rate" {
 			require.Equal(t, "20081216", item.DefaultBegin)
+		}
+		if item.Region == "cn" && item.Command == "reverse-repo-history" {
+			require.Equal(t, "20240719", item.LatestEnd)
+			require.Equal(t, "20150122", item.EarliestBegin)
+		}
+		if item.Region == "cn" && item.Command == "rrr" {
+			require.Equal(t, "20060101", item.DefaultBegin)
+			require.Equal(t, "20060101", item.EarliestBegin)
+		}
+		if item.Region == "cn" && item.Command == "treasury" {
+			require.Equal(t, 364, item.MaxDays)
+			require.Equal(t, "20060301", item.EarliestBegin)
 		}
 		if item.Region == "cn" && item.Command == "investment" {
 			require.Equal(t, "202510", item.EarliestBegin)

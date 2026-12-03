@@ -19,6 +19,7 @@ func Fiscal(result *fred.FiscalResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	keys := []string{"receipts", "outlays", "surplus_or_deficit", "deficit_positive"}
 	ids := []string{"MTSR133FMS", "MTSO133FMS", "MTSDS133FMS", "MTSDS133FMS"}
 	for _, cumulative := range []bool{false, true} {
@@ -75,5 +76,5 @@ func Fiscal(result *fred.FiscalResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

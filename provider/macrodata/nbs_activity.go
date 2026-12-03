@@ -38,7 +38,7 @@ func PMI(items []nbs.PMIObservation, survey, begin, end string) (*Dataset, error
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // industrialJanuaryNote 只说明接口未返回；官方通常合并发布1—2月，但不据此断言每年的原因。
@@ -101,7 +101,7 @@ func Industrial(items []nbs.IndustrialObservation, begin, end string) (*Dataset,
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // Unemployment 按指标和口径版本分开序列，年龄分组不跨2023年断点连接。
@@ -122,7 +122,13 @@ func Unemployment(items []nbs.UnemploymentObservation, begin, end string) (*Data
 		if paused && item.Rate != nil {
 			return nil, fmt.Errorf("暂停发布期不应有失业率数值: %s", item.Period)
 		}
-		s := attrNBSData.apply(Series{ID: "cn.unemployment." + item.Indicator + "." + item.DefinitionVersion + ".rate", Indicator: "unemployment." + item.Indicator, Measure: "rate", Unit: "percent", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: strings.TrimSpace(item.SeriesName), Coverage: "全国城镇调查失业率水平，不是登记失业率或增速", Methodology: item.DefinitionVersion + "; students: " + item.StudentScope})
+		exempt := item.DefinitionVersion != "national-surveyed" && item.DefinitionVersion != "excluding-students-since-202312"
+		s := attrNBSData.apply(Series{ID: "cn.unemployment." + item.Indicator + "." + item.DefinitionVersion + ".rate", Indicator: "unemployment." + item.Indicator, Measure: "rate", Unit: "percent", Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: strings.TrimSpace(item.SeriesName), Coverage: "全国城镇调查失业率水平，不是登记失业率或增速", Methodology: item.DefinitionVersion + "; students: " + item.StudentScope, stalenessExempt: exempt})
+		if strings.HasPrefix(item.Indicator, "age-") {
+			s.Breaks = []SeriesBreak{
+				{Period: "202312", Kind: "scope_change", Comparable: false, Summary: "2023年7—11月分年龄组失业率暂停发布，2023年12月起改发不包含在校生的分年龄组口径，前后分列序列不可直接拼接"},
+			}
+		}
 		o := Observation{Period: item.Period, Value: item.Rate, SourceSeriesID: item.SeriesID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), DataVersion: "current_visible_revision", Note: item.Note}
 		reason := "source_value_missing"
 		// 旧25—59岁分组保留原口径版本，但同样受暂停影响；新分组此时尚未开始发布，仍是历史缺口。
@@ -133,5 +139,5 @@ func Unemployment(items []nbs.UnemploymentObservation, begin, end string) (*Data
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

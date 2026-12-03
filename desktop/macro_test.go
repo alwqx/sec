@@ -42,6 +42,7 @@ func TestMacroCatalog(t *testing.T) {
 }
 
 func TestMacroData(t *testing.T) {
+	isolateHome(t)
 	defer gock.Off()
 	mockMacroTreasury(200, macroTreasuryFeed)
 	rr := macroRequest(t, "/api/v1/macro/data?region=us&command=treasury&begin=20260101&end=20260131")
@@ -80,6 +81,7 @@ func TestMacroData(t *testing.T) {
 }
 
 func TestMacroDataErrors(t *testing.T) {
+	isolateHome(t)
 	defer gock.Off()
 	for path, status := range map[string]int{
 		"/api/v1/macro/data?region=uk&command=cpi":                     http.StatusBadRequest,

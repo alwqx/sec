@@ -12,10 +12,12 @@ import (
 // Original保留适配前的provider结果，不等同于上游HTTP原始响应。
 type Dataset struct {
 	frequency     string
+	fetchedAt     time.Time
 	SchemaVersion string          `json:"schema_version"`
 	Region        string          `json:"region"`
 	Begin         string          `json:"begin"`
 	End           string          `json:"end"`
+	Stale         bool            `json:"stale"`
 	Series        []Series        `json:"series"`
 	Events        []Event         `json:"events,omitempty"`
 	PolicyEvents  []PolicyEvent   `json:"policy_events,omitempty"`
@@ -55,33 +57,47 @@ type PolicyEvent struct {
 	Title              string `json:"title,omitempty"`
 }
 
+// SeriesBreak 结构化记录序列的基期轮换、分段不变价基期、统计制度修订或人口控制数调整，
+// 防止剥离 Dataset.Original 后下游在不知情时跨口径连接或比较历史序列。
+type SeriesBreak struct {
+	Period     string `json:"period,omitempty"`
+	Kind       string `json:"kind"`
+	Comparable bool   `json:"comparable"`
+	Summary    string `json:"summary"`
+}
+
 type Series struct {
-	Publisher          string  `json:"publisher"`
-	Distributor        string  `json:"distributor,omitempty"`
-	SourceURL          string  `json:"source_url,omitempty"`
-	Copyright          string  `json:"copyright,omitempty"`
-	Methodology        string  `json:"methodology,omitempty"`
-	ChangeMethod       string  `json:"change_method,omitempty"`
-	TaxBasis           string  `json:"tax_basis,omitempty"`
-	Survey             string  `json:"survey,omitempty"`
-	Numerator          string  `json:"numerator,omitempty"`
-	Denominator        string  `json:"denominator,omitempty"`
-	Coverage           string  `json:"coverage,omitempty"`
-	ComponentsAdditive *bool   `json:"components_additive,omitempty"`
-	IndexBase          string  `json:"index_base,omitempty"`
-	ReferenceYear      *int    `json:"reference_year,omitempty"`
-	ID                 string  `json:"id"`
-	Indicator          string  `json:"indicator"`
-	Measure            string  `json:"measure"`
-	Unit               string  `json:"unit"`
-	Frequency          string  `json:"frequency"`
-	PeriodBasis        string  `json:"period_basis"`
-	SeasonalAdjustment string  `json:"seasonal_adjustment"`
-	PriceBasis         string  `json:"price_basis"`
-	Annualized         bool    `json:"annualized"`
-	ValueOrigin        string  `json:"value_origin"`
-	Definition         string  `json:"definition"`
-	Formula            *string `json:"formula"`
+	stalenessExempt      bool
+	Publisher            string        `json:"publisher"`
+	Distributor          string        `json:"distributor,omitempty"`
+	SourceURL            string        `json:"source_url,omitempty"`
+	Copyright            string        `json:"copyright,omitempty"`
+	Methodology          string        `json:"methodology,omitempty"`
+	ChangeMethod         string        `json:"change_method,omitempty"`
+	TaxBasis             string        `json:"tax_basis,omitempty"`
+	Survey               string        `json:"survey,omitempty"`
+	Numerator            string        `json:"numerator,omitempty"`
+	Denominator          string        `json:"denominator,omitempty"`
+	Coverage             string        `json:"coverage,omitempty"`
+	BasePeriodNote       string        `json:"base_period_note,omitempty"`
+	Breaks               []SeriesBreak `json:"breaks,omitempty"`
+	ComponentsAdditive   *bool         `json:"components_additive,omitempty"`
+	IndexBase            string        `json:"index_base,omitempty"`
+	ReferenceYear        *int          `json:"reference_year,omitempty"`
+	Stale                bool          `json:"stale"`
+	ExpectedLatestPeriod string        `json:"expected_latest_period,omitempty"`
+	ID                   string        `json:"id"`
+	Indicator            string        `json:"indicator"`
+	Measure              string        `json:"measure"`
+	Unit                 string        `json:"unit"`
+	Frequency            string        `json:"frequency"`
+	PeriodBasis          string        `json:"period_basis"`
+	SeasonalAdjustment   string        `json:"seasonal_adjustment"`
+	PriceBasis           string        `json:"price_basis"`
+	Annualized           bool          `json:"annualized"`
+	ValueOrigin          string        `json:"value_origin"`
+	Definition           string        `json:"definition"`
+	Formula              *string       `json:"formula"`
 }
 
 type Base struct {
@@ -115,6 +131,7 @@ type Observation struct {
 	RevisionID             *string    `json:"revision_id"`
 	DataVersion            string     `json:"data_version"`
 	Base                   *Base      `json:"base"`
+	BreakNote              string     `json:"break_note,omitempty"`
 	Note                   string     `json:"note"`
 }
 

@@ -1,0 +1,243 @@
+package macrodata
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// StalenessPolicy 显式声明一个宏观指标的发布频率、常规发布滞后窗口（天）、第四季度特殊滞后及豁免标记。
+// 所有 61 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
+type StalenessPolicy struct {
+	Frequency       string
+	LagDays         int
+	Q4LagDays       int
+	SkipCNJanSingle bool
+	Exempt          bool
+}
+
+var indicatorStalenessPolicies = map[string]StalenessPolicy{
+	// CN（25 个目录指标及其细分 Series.Indicator）
+	"cn:gdp":                  {Frequency: "quarterly", LagDays: 35},
+	"cn:industrial":           {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:pmi":                  {Frequency: "monthly", LagDays: 7},
+	"cn:nonmanufacturing-pmi": {Frequency: "monthly", LagDays: 7},
+	"cn:cpi":                  {Frequency: "monthly", LagDays: 30},
+	"cn:core-cpi":             {Frequency: "monthly", LagDays: 30},
+	"cn:ppi":                  {Frequency: "monthly", LagDays: 30},
+	"cn:unemployment":         {Frequency: "monthly", LagDays: 30},
+	"cn:retail":               {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:household":            {Frequency: "quarterly", LagDays: 35},
+	"cn:investment":           {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:property":             {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:enterprise":           {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
+	"cn:money":                {Frequency: "monthly", LagDays: 30},
+	"cn:m1":                   {Frequency: "monthly", LagDays: 30},
+	"cn:m2":                   {Frequency: "monthly", LagDays: 30},
+	"cn:financing":            {Frequency: "monthly", LagDays: 30},
+	"cn:loans":                {Frequency: "monthly", LagDays: 30},
+	"cn:deposits":             {Frequency: "monthly", LagDays: 30},
+	"cn:lpr":                  {Frequency: "monthly", LagDays: 5},
+	"cn:reverse-repo":         {Frequency: "event", Exempt: true},
+	"cn:reverse-repo-history": {Frequency: "event", Exempt: true},
+	"cn:rrr":                  {Frequency: "event", Exempt: true},
+	"cn:treasury":             {Frequency: "daily", LagDays: 14},
+	"cn:fiscal":               {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:trade":                {Frequency: "monthly", LagDays: 30},
+	"cn:goods-trade":          {Frequency: "monthly", LagDays: 30},
+	"cn:services-trade":       {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
+
+	// US（36 个目录指标及其细分 Series.Indicator）
+	"us:gdp":                   {Frequency: "quarterly", LagDays: 45},
+	"us:industrial-production": {Frequency: "monthly", LagDays: 28},
+	"us:capacity-utilization":  {Frequency: "monthly", LagDays: 28},
+	"us:cpi":                   {Frequency: "monthly", LagDays: 28},
+	"us:core-cpi":              {Frequency: "monthly", LagDays: 28},
+	"us:pce":                   {Frequency: "monthly", LagDays: 40},
+	"us:core-pce":              {Frequency: "monthly", LagDays: 40},
+	"us:payrolls":              {Frequency: "monthly", LagDays: 28},
+	"us:unemployment":          {Frequency: "monthly", LagDays: 28},
+	"us:participation":         {Frequency: "monthly", LagDays: 28},
+	"us:earnings":              {Frequency: "monthly", LagDays: 28},
+	"us:weekly-hours":          {Frequency: "monthly", LagDays: 28},
+	"us:initial-claims":        {Frequency: "weekly", LagDays: 14},
+	"us:continued-claims":      {Frequency: "weekly", LagDays: 21},
+	"us:real-pce":              {Frequency: "monthly", LagDays: 40},
+	"us:real-income":           {Frequency: "monthly", LagDays: 40},
+	"us:equipment-investment":  {Frequency: "quarterly", LagDays: 45},
+	"us:housing-starts":        {Frequency: "monthly", LagDays: 28},
+	"us:building-permits":      {Frequency: "monthly", LagDays: 28},
+	"us:housing":               {Frequency: "monthly", LagDays: 40},
+	"us:new-sales":             {Frequency: "monthly", LagDays: 40},
+	"us:existing-sales":        {Frequency: "monthly", LagDays: 40},
+	"us:house-price":           {Frequency: "quarterly", LagDays: 70},
+	"us:corporate-profits":     {Frequency: "quarterly", LagDays: 70, Q4LagDays: 95},
+	"us:business-inventories":  {Frequency: "monthly", LagDays: 55},
+	"us:new-orders":            {Frequency: "monthly", LagDays: 55},
+	"us:money":                 {Frequency: "monthly", LagDays: 40},
+	"us:m2":                    {Frequency: "monthly", LagDays: 40},
+	"us:bank-credit":           {Frequency: "monthly", LagDays: 28},
+	"us:lending-standards":     {Frequency: "quarterly", LagDays: 15},
+	"us:debt-service":          {Frequency: "quarterly", LagDays: 105},
+	"us:target-rate":           {Frequency: "event", Exempt: true},
+	"us:effr":                  {Frequency: "daily", LagDays: 10},
+	"us:treasury":              {Frequency: "daily", LagDays: 10},
+	"us:fiscal":                {Frequency: "monthly", LagDays: 28},
+	"us:debt":                  {Frequency: "daily", LagDays: 10},
+	"us:treasury-debt":         {Frequency: "daily", LagDays: 10},
+	"us:debt-cash":             {Frequency: "daily", LagDays: 10},
+	"us:treasury-debt-cash":    {Frequency: "daily", LagDays: 10},
+	"us:auctions":              {Frequency: "event", LagDays: 14},
+	"us:treasury-auctions":     {Frequency: "event", LagDays: 14},
+	"us:trade":                 {Frequency: "monthly", LagDays: 55},
+	"us:exports":               {Frequency: "monthly", LagDays: 55},
+	"us:imports":               {Frequency: "monthly", LagDays: 55},
+	"us:trade-balance":         {Frequency: "monthly", LagDays: 55},
+	"us:real-trade":            {Frequency: "quarterly", LagDays: 45},
+	"us:real-exports":          {Frequency: "quarterly", LagDays: 45},
+	"us:real-imports":          {Frequency: "quarterly", LagDays: 45},
+	"us:real-net-exports":      {Frequency: "quarterly", LagDays: 45},
+}
+
+// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 61 个指标均已配置。
+func CatalogStalenessPolicy(region, command string) (StalenessPolicy, bool) {
+	key := strings.ToLower(strings.TrimSpace(region)) + ":" + strings.ToLower(strings.TrimSpace(command))
+	policy, ok := indicatorStalenessPolicies[key]
+	return policy, ok
+}
+
+func seriesStalenessPolicy(region string, s Series) (StalenessPolicy, bool) {
+	reg := strings.ToLower(strings.TrimSpace(region))
+	ind := strings.ToLower(strings.TrimSpace(s.Indicator))
+	if policy, ok := indicatorStalenessPolicies[reg+":"+ind]; ok {
+		return applyMeasureOverrides(policy, s), true
+	}
+	// 子分项指标形如 pmi.manufacturing、loans.total、treasury.10y、goods-trade.partner.exports，取顶级指标名查表。
+	if dot := strings.IndexByte(ind, '.'); dot > 0 {
+		if policy, ok := indicatorStalenessPolicies[reg+":"+ind[:dot]]; ok {
+			return applyMeasureOverrides(policy, s), true
+		}
+	}
+	return StalenessPolicy{}, false
+}
+
+func applyMeasureOverrides(policy StalenessPolicy, s Series) StalenessPolicy {
+	// 中国工业增加值季调环比取自官方文字稿，较发布库同比稍晚，且单月1月正常发布（不适用1—2月合并豁免）。
+	if s.ID == "cn.industrial.mom_percent" {
+		policy.LagDays = 42
+		policy.SkipCNJanSingle = false
+	}
+	// 美国非农历史首次/第二次/第三次公布值档案分别随初值、次月修正、隔月修正收录。
+	switch s.Measure {
+	case "monthly_change_first_release":
+		policy.LagDays = 45
+	case "monthly_change_second_release":
+		policy.LagDays = 70
+	case "monthly_change_third_release":
+		policy.LagDays = 100
+	}
+	return policy
+}
+
+// EvaluateStaleness 按指定参考时刻（零值时采用当前真实墙钟时间 time.Now().UTC()）计算各序列与顶层的数据过期标记。
+// 仅当查询区间覆盖了按序列频率与显式滞后策略推算出的预期最新所属期（Begin <= Expected <= End），
+// 且该序列最新可用观测早于该预期所属期时，才标记 stale=true：
+//   - 纯历史切片查询不会误标过期；
+//   - 即使命中较早缓存，仍按当前真实墙钟时间检出滞后，不会被旧缓存的 fetched_at 掩盖。
+func (d *Dataset) EvaluateStaleness(now time.Time) *Dataset {
+	if d == nil {
+		return nil
+	}
+	ref := now
+	if ref.IsZero() {
+		ref = time.Now().UTC()
+	}
+	latestBySeries := make(map[string]string, len(d.Series))
+	for _, o := range d.Observations {
+		if o.Value != nil && o.Period > latestBySeries[o.SeriesID] {
+			latestBySeries[o.SeriesID] = o.Period
+		}
+	}
+	datasetStale := false
+	for i := range d.Series {
+		s := &d.Series[i]
+		s.Stale = false
+		s.ExpectedLatestPeriod = ""
+		if s.stalenessExempt {
+			continue
+		}
+		policy, ok := seriesStalenessPolicy(d.Region, *s)
+		if !ok || policy.Exempt {
+			continue
+		}
+		expected := expectedLatestPeriod(d.Region, *s, policy, ref)
+		if expected == "" {
+			continue
+		}
+		if d.Begin > expected || d.End < expected {
+			continue
+		}
+		s.ExpectedLatestPeriod = expected
+		latest := latestBySeries[s.ID]
+		if latest == "" || latest < expected {
+			s.Stale = true
+			datasetStale = true
+		}
+	}
+	d.Stale = datasetStale
+	return d
+}
+
+func (d *Dataset) finalize() *Dataset {
+	return d.EvaluateStaleness(time.Time{})
+}
+
+func expectedLatestPeriod(region string, s Series, policy StalenessPolicy, ref time.Time) string {
+	zone := time.UTC
+	if strings.EqualFold(region, "CN") {
+		zone = time.FixedZone("CST", 8*60*60)
+	}
+	local := ref.In(zone)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+
+	switch s.Frequency {
+	case "daily", "event":
+		if policy.LagDays <= 0 {
+			return ""
+		}
+		return today.AddDate(0, 0, -policy.LagDays).Format("20060102")
+
+	case "weekly":
+		cutoff := today.AddDate(0, 0, -policy.LagDays)
+		offset := (int(cutoff.Weekday()) - int(time.Saturday) + 7) % 7
+		return cutoff.AddDate(0, 0, -offset).Format("20060102")
+
+	case "monthly":
+		firstOfCurrent := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+		for m := firstOfCurrent; m.Year() >= 1900; m = m.AddDate(0, -1, 0) {
+			monthEnd := m.AddDate(0, 1, -1)
+			if !monthEnd.AddDate(0, 0, policy.LagDays).After(today) {
+				if m.Month() == time.January && policy.SkipCNJanSingle {
+					return m.AddDate(0, -1, 0).Format("200601")
+				}
+				return m.Format("200601")
+			}
+		}
+
+	case "quarterly":
+		q := (int(today.Month())-1)/3 + 1
+		year := today.Year()
+		for ordinal := year*4 + (q - 1); ordinal >= 1900*4; ordinal-- {
+			qy, qq := ordinal/4, ordinal%4+1
+			quarterEnd := time.Date(qy, time.Month(qq*3)+1, 0, 0, 0, 0, 0, time.UTC)
+			lagDays := policy.LagDays
+			if qq == 4 && policy.Q4LagDays > 0 {
+				lagDays = policy.Q4LagDays
+			}
+			if !quarterEnd.AddDate(0, 0, lagDays).After(today) {
+				return fmt.Sprintf("%04dQ%d", qy, qq)
+			}
+		}
+	}
+	return ""
+}

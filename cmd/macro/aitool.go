@@ -19,7 +19,10 @@ func (aiSource) Indicators() []aitool.MacroIndicator {
 	}
 	out := make([]aitool.MacroIndicator, 0, len(indicators))
 	for _, item := range indicators {
-		indicator := aitool.MacroIndicator{Region: item.Region, Command: item.Command, Title: item.Title, Category: titles[item.Category], Period: item.Period, DefaultBegin: item.DefaultBegin, EarliestBegin: item.EarliestBegin}
+		indicator := aitool.MacroIndicator{
+			Region: item.Region, Command: item.Command, Title: item.Title, Category: titles[item.Category],
+			Period: item.Period, DefaultBegin: item.DefaultBegin, LatestEnd: item.LatestEnd, EarliestBegin: item.EarliestBegin, MaxDays: item.MaxDays,
+		}
 		for _, option := range item.Options {
 			values := []string{}
 			for _, value := range option.Values {

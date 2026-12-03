@@ -23,12 +23,13 @@ sec macro us treasury
 sec macro us treasury --begin 20260901 --end 20260930
 sec macro us treasury --begin 20260901 --end 20260930 --json
 sec macro us treasury --begin 20260901 --end 20260930 --standard-json
+sec macro us treasury --begin 20260901 --end 20260930 --refresh
 ```
 
-日期为 `YYYYMMDD`，包含端点，最早 19900102。与 `bond-history` 的区别：
+日期为 `YYYYMMDD`，包含端点，最早 19900102。`sec macro us treasury`、`sec bond`、`sec bond-history` 均支持 `--refresh` 与 `--no-cache`，尽力而为地按年将财政部原始 Atom XML 原子缓存于 `~/.sec/cache/bond/`（历史已封账年度且次年1月8日后抓取的缓存有效期30天，当年6小时；缓存写入失败时仅告警并正常返回结果），并在统一导出中保留各期限原始数字字符串 `raw_value` 与对应年度的真实 `fetched_at`。与 `bond-history` 的区别：
 
 - 显示 1 个月至 30 年的十一个期限，未公布的期限显示为 `—`，不显示为 0。
-- 不输出部分结果（`QueryBondReq.Strict`）：年度抓取失败、已过去的年度没有记录、记录或数值无法解析、日期重复都报错。当前年度没有记录时返回空结果。`bond-history` 仍只记录警告并继续。
+- 任一查询年度抓取失败时，所有入口（含 `bond`、`bond-history`、Desktop 与 `macro us treasury`）统一报错，不静默跳过失败年度输出残缺结果；`QueryBondReq.Strict` 另外对已过去年度无记录、单条记录或数值无法解析及日期重复严格报错（非严格模式下当年或所选区间尚无记录时返回空列表）。
 - `--json` 只输出日期和各期限收益率，未公布的期限为 `null`，不含 `YClose`、`Change` 等依赖查询范围的计算字段。
 
 统一导出口径见[统一导出文档](macro-standard.md#美国国债收益率全部关键期限)。

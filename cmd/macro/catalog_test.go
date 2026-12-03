@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/alwqx/sec/provider/macrodata"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -28,11 +29,36 @@ func TestIndicatorsMatchCommands(t *testing.T) {
 			listed[indicator.Command] = true
 			require.True(t, categoryIDs[indicator.Category], indicator.Command)
 			require.Contains(t, []string{"month", "quarter", "date"}, indicator.Period, indicator.Command)
+			require.NotEmpty(t, indicator.EarliestBegin, "%s %s 必须声明 EarliestBegin", region, indicator.Command)
+			require.True(t, validPeriod(indicator.Period, indicator.EarliestBegin), "%s %s EarliestBegin 格式无效: %s", region, indicator.Command, indicator.EarliestBegin)
+			policy, hasPolicy := macrodata.CatalogStalenessPolicy(indicator.Region, indicator.Command)
+			require.True(t, hasPolicy, "%s %s 必须在 macrodata 中显式配置过期滞后窗口或豁免策略", region, indicator.Command)
+			if !policy.Exempt {
+				require.Greater(t, policy.LagDays, 0, "%s %s 非豁免指标必须声明正滞后天数", region, indicator.Command)
+			}
+			switch indicator.Period {
+			case "month":
+				require.Equal(t, "monthly", policy.Frequency, "%s %s 频率不匹配", region, indicator.Command)
+			case "quarter":
+				require.Equal(t, "quarterly", policy.Frequency, "%s %s 频率不匹配", region, indicator.Command)
+			case "date":
+				require.Contains(t, []string{"daily", "weekly", "event"}, policy.Frequency, "%s %s 频率不匹配", region, indicator.Command)
+			}
+			if indicator.DefaultBegin != "" {
+				require.True(t, validPeriod(indicator.Period, indicator.DefaultBegin), "%s %s DefaultBegin 格式无效", region, indicator.Command)
+				require.GreaterOrEqual(t, indicator.DefaultBegin, indicator.EarliestBegin, "%s %s DefaultBegin 早于 EarliestBegin", region, indicator.Command)
+			}
+			if indicator.LatestEnd != "" {
+				require.True(t, validPeriod(indicator.Period, indicator.LatestEnd), "%s %s LatestEnd 格式无效", region, indicator.Command)
+				require.GreaterOrEqual(t, indicator.LatestEnd, indicator.EarliestBegin, "%s %s LatestEnd 早于 EarliestBegin", region, indicator.Command)
+			}
 			command, _, err := parent.Find([]string{indicator.Command})
 			require.NoError(t, err)
 			require.Equal(t, indicator.Command, command.Name())
 			require.Equal(t, indicator.Category, command.GroupID)
 			require.NotNil(t, command.Flags().Lookup("standard-json"), indicator.Command)
+			require.NotNil(t, command.Flags().Lookup("refresh"), "%s %s 必须支持 --refresh", region, indicator.Command)
+			require.NotNil(t, command.Flags().Lookup("no-cache"), "%s %s 必须支持 --no-cache", region, indicator.Command)
 			for _, option := range indicator.Options {
 				flag := command.Flags().Lookup(option.Flag)
 				require.NotNil(t, flag, "%s --%s", indicator.Command, option.Flag)
@@ -56,6 +82,7 @@ func TestHelpGroupsIndicatorsByCategory(t *testing.T) {
 }
 
 func TestExportRunsStandardJSON(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	defer gock.Off()
 	mockUSTreasuryYear("2026", 200, usTreasuryFeed)
 	raw, err := Export(context.Background(), ExportQuery{Region: "us", Command: "treasury", Begin: "20260101", End: "20260131", Refresh: true})
@@ -90,6 +117,7 @@ func TestExportRejectsUnlistedQuery(t *testing.T) {
 
 // 未列入清单的选项不会传给命令。
 func TestExportIgnoresUnlistedOptions(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	defer gock.Off()
 	mockUSTreasuryYear("2026", 200, usTreasuryFeed)
 	raw, err := Export(context.Background(), ExportQuery{Region: "us", Command: "treasury", Begin: "20260101", End: "20260131", Options: map[string]string{"json": "true"}})
