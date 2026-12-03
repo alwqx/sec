@@ -20,6 +20,8 @@ func NewBondHistoryCLI() *cobra.Command {
 	}
 	rootCmd.Flags().BoolP("debug", "D", false, "Enable debug mode")
 	rootCmd.Flags().Bool("json", false, "Output JSON")
+	rootCmd.Flags().Bool("refresh", false, "重新采集并更新缓存")
+	rootCmd.Flags().Bool("no-cache", false, "不读写磁盘缓存")
 	rootCmd.Flags().StringP("begin", "b", "", "Begin date 20260101")
 	rootCmd.Flags().StringP("end", "e", "", "End date 20260131")
 
@@ -28,10 +30,11 @@ func NewBondHistoryCLI() *cobra.Command {
 
 // BondHistoryHandler 打印美国国债收益率历史数据
 func BondHistoryHandler(cmd *cobra.Command, args []string) error {
-	req := &bond.QueryBondReq{}
-	var err error
+	cacheDir, refresh := resolveBondCacheDir(cmd)
+	req := &bond.QueryBondReq{CacheDir: cacheDir, Refresh: refresh}
 	beginStr, _ := cmd.Flags().GetString("begin")
 	endStr, _ := cmd.Flags().GetString("end")
+	var err error
 	req.Start, req.End, err = utils.ParseBeginEnd(beginStr, endStr, 30, utils.ParseMetalCmdArgTimeLayout, utils.LayoutYYMMDD)
 	if err != nil {
 		return err

@@ -27,6 +27,9 @@ func (r FinancingRequest) Validate() error {
 	if r.Begin > r.End {
 		return fmt.Errorf("开始月份不能晚于结束月份")
 	}
+	if r.Begin < "201701" {
+		return fmt.Errorf("社会融资规模查询支持自 201701 起")
+	}
 	return nil
 }
 

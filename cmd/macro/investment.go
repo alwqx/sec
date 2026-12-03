@@ -20,6 +20,15 @@ func newInvestmentCLI() *cobra.Command {
 			return err
 		}
 		sector, _ := cmd.Flags().GetString("sector")
+		if !cmd.Flags().Changed("begin") {
+			minBegin := "202509"
+			if sector == "real-estate" {
+				minBegin = "202510"
+			}
+			if begin < minBegin && minBegin <= end {
+				begin = minBegin
+			}
+		}
 		req := &nbs.InvestmentRequest{Begin: begin, End: end, Sector: sector}
 		if err := req.Validate(); err != nil {
 			return err

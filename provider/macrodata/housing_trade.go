@@ -37,6 +37,7 @@ func Housing(result *fred.HousingResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	point := func(v fred.HousingBase) periodicValue { return periodicValue{v.Period, v.Value, v.Raw} }
 	matched := 0
 	for i, component := range components {
@@ -63,11 +64,19 @@ func Housing(result *fred.HousingResult) (*Dataset, error) {
 		if err := appendPeriodicChanges(d, s, monthlyProvenance{result.Source, result.FetchedAt, result.PublishedAt, result.RevisionID}, items, periodicRule{method: "level_ratio", reasonNotes: true}); err != nil {
 			return nil, err
 		}
+		if component == "existing-sales" {
+			// 成屋销售计算同比需连续13个月，FRED公开快照仅保留约13个月滚动窗口，月度切换时常无上年同月基期，豁免同比过期判定。
+			for idx := range d.Series {
+				if d.Series[idx].ID == "us.housing.existing-sales.yoy_percent" {
+					d.Series[idx].stalenessExempt = true
+				}
+			}
+		}
 	}
 	if matched != len(result.Observations) {
 		return nil, fmt.Errorf("住宅观测包含未声明的分类")
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // Trade 出口、进口和官方差额分别成序列；差额只用原单位差值，实际分项净额未采集时不输出。
@@ -106,6 +115,7 @@ func Trade(result *fred.TradeResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	fields := []struct {
 		name   string
 		point  func(fred.TradeValue) periodicValue
@@ -141,5 +151,5 @@ func Trade(result *fred.TradeResult) (*Dataset, error) {
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

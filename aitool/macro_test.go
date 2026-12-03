@@ -28,6 +28,8 @@ func (f *fakeMacro) Indicators() []MacroIndicator {
 			Options: []MacroOption{{Flag: "sector", Label: "分项", Values: []string{"total", "manufacturing"}}}},
 		{Region: "cn", Command: "unemployment", Title: "城镇调查失业率", Category: "就业", Period: "month", Options: []MacroOption{{Flag: "age-groups", Label: "年龄分组"}}},
 		{Region: "cn", Command: "rrr", Title: "存款准备金率调整", Category: "利率与收益率", Period: "date", DefaultBegin: "20180101", EarliestBegin: "20180101"},
+		{Region: "cn", Command: "reverse-repo-history", Title: "七天逆回购中标利率历史", Category: "利率与收益率", Period: "date", LatestEnd: "20240719", EarliestBegin: "20150122"},
+		{Region: "cn", Command: "treasury", Title: "中债国债收益率", Category: "利率与收益率", Period: "date", EarliestBegin: "20060301", MaxDays: 364},
 		{Region: "us", Command: "gdp", Title: "实际GDP", Category: "增长与产出", Period: "quarter"},
 	}
 }
@@ -276,14 +278,16 @@ func TestMacroSeriesErrors(t *testing.T) {
 		`{"indicator":"cn.cpi","begin":"2026"}`:  "YYYY-MM",
 		`{"indicator":"us.gdp","end":"2026-03"}`: "YYYYQn",
 		`{"indicator":"cn.rrr","begin":"x"}`:     "YYYY-MM-DD",
-		`{"indicator":"cn.cpi","begin":"2026-05","end":"2026-01"}`:       "不能晚于",
-		`{"indicator":"cn.cpi","options":{"sector":"total"}}`:            "这个指标没有选项",
-		`{"indicator":"cn.investment","options":{"x":"total"}}`:          "可选：sector",
-		`{"indicator":"cn.investment","options":{"sector":"real"}}`:      "只能是 total、manufacturing",
-		`{"indicator":"cn.unemployment","options":{"age-groups":"yes"}}`: "只能是 true",
-		`{"indicator":"cn.cpi","unknown":1}`:                             "参数格式不正确",
-		`{"indicator":"cn.unemployment","options":{"age-groups":1}}`:     "应为字符串或布尔值",
-		`{"indicator":"cn.rrr","end":"2017-12-31"}`:                      "cn.rrr 的数据从 2018-01-01 开始",
+		`{"indicator":"cn.cpi","begin":"2026-05","end":"2026-01"}`:            "不能晚于",
+		`{"indicator":"cn.cpi","options":{"sector":"total"}}`:                 "这个指标没有选项",
+		`{"indicator":"cn.investment","options":{"x":"total"}}`:               "可选：sector",
+		`{"indicator":"cn.investment","options":{"sector":"real"}}`:           "只能是 total、manufacturing",
+		`{"indicator":"cn.unemployment","options":{"age-groups":"yes"}}`:      "只能是 true",
+		`{"indicator":"cn.cpi","unknown":1}`:                                  "参数格式不正确",
+		`{"indicator":"cn.unemployment","options":{"age-groups":1}}`:          "应为字符串或布尔值",
+		`{"indicator":"cn.rrr","end":"2017-12-31"}`:                           "cn.rrr 的数据从 2018-01-01 开始",
+		`{"indicator":"cn.reverse-repo-history","end":"2024-08-01"}`:          "已封存历史序列，数据截至 2024-07-19",
+		`{"indicator":"cn.treasury","begin":"2025-01-01","end":"2026-01-01"}`: "单次查询跨度不超过 364 天",
 	} {
 		_, _, err := callMacroJSON(t, source, input)
 		require.True(t, IsInputError(err), input)
@@ -314,7 +318,7 @@ func TestMacroSchema(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(tool.InputSchema, &schema))
 	indicator := schema.Properties["indicator"]
-	require.Equal(t, []string{"cn.cpi", "cn.investment", "cn.unemployment", "cn.rrr", "us.gdp"}, indicator.Enum)
+	require.Equal(t, []string{"cn.cpi", "cn.investment", "cn.unemployment", "cn.rrr", "cn.reverse-repo-history", "cn.treasury", "us.gdp"}, indicator.Enum)
 	require.Contains(t, indicator.Description, "价格：cn.cpi CPI（月）；投资与房地产：cn.investment 固定资产投资（月）")
 	require.Contains(t, indicator.Description, "us.gdp 实际GDP（季）")
 	options := schema.Properties["options"].Description
@@ -442,4 +446,44 @@ func TestMacroSeriesAttributionAndCopyright(t *testing.T) {
 	result, _, err = callMacroJSON(t, customsSource, `{"indicator":"cn.rrr"}`)
 	require.NoError(t, err)
 	require.Equal(t, "中国人民银行", result.Source, "窗口无观测时仍从序列元数据保留发布机构")
+}
+
+func TestMacroSeriesStaleBreaksAndBounds(t *testing.T) {
+	source := &fakeMacro{export: func(MacroQuery) (*macrodata.Dataset, error) {
+		return &macrodata.Dataset{
+			Region: "CN",
+			Stale:  true,
+			Series: []macrodata.Series{
+				{
+					ID: "cn.cpi.yoy_percent", Indicator: "cpi", Measure: "yoy_percent", Unit: "percent",
+					Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted",
+					PriceBasis: "price-index", ValueOrigin: "derived", Formula: ptrText("official_index - 100"),
+					Publisher: "国家统计局", Stale: true, ExpectedLatestPeriod: "202610",
+					BasePeriodNote: "五年基期轮换",
+					Breaks:         []macrodata.SeriesBreak{{Period: "202601", Kind: "base_period_rotation", Comparable: false, Summary: "2026年1月基期轮换"}},
+				},
+			},
+			Observations: []macrodata.Observation{
+				{SeriesID: "cn.cpi.yoy_percent", Period: "202601", Value: ptrTo(0.5), BreakNote: "五年基期轮换首月"},
+			},
+		}, nil
+	}}
+	result, data, err := callMacroJSON(t, source, `{"indicator":"cn.cpi"}`)
+	require.NoError(t, err)
+	require.True(t, data.Stale)
+	require.True(t, data.Series[0].Stale)
+	require.Equal(t, "2026-10", data.Series[0].ExpectedLatestPeriod)
+	require.Equal(t, "五年基期轮换", data.Series[0].BasePeriodNote)
+	require.Len(t, data.Series[0].Breaks, 1)
+	require.Equal(t, "五年基期轮换首月", data.Rows[0].BreakNote)
+	notes := strings.Join(result.Notes, "\n")
+	require.Contains(t, notes, "stale 为 true")
+	require.Contains(t, notes, "base_period_note / breaks")
+
+	// LatestEnd 默认补齐 + begin 早于 EarliestBegin 时自动截断。
+	source.queries = nil
+	_, _, err = callMacroJSON(t, source, `{"indicator":"cn.reverse-repo-history","begin":"2010-01-01"}`)
+	require.NoError(t, err)
+	require.Equal(t, "20150122", source.queries[0].Begin)
+	require.Equal(t, "20240719", source.queries[0].End)
 }

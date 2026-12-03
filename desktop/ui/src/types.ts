@@ -424,10 +424,29 @@ export interface UpdateDetails {
 }
 
 export interface MacroOption { flag: string; label: string; values?: { value: string; label: string }[] }
-export interface MacroIndicator { region: 'cn' | 'us'; command: string; title: string; category: string; period: 'month' | 'quarter' | 'date'; default_begin?: string; latest_end?: string; options?: MacroOption[] }
+export interface MacroIndicator {
+  region: 'cn' | 'us'
+  command: string
+  title: string
+  category: string
+  period: 'month' | 'quarter' | 'date'
+  default_begin?: string
+  latest_end?: string
+  earliest_begin?: string
+  max_days?: number
+  options?: MacroOption[]
+}
 export interface MacroCatalog { categories: { id: string; title: string }[]; indicators: MacroIndicator[] }
+export interface MacroSeriesBreak {
+  period?: string
+  kind: string
+  comparable: boolean
+  summary: string
+}
 export interface MacroSeries {
-  id: string; measure: string; unit: string; frequency: string; value_origin: string; definition: string; formula: string | null; coverage?: string
+  id: string; indicator?: string; measure: string; unit: string; frequency: string; value_origin: string; definition: string; formula: string | null; coverage?: string
+  period_basis?: string; seasonal_adjustment?: string; price_basis?: string; annualized?: boolean; index_base?: string; reference_year?: number
+  stale?: boolean; expected_latest_period?: string; base_period_note?: string; breaks?: MacroSeriesBreak[]
   publisher?: string; distributor?: string; source_url?: string; copyright?: string
 }
 export interface MacroBase {
@@ -436,9 +455,12 @@ export interface MacroBase {
 export interface MacroObservation {
   series_id: string; period: string; value: number | null; status: string; event_id?: string; missing_reason?: string | null
   preliminary?: boolean; derived_from_preliminary?: boolean; base?: MacroBase | null
-  published_date?: string | null; published_at?: string | null; note?: string; source?: string | null; raw_value?: string | null
+  published_date?: string | null; published_at?: string | null; break_note?: string; note?: string; source?: string | null; raw_value?: string | null
 }
-export interface MacroDataset { begin: string; end: string; series: MacroSeries[]; observations: MacroObservation[]; events?: Record<string, unknown>[]; policy_events?: Record<string, unknown>[] }
+export interface MacroDataset {
+  begin: string; end: string; stale?: boolean; series: MacroSeries[]; observations: MacroObservation[]
+  events?: Record<string, unknown>[]; policy_events?: Record<string, unknown>[]
+}
 
 export interface FxObservation {
   date: string; pair: string; market: string; value: number | null; bid?: number | null; ask?: number | null; open?: number | null; high?: number | null; low?: number | null; close?: number | null

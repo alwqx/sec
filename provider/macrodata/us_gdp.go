@@ -19,6 +19,7 @@ func USGDP(result *fred.GDPResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	for _, measure := range []string{"level", "qoq_annualized_percent", "qoq_percent", "yoy_percent"} {
 		s := attrUSGDP.apply(Series{ID: "us.gdp." + measure, Indicator: "gdp", Measure: measure, Unit: "percent", Frequency: "quarterly", PeriodBasis: "quarter", SeasonalAdjustment: "seasonally-adjusted", PriceBasis: "real-chained", ValueOrigin: "official", ReferenceYear: &result.ReferenceYear, Definition: result.GrowthSeriesID})
 		if measure == "level" {
@@ -69,5 +70,5 @@ func USGDP(result *fred.GDPResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }

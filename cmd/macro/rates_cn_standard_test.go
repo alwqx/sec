@@ -88,7 +88,7 @@ func TestCNTreasuryStandardOutput(t *testing.T) {
 	defer gock.Off()
 	mockTreasury(t)
 	cmd := NewMacroCLI()
-	cmd.SetArgs([]string{"cn", "treasury", "--begin", "20060301", "--end", "20060307", "--standard-json"})
+	cmd.SetArgs([]string{"cn", "treasury", "--begin", "20060301", "--end", "20060307", "--standard-json", "--no-cache"})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	require.NoError(t, cmd.Execute())
@@ -151,10 +151,7 @@ func TestCNRatesStandardErrors(t *testing.T) {
 			}
 			t.Run(test.args[0]+"/"+mode, func(t *testing.T) {
 				defer gock.Off()
-				args := append(append([]string{"cn"}, test.args...), "--standard-json")
-				if test.args[0] != "treasury" {
-					args = append(args, "--no-cache")
-				}
+				args := append(append([]string{"cn"}, test.args...), "--standard-json", "--no-cache")
 				ctx := context.Background()
 				switch mode {
 				case "flags":

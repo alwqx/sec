@@ -24,7 +24,7 @@ func mockUSTreasuryYear(year string, status int, body string) {
 
 func runUSTreasury(args ...string) (string, error) {
 	cmd := NewMacroCLI()
-	cmd.SetArgs(append([]string{"us", "treasury"}, args...))
+	cmd.SetArgs(append([]string{"us", "treasury", "--no-cache"}, args...))
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
@@ -48,10 +48,12 @@ func TestUSTreasuryStandardOutput(t *testing.T) {
 		byID[o.SeriesID] = o
 	}
 	require.Equal(t, 4.15, *byID["us.treasury.10y.yield"].Value)
+	require.Equal(t, "4.15", *byID["us.treasury.10y.yield"].RawValue)
 	require.Equal(t, "20260102", byID["us.treasury.10y.yield"].Period)
 	require.NotNil(t, byID["us.treasury.10y.yield"].Source)
 	require.NotNil(t, byID["us.treasury.10y.yield"].FetchedAt)
 	require.Nil(t, byID["us.treasury.1m.yield"].Value)
+	require.Nil(t, byID["us.treasury.1m.yield"].RawValue)
 	require.True(t, gock.IsDone())
 }
 

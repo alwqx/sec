@@ -74,31 +74,26 @@ func TestUSTargetRateStandardNoEvents(t *testing.T) {
 }
 
 func TestUSTargetRateStandardFailsOnReleaseOutage(t *testing.T) {
-	for _, standard := range []bool{true, false} {
+	for _, flag := range []string{"--standard-json", "--json", ""} {
 		mockFederalReserve(t, map[string]string{
 			"/monetarypolicy/openmarket.htm":    "openmarket.html",
 			"/monetarypolicy/fomccalendars.htm": "calendar.html",
 		})
 		gock.New("https://www.federalreserve.gov").Get("/newsevents/pressreleases/monetary20200315a.htm").Reply(503)
-		flag := "--json"
-		if standard {
-			flag = "--standard-json"
-		}
 		cmd := NewMacroCLI()
-		cmd.SetArgs([]string{"us", "target-rate", "--begin", "20200320", "--end", "20200322", "--no-cache", flag})
+		args := []string{"us", "target-rate", "--begin", "20200320", "--end", "20200322", "--no-cache"}
+		if flag != "" {
+			args = append(args, flag)
+		}
+		cmd.SetArgs(args)
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SilenceUsage = true
 		err := cmd.Execute()
-		if standard {
-			require.ErrorContains(t, err, "公布信息下载失败")
-			require.ErrorContains(t, err, "503")
-			require.Empty(t, out.String())
-		} else {
-			require.NoError(t, err, "原JSON仍保留调整表结果")
-			require.Contains(t, out.String(), `"release_fetch_failed": true`)
-		}
+		require.ErrorContains(t, err, "公布信息下载失败", flag)
+		require.ErrorContains(t, err, "503", flag)
+		require.Empty(t, out.String(), flag)
 		require.True(t, gock.IsDone())
 		gock.Off()
 	}

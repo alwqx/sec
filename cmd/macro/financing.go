@@ -19,6 +19,9 @@ func newFinancingCLI() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if !cmd.Flags().Changed("begin") && begin < "201701" && "201701" <= end {
+			begin = "201701"
+		}
 		req := pbc.FinancingRequest{Begin: begin, End: end}
 		if err := req.Validate(); err != nil {
 			return err

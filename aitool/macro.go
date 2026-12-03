@@ -37,8 +37,12 @@ type MacroIndicator struct {
 	Options  []MacroOption
 	// DefaultBegin 为空时用命令自己的默认窗口。
 	DefaultBegin string
+	// LatestEnd 是已封存历史序列的最后所属期，不传 end 时默认截断于此，晚于它时报参数错误。
+	LatestEnd string
 	// EarliestBegin 是命令接受的最早开始所属期，格式同 Period；默认开始期不早于它。为空时不限。
 	EarliestBegin string
+	// MaxDays 是日度/事件指标单次允许的最大天数跨度（含首尾日差）。为 0 时不限。
+	MaxDays int
 }
 
 // MacroOption 是影响导出内容的命令参数；Values 为空时是开关，取值只能是 true。
@@ -171,10 +175,14 @@ type macroSeries struct {
 	Measure    string `json:"measure"`
 	Unit       string `json:"unit"`
 	macroBasis
-	IndexBase   string  `json:"index_base,omitempty"`
-	Annualized  bool    `json:"annualized,omitempty"`
-	ValueOrigin string  `json:"value_origin"`      // official 是官方值，derived 是 sec 按 formula 计算
-	Formula     *string `json:"formula,omitempty"` // 只有计算值
+	IndexBase            string                  `json:"index_base,omitempty"`
+	Annualized           bool                    `json:"annualized,omitempty"`
+	Stale                bool                    `json:"stale,omitempty"`
+	ExpectedLatestPeriod string                  `json:"expected_latest_period,omitempty"`
+	BasePeriodNote       string                  `json:"base_period_note,omitempty"`
+	Breaks               []macrodata.SeriesBreak `json:"breaks,omitempty"`
+	ValueOrigin          string                  `json:"value_origin"`      // official 是官方值，derived 是 sec 按 formula 计算
+	Formula              *string                 `json:"formula,omitempty"` // 只有计算值
 }
 
 // macroRow 是一期观测，Values 和 series 一一对应，缺失是 null。
@@ -184,12 +192,14 @@ type macroRow struct {
 	Event                  string     `json:"event,omitempty"`
 	Preliminary            bool       `json:"preliminary,omitempty"`
 	DerivedFromPreliminary bool       `json:"derived_from_preliminary,omitempty"`
+	BreakNote              string     `json:"break_note,omitempty"`
 	Values                 []*float64 `json:"values"`
 }
 
 type macroData struct {
 	Indicator string `json:"indicator"`
 	Title     string `json:"title"`
+	Stale     bool   `json:"stale,omitempty"`
 	macroBasis
 	Series []macroSeries `json:"series"`
 	Rows   []macroRow    `json:"rows"` // 从新到旧
@@ -222,8 +232,26 @@ func callMacroSeries(ctx context.Context, source MacroSource, indicators []Macro
 	if query.Begin != "" && query.End != "" && query.Begin > query.End {
 		return nil, Inputf("begin（%s）不能晚于 end（%s）", in.Begin, in.End)
 	}
-	if query.End != "" && query.End < indicator.EarliestBegin {
+	if query.End != "" && indicator.EarliestBegin != "" && query.End < indicator.EarliestBegin {
 		return nil, Inputf("%s 的数据从 %s 开始，end 不能更早", id, macroPeriodText(indicator.EarliestBegin))
+	}
+	if indicator.LatestEnd != "" {
+		if query.End != "" && query.End > indicator.LatestEnd {
+			return nil, Inputf("%s 为已封存历史序列，数据截至 %s，end 不能更晚", id, macroPeriodText(indicator.LatestEnd))
+		}
+		if query.End == "" {
+			query.End = indicator.LatestEnd
+		}
+	}
+	if query.Begin != "" && indicator.EarliestBegin != "" && query.Begin < indicator.EarliestBegin {
+		query.Begin = indicator.EarliestBegin
+	}
+	if indicator.MaxDays > 0 && query.Begin != "" && query.End != "" {
+		bDate, err1 := time.Parse("20060102", query.Begin)
+		eDate, err2 := time.Parse("20060102", query.End)
+		if err1 == nil && err2 == nil && eDate.Sub(bDate) > time.Duration(indicator.MaxDays)*24*time.Hour {
+			return nil, Inputf("%s 单次查询跨度不超过 %d 天，请缩小 begin 和 end 的区间", id, indicator.MaxDays)
+		}
 	}
 	for flag, raw := range in.Options {
 		var value string
@@ -372,11 +400,16 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	for i, s := range series {
 		column[s.ID] = i
 		item := macroSeries{
-			ID: s.ID, Definition: s.Definition, Measure: s.Measure, Unit: s.Unit, IndexBase: s.IndexBase, Annualized: s.Annualized, ValueOrigin: s.ValueOrigin,
+			ID: s.ID, Definition: s.Definition, Measure: s.Measure, Unit: s.Unit, IndexBase: s.IndexBase, Annualized: s.Annualized,
+			Stale: s.Stale, ExpectedLatestPeriod: macroPeriodText(s.ExpectedLatestPeriod),
+			BasePeriodNote: s.BasePeriodNote, Breaks: s.Breaks, ValueOrigin: s.ValueOrigin,
 			macroBasis: macroBasis{
 				Frequency: s.Frequency, PeriodBasis: s.PeriodBasis, SeasonalAdjustment: s.SeasonalAdjustment, PriceBasis: s.PriceBasis,
 				Publisher: s.Publisher, Distributor: s.Distributor, Copyright: s.Copyright,
 			},
+		}
+		if s.Stale {
+			data.Stale = true
 		}
 		if s.ValueOrigin != "official" {
 			item.Formula = s.Formula
@@ -410,6 +443,13 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 		}
 		if o.DerivedFromPreliminary != nil && *o.DerivedFromPreliminary {
 			row.DerivedFromPreliminary = true
+		}
+		if o.BreakNote != "" && !strings.Contains(row.BreakNote, o.BreakNote) {
+			if row.BreakNote == "" {
+				row.BreakNote = o.BreakNote
+			} else {
+				row.BreakNote += "；" + o.BreakNote
+			}
 		}
 		// 备注去掉链接后按文字去重。
 		if note := stripURLs(o.Note); note != "" {
@@ -486,6 +526,12 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	}
 	if slices.ContainsFunc(data.Rows, func(row macroRow) bool { return row.DerivedFromPreliminary }) {
 		result.Notes = append(result.Notes, "derived_from_preliminary 为 true 的一期包含由初值（当期或基期）计算的结果，以后可能修订")
+	}
+	if data.Stale {
+		result.Notes = append(result.Notes, "stale 为 true 的序列最新可用期早于常规发布窗口预期（见 expected_latest_period），可能尚未发布、发布延迟或缓存未刷新")
+	}
+	if slices.ContainsFunc(data.Series, func(s macroSeries) bool { return s.BasePeriodNote != "" || len(s.Breaks) > 0 }) {
+		result.Notes = append(result.Notes, "部分序列含基期轮换或统计断点元数据（见 series 的 base_period_note / breaks 及行级 break_note），跨断点比较需谨慎")
 	}
 	copyrights, coverage := []string{}, []string{}
 	for _, s := range series {

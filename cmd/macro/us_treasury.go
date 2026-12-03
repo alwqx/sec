@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/alwqx/sec/provider/bond"
 	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -22,15 +24,31 @@ func newUSTreasuryCLI() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		cacheDir := ""
+		noCache, _ := cmd.Flags().GetBool("no-cache")
+		if !noCache {
+			cacheDir, err = utils.SecDir("cache", "bond")
+			if err != nil {
+				slog.Warn("创建美债缓存目录失败，降级为无缓存模式", "error", err)
+				cacheDir = ""
+			}
+		}
+		refresh, _ := cmd.Flags().GetBool("refresh")
 		start, _ := time.Parse("20060102", begin)
 		finish, _ := time.Parse("20060102", end)
-		result, err := bond.QueryBond(cmd.Context(), &bond.QueryBondReq{Start: start.Format("2006-01-02"), End: finish.Format("2006-01-02"), Strict: true})
+		result, err := bond.QueryBond(cmd.Context(), &bond.QueryBondReq{
+			Start:    start.Format("2006-01-02"),
+			End:      finish.Format("2006-01-02"),
+			Strict:   true,
+			CacheDir: cacheDir,
+			Refresh:  refresh,
+		})
 		if err != nil {
 			return err
 		}
 		standard, _ := cmd.Flags().GetBool("standard-json")
 		if standard {
-			dataset, err := macrodata.USTreasury(result, time.Now(), begin, end)
+			dataset, err := macrodata.USTreasury(result, result.FetchedAt, begin, end)
 			return writeDataset(cmd, dataset, err)
 		}
 		asJSON, _ := cmd.Flags().GetBool("json")
@@ -44,6 +62,8 @@ func newUSTreasuryCLI() *cobra.Command {
 	command.Flags().StringP("begin", "b", "", "开始日期 YYYYMMDD，默认截至日前29天，最早19900102")
 	command.Flags().StringP("end", "e", "", "截至日期 YYYYMMDD，默认UTC今天")
 	command.Flags().Bool("json", false, "输出各期限收益率 JSON，未公布的期限为 null")
+	command.Flags().Bool("refresh", false, "重新采集并更新缓存")
+	command.Flags().Bool("no-cache", false, "不读写磁盘缓存")
 	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，每个期限各成一条序列，缺失期限不补值")
 	command.Flags().BoolP("debug", "D", false, "显示调试日志")
 	return command

@@ -120,6 +120,7 @@ func Debt(result *fiscaldata.DebtResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	base := attrUSDTS.apply(Series{Indicator: "treasury-debt", Unit: "USD_million", Frequency: "daily", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Coverage: "DTS表IIIA记账发行与赎回，含官方更正、利息和通胀调整；不等于现金流、拍卖面值或公众净融资"})
 	builder := &dtsSeries{d, map[string]string{}}
 	markets := map[string]string{"Marketable": "marketable", "Nonmarketable": "nonmarketable"}
@@ -193,7 +194,7 @@ func Debt(result *fiscaldata.DebtResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // DebtCash 官方现金总额和计算净额分开，调整明细只作溯源，不相加重建总额。
@@ -208,6 +209,7 @@ func DebtCash(result *fiscaldata.CashResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	base := attrUSDTS.apply(Series{Indicator: "treasury-debt-cash", Unit: "USD_million", Frequency: "daily", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "nominal", ValueOrigin: "official", Coverage: "DTS表II转引IIIB的现金发行与赎回；不等于记账值、拍卖面值或财政赤字"})
 	builder := &dtsSeries{d, map[string]string{}}
 	transactions := map[string]string{"Issues": "issues", "Redemptions": "redemptions"}
@@ -265,7 +267,7 @@ func DebtCash(result *fiscaldata.CashResult) (*Dataset, error) {
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // appendCashNet 对日值、月累计和财年累计各自作差，不跨字段或用调整项补缺。
@@ -320,6 +322,7 @@ func Auctions(result *fiscaldata.AuctionsResult) (*Dataset, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.fetchedAt = result.FetchedAt
 	additive := false
 	amounts := []struct {
 		measure, rawKey string
@@ -376,7 +379,7 @@ func Auctions(result *fiscaldata.AuctionsResult) (*Dataset, error) {
 			return nil, err
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 func auctionDates(item fiscaldata.AuctionObservation) (string, string, error) {

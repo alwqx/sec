@@ -8,14 +8,15 @@
 # 默认截至北京时间今天，向前共30个自然日
 sec macro cn treasury
 
-# 按指定范围直接请求；单次区间小于一年
+# 按指定范围请求；单次区间小于一年，支持 --refresh 强制刷新缓存、--no-cache 跳过缓存
 sec macro cn treasury --begin 20250101 --end 20251231
 sec macro cn treasury --begin 20261019 --end 20261026 --json
+sec macro cn treasury --begin 20261019 --end 20261026 --refresh --standard-json
 ```
 
 CLI起止日期为 `YYYYMMDD`，包含端点，最早支持20060301。仅指定 `--end` 时默认向前共30个自然日，且不早于覆盖起点；仅指定 `--begin` 时截至北京时间今天。不接受未来截至日或逆序日期。
 
-命令直接调用 `chinabond.GetChinaBond(ctx, *GetChinaBondReq)`，将日期转换为 `YYYY-MM-DD` 后按指定范围请求，不扩展到全年。已删除原 `Client.Treasury` 包装、年度缓存和相应的 `--refresh`、`--no-cache` 参数。
+命令通过 `chinabond.NewClient(cacheDir).GetChinaBond(ctx, *GetChinaBondReq)` 按指定 `YYYY-MM-DD` 范围请求（上游请求保持精确区间，不扩展到全年），并将通过校验的官方原始响应尽力而为地原子缓存于 `~/.sec/cache/chinabond/`：已封账历史年度（截至年份早于抓取年份且不早于次年1月8日抓取）缓存有效期为30天，当年或跨年未封账区间缓存有效期为6小时；若本地已有未过期且覆盖所请求起止区间的更宽缓存，子区间查询直接切片复用该缓存并保留原抓取时间；缓存目录不可写时仅记录告警并正常返回数据；支持 `--refresh` 强制刷新与 `--no-cache` 跳过本地缓存读写。
 
 ## 官方接口与字段
 
@@ -42,7 +43,7 @@ GET https://yield.chinabond.com.cn/cbweb-czb-web/czb/historyQuery
 
 校验HTTP状态、响应flag与heList、非空数据行、有效且不重复/越界的日期，以及六个展示期限的有限数值。空数据数组仍为有效响应，不代表收益率为零；整天无记录不自动判为休市，也不补值。
 
-接口未提供逐日实际公布时间、抓取时间字段或历史修订版本，JSON不额外添加这些信息；历史查询是当前可见版本。单次查询过长时直接报错，不隐式拆分或返回部分数据。每次命令执行直接请求官方接口，不读写本地缓存。
+接口未提供逐日实际公布时间或历史修订版本，普通 `--json` 保持原始响应字段不变；`--standard-json` 记录该次响应的真实抓取时刻 `fetched_at`（命中本地缓存时保留原抓取时间）与请求 URL `source`。单次查询过长时直接报错，不隐式拆分或返回部分数据；桌面端按 `max_days=364` 自动限制快捷区间并在前端拦截超长区间。
 
 ## 验证
 

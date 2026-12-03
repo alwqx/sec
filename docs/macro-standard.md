@@ -71,7 +71,7 @@ sec macro us treasury --begin 20260901 --end 20260930 --standard-json
 
 ## 契约版本 1
 
-顶层包含 `schema_version="1"`、`region`、`begin/end`、`series`、`observations` 和 `original`。月度所属期使用 YYYYMM，季度使用 YYYYQ1 至 YYYYQ4，日度、周度和事件型使用 YYYYMMDD；每份数据集只包含一种频率，查询端点、观测日期按该频率校验。每个观测只包含一个值，通过 `series_id` 关联序列。消费者应检查版本、频率，并用序列 ID 和所属期作为联合键；观测带 `event_id` 时（如国债拍卖、存款准备金率），联合键还要加上 `event_id`。
+顶层包含 `schema_version="1"`、`region`、`begin/end`、`stale`、`series`、`observations` 和 `original`。月度所属期使用 YYYYMM，季度使用 YYYYQ1 至 YYYYQ4，日度、周度和事件型使用 YYYYMMDD；每份数据集只包含一种频率，查询端点、观测日期按该频率校验。每个观测只包含一个值，通过 `series_id` 关联序列。消费者应检查版本、频率，并用序列 ID 和所属期作为联合键；观测带 `event_id` 时（如国债拍卖、存款准备金率），联合键还要加上 `event_id`。
 
 `series` 为实际返回观测所引用的序列定义；查询窗口没有观测时，部分指标仍保留序列定义以说明口径，不代表有数据。每条定义包含：
 
@@ -91,6 +91,8 @@ sec macro us treasury --begin 20260901 --end 20260930 --standard-json
 | `distributor` | 分发或托管平台（可选，与发布机构相同时省略），如 `圣路易斯联储 FRED`、`中国货币网`、`商务部投资促进事务局`、`商务部数据中心`、`中国人民银行`（授权公布 LPR 目录） |
 | `source_url` | 官方数据目录、统计发布栏目或方法说明页链接（可选），与逐条观测抓取地址 `observations[].source` 互补，当某期报告缺失或窗口内无事件观测时仍可追溯官方说明页 |
 | `copyright` | 经核对的数据版权、使用条款或必需引用声明（可选），在剥离顶层 `original` 后仍保留逐序列署名与使用限制 |
+| `stale`、`expected_latest_period` | 按序列频率与常规发布滞后窗口推算出的预期最新所属期及过期布尔标记；仅当查询区间覆盖该预期所属期且最新可用观测早于它时 `stale=true`，纯历史切片、已封存历史序列与不定期政策调整事件不误标过期 |
+| `base_period_note`、`breaks` | 结构化基期说明与统计断点数组（每项含 `period`、`kind`、`comparable`、`summary`），显式暴露中国 CPI/PPI 五年基期轮换、中国 GDP 五年分段不变价基期、美国 M2 2020-05 储蓄存款重分类与 2026-07 IRA/Keogh 扣减调整、美国 CPS 人口控制数更新、中国 M1 2025-01 修订及信贷/失业率范围切换，剥离 `original` 后仍保留断层提示；受断点直接影响的单期观测另带可选 `break_note` |
 
 ### 逐序列来源、发布机构与版权使用条件
 
@@ -276,7 +278,7 @@ CES官方水平新增可选 `preliminary`，表示原点是否标记P；false只
 
 2008-12-16 由单一目标切换为区间，没有同口径前值：变化为 null，原因为 `methodology_break`，`base` 为 null；官方 `75-100` 基点原文保留在 `original`。下限 0 和所有负变化都是有效值。
 
-公布信息与生效日分开：`published_date` 是通过核验的声明日期（YYYY-MM-DD），`published_at` 是具体公布时间，并保留官方时区。声明未提供时间（`date-only`）或页面不存在、内容无法匹配（`unavailable`）时，相应字段为 null，并在该事件的所有观测的 `note` 中说明原因，这些说明不代表数值缺失。声明或日历页暂时无法下载（网络错误、404和410以外的HTTP错误）时，`--standard-json` 直接报错，不输出部分结果；普通表格和 `--json` 仍显示调整表数据，`--json` 用 `release_fetch_failed=true` 标记该事件。不把生效日减一天，也不把会议日期当作公布日期。
+公布信息与生效日分开：`published_date` 是通过核验的声明日期（YYYY-MM-DD），`published_at` 是具体公布时间，并保留官方时区。声明未提供时间（`date-only`）或页面永久不存在、内容无法匹配（`unavailable`，如404/410）时，相应字段为 null，并在该事件的所有观测的 `note` 中说明原因，这些说明不代表数值缺失。声明或日历页暂时无法下载（网络错误、404和410以外的HTTP错误，`release_fetch_failed=true`）时，表格、`--json` 和 `--standard-json` 三条路径统一报错退出，避免把临时抓取失败伪装为正常完整结果。不把生效日减一天，也不把会议日期当作公布日期。
 
 区间前基准 `baseline` 和截至查询结束日仍有效的区间 `current` 不是窗口内事件，只保留在 `original`。查询“某日的有效区间”应读取 `original.current`；新增规范观测会把它们混入调整事件。声明链接和原文同样在 `original`。历史为当前可见版本，不提供当时可得版本的回测保证。
 
@@ -430,11 +432,11 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 ### 中国国债收益率：全部关键期限
 
-`treasury` 输出 `cn.treasury.<tenor>.yield`，`tenor` 是 `3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`15y`、`20y`、`30y`，`measure=yield_to_maturity`，单位 `percent`，`period` 是估值日。表格只显示六个期限，统一导出保留全部十一个，`raw_value` 保留接口原文。空值是 `source_value_missing`，无记录的日期不补行。全部十一个期限的 `--` 这类非数值标记也是 `source_value_missing`，并在 `note` 中说明，Desktop 宏观页和 MCP `get_macro_series` 复用同一结果。provider 只校验日期有效、不越界、不重复，不校验收益率数值；表格和普通 `--json` 输出前校验所显示的六个期限（`3m`、`6m`、`1y`、`2y`、`5y`、`10y`），遇到非数值标记报错，不输出部分结果。命令不缓存，`fetched_at` 是本次请求的时间；接口没有公布时间，`published_at` 为 null。单次查询区间须小于一年，这是接口限制。
+`treasury` 输出 `cn.treasury.<tenor>.yield`，`tenor` 是 `3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`15y`、`20y`、`30y`，`measure=yield_to_maturity`，单位 `percent`，`period` 是估值日。表格只显示六个期限，统一导出保留全部十一个，`raw_value` 保留接口原文。空值是 `source_value_missing`，无记录的日期不补行。全部十一个期限的 `--` 这类非数值标记也是 `source_value_missing`，并在 `note` 中说明，Desktop 宏观页和 MCP `get_macro_series` 复用同一结果。provider 只校验日期有效、不越界、不重复，不校验收益率数值；表格和普通 `--json` 输出前校验所显示的六个期限（`3m`、`6m`、`1y`、`2y`、`5y`、`10y`），遇到非数值标记报错，不输出部分结果。原始 HTTP JSON 响应尽力而为地原子缓存于 `~/.sec/cache/chinabond/`（历史已封账年度且次年1月8日后抓取的缓存有效期30天，其余区间6小时；已缓存更宽有效区间时，子区间查询自动切片复用已有缓存而无需重复请求；缓存目录不可写时仅告警并正常返回抓取结果），支持 `--refresh` 与 `--no-cache`；`fetched_at` 为该响应的真实抓取时间（命中缓存时保留原抓取时间）；接口没有公布时间，`published_at` 为 null。单次查询区间须小于一年（桌面端按 `max_days=364` 自动截断或提示），这是接口限制。
 
 ### 美国国债收益率：全部关键期限
 
-`treasury` 输出 `us.treasury.<tenor>.yield`，`tenor` 是 `1m`、`3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`20y`、`30y`，`measure=par_yield`，单位 `percent`，`period` 是记录日。这是财政部的平价收益率，与中债的到期收益率不是同一口径，不直接比较。期限未公布时是 `source_value_missing`，如 2003 年的 `30y`；真实 0% 保留为值，无记录的日期不补行。provider 只解析数值，没有 `raw_value`；官方新增的 1.5 个月、2 个月、4 个月期限未导出。`original` 只含日期和各期限收益率，缺失期限为 `null`。`source` 是该观测所属年度的请求地址。上游返回无法解析的记录或数值、已过去的年度没有记录时报错，不当作缺失或无记录，也不输出部分结果。这一校验对表格、普通 `--json` 和统一导出相同：财政部 feed 的收益率是带类型的数值字段，接口不使用 `--` 这类文本标记，provider 不保留原文，所以无法解析的数值按上游故障处理，不像中债那样导出为缺失。
+`treasury` 输出 `us.treasury.<tenor>.yield`，`tenor` 是 `1m`、`3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`20y`、`30y`，`measure=par_yield`，单位 `percent`，`period` 是记录日。这是财政部的平价收益率，与中债的到期收益率不是同一口径，不直接比较。期限未公布时是 `source_value_missing`，如 2003 年的 `30y`；真实 0% 保留为值，无记录的日期不补行。各可用期限在 `raw_value` 中保留财政部 XML 原文数字字符串，缺失期限 `raw_value` 为 null；官方新增的 1.5 个月、2 个月、4 个月期限未导出。`original` 只含日期和各期限收益率，缺失期限为 `null`。原始年度 Atom XML 尽力而为地原子缓存于 `~/.sec/cache/bond/`（历史已封账年度且次年1月8日后抓取的缓存有效期30天，当年6小时；缓存写入失败时仅告警并继续返回结果），支持 `--refresh` 与 `--no-cache`，`source` 与 `fetched_at` 分别记录对应年度 XML 的实际请求地址与真实抓取时间。任一查询年度抓取失败、返回无法解析的记录或数值、或已过去的年度没有记录时直接报错，不静默跳过失败年度输出残缺结果。
 
 ### 中国价格：相对指数和涨跌幅
 
@@ -459,10 +461,10 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 `original` 是适配前的完整 provider JSON 结果，保留原统计注释、方法变化、基期和来源字段。它**不是上游 HTTP 原始响应**；原始 HTML/CSV 的缓存策略仍由 provider 管理。新增适配不会改写原 provider 结果。
 
-网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。当前不增加数据过期判定，沿用 provider 六小时缓存与失败处理；`available` 仅表示该观测有数值，不承诺它是最新公布期。
+网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 61 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
 
 ## 覆盖与后续迁移
 
-`macro us` 和 `macro cn` 的指标命令都已接入，各自口径见上文。TODO 中全局基础项仍保留未完成状态：部分抓取失败、完整历史版本与中美可比性需要各自的适配和测试，不因本批格式扩展而视为已完成。
+全部 61 个宏观指标（25 个 `macro cn`、36 个 `macro us`）均已接入 `--standard-json`、本地缓存（`--refresh` / `--no-cache`）、目录 `EarliestBegin` 边界声明、数据过期判定（`stale`）及结构化统计断点标记（`base_period_note` / `breaks` / `break_note`），并在 Desktop 宏观页完整展示统计口径、过期提示与断点说明。TODO 中完整历史 `as_of` vintage 回测与中美跨国并排可比口径仍按计划保留在后续阶段推进。
 
 测试覆盖真实离线样本、旧输出回归、官方值／计算值、M1口径边界、房地产范围变化、累计所属期、1—2月合并、零与缺失、严格基期、空结果、元数据空值、重复月份、非法范围、非有限值、上游错误、取消及输出写入失败。

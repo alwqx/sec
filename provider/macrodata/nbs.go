@@ -39,7 +39,7 @@ func Retail(items []nbs.RetailObservation, begin, end string) (*Dataset, error) 
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 // Property 使用provider已核验的历史范围版本划分序列，金额和面积不混用单位。
@@ -77,14 +77,15 @@ func Property(result *nbs.PropertyResult, begin, end string) (*Dataset, error) {
 			if spec.measure == "ytd_yoy_percent" {
 				measureUnit = "percent"
 			}
-			s := attrNBSData.apply(Series{ID: "cn.property." + item.Component + "." + item.ScopeVersion + "." + spec.measure, Indicator: "property." + item.Component, Measure: spec.measure, Unit: measureUnit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: price, ValueOrigin: "official", Definition: item.ScopeVersion})
+			exempt := item.ScopeVersion != "after_200508_presales_and_completed_sales" && item.ScopeVersion != "real_estate_developers"
+			s := attrNBSData.apply(Series{ID: "cn.property." + item.Component + "." + item.ScopeVersion + "." + spec.measure, Indicator: "property." + item.Component, Measure: spec.measure, Unit: measureUnit, Frequency: "monthly", PeriodBasis: "year-to-date", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: price, ValueOrigin: "official", Definition: item.ScopeVersion, stalenessExempt: exempt})
 			o := Observation{Period: item.Period, Value: spec.value, SourceSeriesID: spec.sourceID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), PublishedAt: item.PublishedAt, DataVersion: "current_visible_revision", Note: item.Note}
 			if err := d.appendNBS(s, o, true, item.YTDPeriod); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return d, nil
+	return d.finalize(), nil
 }
 
 func (d *Dataset) appendNBS(s Series, o Observation, cumulative bool, ytd string) error {

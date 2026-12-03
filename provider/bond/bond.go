@@ -2,12 +2,18 @@ package bond
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,9 +22,22 @@ import (
 	"github.com/alwqx/sec/utils"
 )
 
+const (
+	defaultCacheTTL    = 6 * time.Hour
+	historicalCacheTTL = 30 * 24 * time.Hour
+	maxFeedBytes       = 32 << 20
+)
+
 var (
 	treasuryYieldCurveURL = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value=%d"
 )
+
+type cachedYearFeed struct {
+	Year      int       `json:"year"`
+	SourceURL string    `json:"source_url"`
+	FetchedAt time.Time `json:"fetched_at"`
+	Body      string    `json:"body"`
+}
 
 // YieldCurveYearURL 返回财政部收益率曲线单个年度的 XML 地址。
 func YieldCurveYearURL(year int) string {
@@ -29,7 +48,10 @@ func YieldCurveYearURL(year int) string {
 type BondYieldItem struct {
 	Date          string
 	DateTime      time.Time
-	MissingTenors map[string]bool // 缺失的期限键，区分真实 0% 与上游空值
+	MissingTenors map[string]bool   // 缺失的期限键，区分真实 0% 与上游空值
+	RawTenors     map[string]string // 原始 XML 收益率文本
+	SourceURL     string
+	FetchedAt     time.Time
 
 	BC1Month float64 // 1个月
 	BC3Month float64 // 3个月
@@ -95,7 +117,17 @@ func (v nullableYield) number() (float64, bool) {
 		return 0, false
 	}
 	value, err := strconv.ParseFloat(strings.TrimSpace(v.Text), 64)
-	return value, err == nil
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, false
+	}
+	return value, true
+}
+
+func (v nullableYield) rawText() string {
+	if v.Null == "true" || strings.TrimSpace(v.Text) == "" {
+		return ""
+	}
+	return v.Text
 }
 
 // invalidTenor 返回第一个既不是空值、也不是数值的期限，全部合法时返回空字符串。
@@ -120,18 +152,28 @@ func (p treasuryProperties) invalidTenor() string {
 // QueryBondReq 请求结构体
 type QueryBondReq struct {
 	Start, End string
-	// Strict 为 true 时不输出部分结果：年度抓取失败、已过去的年度没有记录、记录或数值无法解析都返回错误。
+	// Strict 为 true 时不输出部分结果：已过去的年度没有记录、记录或数值无法解析、重复日期都返回错误。
+	// 年度抓取失败在严格与非严格模式下都直接返回错误，不静默跳过失败年份。
 	// 当前年度可以没有记录，此时返回空列表。
-	Strict bool
+	Strict   bool
+	CacheDir string
+	Refresh  bool
+	Now      func() time.Time
 }
 
 // QueryBondResp 返回数据结构体
 type QueryBondResp struct {
-	Data []*BondYieldItem
+	Data      []*BondYieldItem
+	FetchedAt time.Time
+	YearRaw   map[int]string
+	YearFetch map[int]time.Time
 }
 
 // QueryBond 查询美国国债收益率曲线
 func QueryBond(ctx context.Context, req *QueryBondReq) (*QueryBondResp, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if req == nil {
 		return nil, errors.New("req is nil")
 	}
@@ -148,31 +190,32 @@ func QueryBond(ctx context.Context, req *QueryBondReq) (*QueryBondResp, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	// 收集需要查询的年份
-	years := make(map[int]struct{})
-	for y := start.Year(); y <= end.Year(); y++ {
-		years[y] = struct{}{}
+	if start.After(end) {
+		return nil, fmt.Errorf("start date %s is after end date %s", req.Start, req.End)
 	}
 
-	var allItems []*BondYieldItem
-	for y := range years {
-		items, err := fetchYearData(ctx, y, req.Strict)
-		if err == nil && req.Strict && len(items) == 0 && y < time.Now().UTC().Year() {
-			err = errors.New("no records for a past year")
-		}
+	now := time.Now()
+	if req.Now != nil {
+		now = req.Now()
+	}
+
+	var (
+		allItems      []*BondYieldItem
+		latestFetched time.Time
+		yearRaw       = make(map[int]string)
+		yearFetch     = make(map[int]time.Time)
+	)
+	for y := start.Year(); y <= end.Year(); y++ {
+		items, raw, fetched, err := fetchYearData(ctx, req, y, now)
 		if err != nil {
-			if req.Strict {
-				return nil, fmt.Errorf("fetch treasury data %d: %w", y, err)
-			}
-			slog.WarnContext(ctx, "failed fetch treasury data", "year", y, "error", err)
-			continue
+			return nil, fmt.Errorf("fetch treasury data %d: %w", y, err)
+		}
+		yearRaw[y] = raw
+		yearFetch[y] = fetched
+		if fetched.After(latestFetched) {
+			latestFetched = fetched
 		}
 		allItems = append(allItems, items...)
-	}
-
-	if len(allItems) == 0 && !req.Strict {
-		return nil, errors.New("no treasury yield data fetched")
 	}
 
 	// 按时间升序排列，填充 YClose
@@ -204,7 +247,7 @@ func QueryBond(ctx context.Context, req *QueryBondReq) (*QueryBondResp, error) {
 		data = append(data, item)
 	}
 
-	return &QueryBondResp{Data: data}, nil
+	return &QueryBondResp{Data: data, FetchedAt: latestFetched, YearRaw: yearRaw, YearFetch: yearFetch}, nil
 }
 
 // CurveDay 是一天的收益率曲线，未公布的期限为 null。
@@ -244,26 +287,121 @@ func CurveDays(items []*BondYieldItem) []CurveDay {
 	return days
 }
 
-// fetchYearData 获取指定年份的国债收益率数据
-func fetchYearData(ctx context.Context, year int, strict bool) ([]*BondYieldItem, error) {
+// fetchYearData 获取指定年份的国债收益率数据，支持按年度原子缓存原始 XML（历史已封账年份使用长 TTL，当年使用常规 TTL）。
+func fetchYearData(ctx context.Context, req *QueryBondReq, year int, now time.Time) ([]*BondYieldItem, string, time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", time.Time{}, err
+	}
 	url := YieldCurveYearURL(year)
+	stamp := func(items []*BondYieldItem, fetched time.Time) []*BondYieldItem {
+		for _, item := range items {
+			item.SourceURL = url
+			item.FetchedAt = fetched
+		}
+		return items
+	}
+	validatePastYear := func(items []*BondYieldItem) error {
+		if req.Strict && len(items) == 0 && year < now.UTC().Year() {
+			return errors.New("no records for a past year")
+		}
+		return nil
+	}
+	var cacheFile string
+	if req.CacheDir != "" {
+		cacheFile = yearCachePath(req.CacheDir, year, url)
+		if !req.Refresh {
+			if data, err := os.ReadFile(cacheFile); err == nil {
+				var cached cachedYearFeed
+				if json.Unmarshal(data, &cached) == nil && cached.Year == year && cached.SourceURL == url {
+					ttl := yearCacheTTL(year, cached.FetchedAt, now)
+					if age := now.Sub(cached.FetchedAt); age >= 0 && age < ttl {
+						if items, err := parseFeed([]byte(cached.Body), req.Strict); err == nil && validatePastYear(items) == nil {
+							return stamp(items, cached.FetchedAt), cached.Body, cached.FetchedAt, nil
+						}
+					}
+				}
+			}
+		}
+	}
+
 	slog.DebugContext(ctx, "fetchYearData", "reqURL", url)
 	resp, err := utils.MakeRequest(ctx, http.MethodGet, url, nil, nil, 0)
 	if err != nil {
-		return nil, err
+		return nil, "", time.Time{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("treasury yield curve returned HTTP %d", resp.StatusCode)
+		return nil, "", time.Time{}, fmt.Errorf("treasury yield curve returned HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, "", time.Time{}, err
+	}
+	if len(body) > maxFeedBytes {
+		return nil, "", time.Time{}, errors.New("treasury yield curve response exceeds size limit")
 	}
 
-	return parseFeed(body, strict)
+	items, err := parseFeed(body, req.Strict)
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	if err := validatePastYear(items); err != nil {
+		return nil, "", time.Time{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", time.Time{}, err
+	}
+	fetched := now.UTC()
+	if cacheFile != "" && !(len(items) == 0 && year < now.UTC().Year()) {
+		if err := writeYearCache(req.CacheDir, cacheFile, cachedYearFeed{
+			Year:      year,
+			SourceURL: url,
+			FetchedAt: fetched,
+			Body:      string(body),
+		}); err != nil {
+			slog.WarnContext(ctx, "写入美债收益率年度缓存失败，跳过缓存继续返回数据", "path", cacheFile, "error", err)
+		}
+	}
+	return stamp(items, fetched), string(body), fetched, nil
+}
+
+func yearCachePath(dir string, year int, source string) string {
+	sum := sha256.Sum256([]byte(source))
+	return filepath.Join(dir, fmt.Sprintf("year-%d-%s.json", year, hex.EncodeToString(sum[:])[:16]))
+}
+
+// yearCacheTTL 对已封账的历史年份（且缓存抓取发生在次年1月8日及以后）使用30天长TTL，其余使用6小时常规TTL。
+func yearCacheTTL(year int, fetchedAt, now time.Time) time.Duration {
+	if year < now.UTC().Year() && !fetchedAt.Before(time.Date(year+1, 1, 8, 0, 0, 0, 0, time.UTC)) {
+		return historicalCacheTTL
+	}
+	return defaultCacheTTL
+}
+
+func writeYearCache(dir, path string, entry cachedYearFeed) error {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".bond-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.Write(data)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(file.Name(), path)
 }
 
 // parseAtomFeed 解析 Atom feed XML 返回 BondYieldItem 列表
@@ -315,62 +453,28 @@ func parseFeed(data []byte, strict bool) ([]*BondYieldItem, error) {
 			}
 		}
 
-		item := &BondYieldItem{Date: dateStr, DateTime: dateTime, MissingTenors: map[string]bool{}}
-		if value, ok := props.BC1Month.number(); ok {
-			item.BC1Month = value
-		} else {
-			item.MissingTenors["1m"] = true
+		item := &BondYieldItem{Date: dateStr, DateTime: dateTime, MissingTenors: map[string]bool{}, RawTenors: map[string]string{}}
+		setTenor := func(id string, ny nullableYield, dst *float64) {
+			if raw := ny.rawText(); raw != "" {
+				item.RawTenors[id] = raw
+			}
+			if value, ok := ny.number(); ok {
+				*dst = value
+			} else {
+				item.MissingTenors[id] = true
+			}
 		}
-		if value, ok := props.BC3Month.number(); ok {
-			item.BC3Month = value
-		} else {
-			item.MissingTenors["3m"] = true
-		}
-		if value, ok := props.BC6Month.number(); ok {
-			item.BC6Month = value
-		} else {
-			item.MissingTenors["6m"] = true
-		}
-		if value, ok := props.BC1Year.number(); ok {
-			item.BC1Year = value
-		} else {
-			item.MissingTenors["1y"] = true
-		}
-		if value, ok := props.BC2Year.number(); ok {
-			item.BC2Year = value
-		} else {
-			item.MissingTenors["2y"] = true
-		}
-		if value, ok := props.BC3Year.number(); ok {
-			item.BC3Year = value
-		} else {
-			item.MissingTenors["3y"] = true
-		}
-		if value, ok := props.BC5Year.number(); ok {
-			item.BC5Year = value
-		} else {
-			item.MissingTenors["5y"] = true
-		}
-		if value, ok := props.BC7Year.number(); ok {
-			item.BC7Year = value
-		} else {
-			item.MissingTenors["7y"] = true
-		}
-		if value, ok := props.BC10Year.number(); ok {
-			item.BC10Year = value
-		} else {
-			item.MissingTenors["10y"] = true
-		}
-		if value, ok := props.BC20Year.number(); ok {
-			item.BC20Year = value
-		} else {
-			item.MissingTenors["20y"] = true
-		}
-		if value, ok := props.BC30Year.number(); ok {
-			item.BC30Year = value
-		} else {
-			item.MissingTenors["30y"] = true
-		}
+		setTenor("1m", props.BC1Month, &item.BC1Month)
+		setTenor("3m", props.BC3Month, &item.BC3Month)
+		setTenor("6m", props.BC6Month, &item.BC6Month)
+		setTenor("1y", props.BC1Year, &item.BC1Year)
+		setTenor("2y", props.BC2Year, &item.BC2Year)
+		setTenor("3y", props.BC3Year, &item.BC3Year)
+		setTenor("5y", props.BC5Year, &item.BC5Year)
+		setTenor("7y", props.BC7Year, &item.BC7Year)
+		setTenor("10y", props.BC10Year, &item.BC10Year)
+		setTenor("20y", props.BC20Year, &item.BC20Year)
+		setTenor("30y", props.BC30Year, &item.BC30Year)
 		items = append(items, item)
 	}
 
