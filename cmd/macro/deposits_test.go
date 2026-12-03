@@ -46,12 +46,14 @@ func TestDepositsCLI(t *testing.T) {
 			require.Len(t, result.Observations, 2)
 			require.Equal(t, 1752979.27, *result.Observations[0].Balance)
 			require.Equal(t, 24000.0, *result.Observations[0].MonthlyFlow)
-			require.Nil(t, result.Observations[0].ReportedHouseholdYoY)
+			require.Equal(t, 6.9, *result.Observations[0].ReportedHouseholdYoY)
+			require.Nil(t, result.Observations[1].ReportedHouseholdYoY)
+			require.Contains(t, out.String(), "reported_household_yoy_release")
 			require.Nil(t, result.Observations[1].Balance)
 			require.Contains(t, out.String(), "raw_report_text")
 			require.Contains(t, out.String(), "year_ago_base")
 		} else {
-			for _, text := range []string{"2026-09", "2026-10", "1752979.27", "计算同比", "≈24000.00", "93900.00", "—", "--json"} {
+			for _, text := range []string{"2026-09", "2026-10", "1752979.27", "计算同比", "季报官方同比", " 6.9 ", "≈24000.00", "93900.00", "—", "--json"} {
 				require.Contains(t, out.String(), text)
 			}
 			require.NotContains(t, out.String(), "报告未提供可用月度值")

@@ -265,7 +265,7 @@ func Deposits(result *pbc.DepositResult) (*Dataset, error) {
 		if err != nil || month.Format("200601") != item.Period {
 			return nil, fmt.Errorf("无效所属月份: %s", item.Period)
 		}
-		if (item.ReportSource == "") != (item.ReportFetchedAt == nil) || (item.ReportSource == "" && item.ReportedHouseholdYoY != nil) {
+		if (item.ReportSource == "") != (item.ReportFetchedAt == nil) || (item.ReportedHouseholdYoY == nil) != (item.ReportedHouseholdYoYRelease == nil) {
 			return nil, fmt.Errorf("住户存款报告来源或抓取时间不一致: %s", item.Period)
 		}
 		if item.Balance != nil && (item.Source == "" || item.FetchedAt == nil) {
@@ -321,20 +321,24 @@ func Deposits(result *pbc.DepositResult) (*Dataset, error) {
 		if err := d.appendNBSReason(s, yoy, false, "", reason); err != nil {
 			return nil, err
 		}
-		reported := Observation{Period: item.Period, Value: item.ReportedHouseholdYoY, Source: text(item.ReportSource), PublishedDate: text(item.ReportPublishedDate), DataVersion: "current_visible_revision"}
-		reportedReason := "source_value_missing"
-		if item.ReportFetchedAt != nil {
-			reported.FetchedAt = timestamp(*item.ReportFetchedAt)
+		// 官方同比只来自季度货币政策执行报告的人民币存款结构表；非季末月份不插值，月度报告的全部人民币存款同比不套用。
+		reported := Observation{Period: item.Period, DataVersion: "current_visible_revision", Note: "官方住户存款同比仅在季度货币政策执行报告公布季末值，非季末月份不插值；全部人民币存款同比不套用"}
+		if release := item.ReportedHouseholdYoYRelease; release != nil {
+			if release.Period != item.Period || *item.ReportedHouseholdYoY != release.YoYPercent {
+				return nil, fmt.Errorf("住户存款官方同比所属期或数值不一致: %s", item.Period)
+			}
+			reported.Value, reported.RawValue, reported.Source, reported.PublishedDate, reported.FetchedAt = item.ReportedHouseholdYoY, text(release.RawYoY), text(release.Document), text(release.ReportPublishedDate), timestamp(release.FetchedAt)
+			reported.Note = release.ReportTitle + "「" + release.TableTitle + "」住户存款行"
+			if note := pbc.HouseholdYoYBalanceNote(item.Balance, release); note != "" {
+				reported.Note += "；" + note
+			}
+		} else if month.Month()%3 == 0 {
+			reported.Note = "季度货币政策执行报告住户存款同比未收录，内置快照核验至" + result.ReportedYoYVerifiedThrough
 		}
-		if item.ReportSource == "" {
-			reportedReason, reported.Note = "report_not_found", pbcReportMissingNote
-		} else if item.ReportedHouseholdYoY == nil {
-			reported.Note = "报告未单独公布住户存款同比，全部人民币存款同比不套用"
-		}
-		reportedSeries := attrPBCReport.apply(pbcSeries(householdPrefix+".reported_yoy_percent", "deposits.households", "reported_yoy_percent", "percent", "month-end", "住户存款官方同比", coverage))
-		// 金融统计报告目前不单独公布住户存款同比，该序列恒为缺失占位，豁免过期判定。
-		reportedSeries.Breaks, reportedSeries.stalenessExempt = pbcInstitutionBreaks(), true
-		if err := d.appendNBSReason(reportedSeries, reported, false, "", reportedReason); err != nil {
+		reportedSeries := attrPBCMPR.apply(pbcSeries(householdPrefix+".reported_yoy_percent", "deposits.households", "reported_yoy_percent", "percent", "month-end", "住户存款官方同比（季末）", coverage))
+		// 官方同比只有季末值且随季报滞后公布，过期判定按季末月份和季报滞后（见 applyMeasureOverrides）。
+		reportedSeries.Breaks, reportedSeries.stalenessExempt = pbcInstitutionBreaks(), supersededScope
+		if err := d.appendNBSReason(reportedSeries, reported, false, "", "source_value_missing"); err != nil {
 			return nil, err
 		}
 		flow := pbcFlow{monthly: item.MonthlyFlow, ytd: item.YTDFlow, previousYTD: item.PreviousYTDFlow, method: item.MonthlyFlowMethod, approximate: partOrZero(item), period: item.Period, ytdPeriod: item.Period[:4] + "01-" + item.Period, source: item.ReportSource, publishedDate: item.ReportPublishedDate, previous: item.PreviousReportSource, fetchedAt: item.ReportFetchedAt}

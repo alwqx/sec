@@ -44,39 +44,43 @@ type DepositBalance struct {
 
 type DepositObservation struct {
 	DepositBalance
-	YearAgoBase            DepositBalance `json:"year_ago_base"`
-	ComputedYoY            *float64       `json:"computed_yoy_percent"`
-	ReportedHouseholdYoY   *float64       `json:"reported_household_yoy_percent"`
-	MonthlyFlow            *float64       `json:"monthly_flow"`
-	YTDFlow                *float64       `json:"ytd_flow"`
-	MonthlyFlowMethod      string         `json:"monthly_flow_method"`
-	MonthlyFlowApproximate bool           `json:"monthly_flow_approximate"`
-	PreviousYTDFlow        *float64       `json:"previous_ytd_flow,omitempty"`
-	ReportSource           string         `json:"report_source"`
-	ReportPublishedDate    string         `json:"report_published_date"`
-	ReportFetchedAt        *time.Time     `json:"report_fetched_at"`
-	PreviousReportSource   string         `json:"previous_report_source"`
-	RawReportText          string         `json:"raw_report_text"`
-	ReportNotes            []string       `json:"report_notes"`
-	Note                   string         `json:"note"`
+	YearAgoBase          DepositBalance `json:"year_ago_base"`
+	ComputedYoY          *float64       `json:"computed_yoy_percent"`
+	ReportedHouseholdYoY *float64       `json:"reported_household_yoy_percent"`
+	// ReportedHouseholdYoYRelease 是官方同比所在的季度货币政策执行报告表格行，仅季末月份可能有值。
+	ReportedHouseholdYoYRelease *HouseholdDepositYoYRelease `json:"reported_household_yoy_release"`
+	MonthlyFlow                 *float64                    `json:"monthly_flow"`
+	YTDFlow                     *float64                    `json:"ytd_flow"`
+	MonthlyFlowMethod           string                      `json:"monthly_flow_method"`
+	MonthlyFlowApproximate      bool                        `json:"monthly_flow_approximate"`
+	PreviousYTDFlow             *float64                    `json:"previous_ytd_flow,omitempty"`
+	ReportSource                string                      `json:"report_source"`
+	ReportPublishedDate         string                      `json:"report_published_date"`
+	ReportFetchedAt             *time.Time                  `json:"report_fetched_at"`
+	PreviousReportSource        string                      `json:"previous_report_source"`
+	RawReportText               string                      `json:"raw_report_text"`
+	ReportNotes                 []string                    `json:"report_notes"`
+	Note                        string                      `json:"note"`
 }
 
 type DepositResult struct {
-	Region             string               `json:"region"`
-	Frequency          string               `json:"frequency"`
-	Unit               string               `json:"unit"`
-	Currency           string               `json:"currency"`
-	Measurement        string               `json:"measurement"`
-	Population         string               `json:"population"`
-	SeasonallyAdjusted bool                 `json:"seasonally_adjusted"`
-	Annualized         bool                 `json:"annualized"`
-	Begin              string               `json:"begin"`
-	End                string               `json:"end"`
-	DataVersion        string               `json:"data_version"`
-	RevisionID         *string              `json:"revision_id"`
-	BalancePublishedAt *time.Time           `json:"balance_published_at"`
-	Observations       []DepositObservation `json:"observations"`
-	Note               string               `json:"note"`
+	Region             string     `json:"region"`
+	Frequency          string     `json:"frequency"`
+	Unit               string     `json:"unit"`
+	Currency           string     `json:"currency"`
+	Measurement        string     `json:"measurement"`
+	Population         string     `json:"population"`
+	SeasonallyAdjusted bool       `json:"seasonally_adjusted"`
+	Annualized         bool       `json:"annualized"`
+	Begin              string     `json:"begin"`
+	End                string     `json:"end"`
+	DataVersion        string     `json:"data_version"`
+	RevisionID         *string    `json:"revision_id"`
+	BalancePublishedAt *time.Time `json:"balance_published_at"`
+	// ReportedYoYVerifiedThrough 是内置季报住户存款同比快照核验到的季度。
+	ReportedYoYVerifiedThrough string               `json:"reported_yoy_verified_through"`
+	Observations               []DepositObservation `json:"observations"`
+	Note                       string               `json:"note"`
 }
 
 func parseDepositBalances(doc *goquery.Document, year int) (map[string]DepositBalance, error) {
@@ -189,13 +193,12 @@ func parseDepositBalances(doc *goquery.Document, year int) (map[string]DepositBa
 type depositReport struct {
 	Period, Source, PublishedDate string
 	FetchedAt                     time.Time
-	Monthly, YTD, YoY             *float64
+	Monthly, YTD                  *float64
 	RawText                       string
 	Notes                         []string
 }
 
 var depositBalancePattern = regexp.MustCompile(`人民币存款余额(?:为)?([0-9.,]+)(万亿元|亿元)`)
-var householdDepositYoYPattern = regexp.MustCompile(`住户(?:部门)?存款余额(?:为)?([0-9.,]+)(万亿元|亿元)[，,]同比(增长|下降)([0-9.]+)%`)
 var depositFlowStartPattern = regexp.MustCompile(`(?:当月|本月|\d{1,2}月份?|全年|上半年|一季度|第一季度|前三季度|前[一二三四五六七八九十两0-9]+个?月|1[—–\-]\d{1,2}月份?)[，,]?人民币存款(?:增加|减少)`)
 var monthlyDepositPrefix = regexp.MustCompile(strings.ReplaceAll(monthlyPrefixPattern.String(), "贷款", "存款"))
 var ytdDepositPrefix = regexp.MustCompile(strings.ReplaceAll(ytdPrefixPattern.String(), "贷款", "存款"))
@@ -237,7 +240,6 @@ func parseDepositReport(doc *goquery.Document, period string) (depositReport, er
 	if !depositBalancePattern.MatchString(result.RawText) {
 		return result, fmt.Errorf("报告缺少人民币存款余额段落")
 	}
-	_, result.YoY = parseMoneyPair(householdDepositYoYPattern, result.RawText)
 	starts := depositFlowStartPattern.FindAllStringIndex(result.RawText, -1)
 	for i, span := range starts {
 		end := len(result.RawText)
@@ -273,7 +275,7 @@ func parseDepositReport(doc *goquery.Document, period string) (depositReport, er
 			result.Monthly = value
 		}
 	}
-	for _, n := range []*float64{result.Monthly, result.YTD, result.YoY} {
+	for _, n := range []*float64{result.Monthly, result.YTD} {
 		if n != nil && (math.IsNaN(*n) || math.IsInf(*n, 0)) {
 			return result, fmt.Errorf("住户存款报告值超出有限范围")
 		}
@@ -286,8 +288,12 @@ func (c *Client) RMBDeposits(ctx context.Context, req *DepositRequest) (*Deposit
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	yoyHistory, err := loadHouseholdDepositYoY()
+	if err != nil {
+		return nil, err
+	}
 	reports := map[string]depositReport{}
-	err := c.walkFinancialReports(ctx, LoanRequest{req.Begin, req.End}, func(period, source string) error {
+	err = c.walkFinancialReports(ctx, LoanRequest{req.Begin, req.End}, func(period, source string) error {
 		var report depositReport
 		doc, fetched, err := c.getValidated(ctx, source, func(doc *goquery.Document) error { var e error; report, e = parseDepositReport(doc, period); return e })
 		if err != nil {
@@ -332,7 +338,7 @@ func (c *Client) RMBDeposits(ctx context.Context, req *DepositRequest) (*Deposit
 			balances[p] = v
 		}
 	}
-	result := &DepositResult{Region: "CN", Frequency: "monthly", Unit: "亿元", Currency: "CNY", Measurement: "month-end-stock", Population: "全国金融机构住户人民币存款", Begin: req.Begin, End: req.End, DataVersion: "current-visible-revision", Observations: []DepositObservation{}, Note: "期末存款余额为名义存量，不是居民收入或新增储蓄；同比按严格上年同月余额计算、未调整统计范围或历史修订，不能当作官方可比同比；报告未公布住户同比时为null，不套用全部人民币存款同比。2023年起部分非存款类机构纳入金融统计范围，保留原表注释。新增从报告提取，不以余额差额代替；相邻累计报告之差为已四舍五入数据的近似值。未季调、未年化；余额表逐期公布时间和历史修订编号不可得。"}
+	result := &DepositResult{Region: "CN", Frequency: "monthly", Unit: "亿元", Currency: "CNY", Measurement: "month-end-stock", Population: "全国金融机构住户人民币存款", Begin: req.Begin, End: req.End, DataVersion: "current-visible-revision", ReportedYoYVerifiedThrough: yoyHistory.VerifiedThrough, Observations: []DepositObservation{}, Note: "期末存款余额为名义存量，不是居民收入或新增储蓄；同比按严格上年同月余额计算、未调整统计范围或历史修订，不能当作官方可比同比；官方住户同比仅来自季度货币政策执行报告人民币存款结构表，只有季末月份，非季末月份及未收录季度为null，不插值，不套用全部人民币存款同比。2023年起部分非存款类机构纳入金融统计范围，保留原表注释。新增从报告提取，不以余额差额代替；相邻累计报告之差为已四舍五入数据的近似值。未季调、未年化；余额表逐期公布时间和历史修订编号不可得。"}
 	value := func(p string) DepositBalance {
 		if v, ok := balances[p]; ok {
 			return v
@@ -351,10 +357,10 @@ func (c *Client) RMBDeposits(ctx context.Context, req *DepositRequest) (*Deposit
 			}
 			item.ComputedYoY = &n
 		}
+		notes := yoyHistory.fill(&item)
 		report, ok := reports[p]
 		if ok {
 			item.YTDFlow = report.YTD
-			item.ReportedHouseholdYoY = report.YoY
 			item.ReportSource = report.Source
 			item.ReportPublishedDate = report.PublishedDate
 			item.ReportFetchedAt = &report.FetchedAt
@@ -372,7 +378,6 @@ func (c *Client) RMBDeposits(ctx context.Context, req *DepositRequest) (*Deposit
 				item.PreviousYTDFlow = previous.YTD
 			}
 		}
-		notes := []string{}
 		if item.Balance == nil {
 			notes = append(notes, "余额缺失")
 		}

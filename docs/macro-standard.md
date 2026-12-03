@@ -394,7 +394,7 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 `deposits` 输出 `cn.deposits.households.<version>.level`、`cn.deposits.demand.<version>.level`、`cn.deposits.time-and-other.<version>.level`（月末余额，`raw_value` 保留表内原文，`version` 同贷款），以及住户的 `monthly_flow` 或 `monthly_flow_derived`、`ytd_flow`，规则同贷款。
 
-同比有两条：`yoy_percent` 由当前年度表严格上年同月余额计算，标记 `derived`，`change_method="level_ratio_not_comparable_scope"`，未调整统计范围，不是官方可比同比；2023年全年基期在纳入新机构之前，跨统计范围为 null，原因是 `methodology_break`，provider的计算值保留在 `original`；`reported_yoy_percent` 只接受报告明确公布的住户存款同比。目前报告没有这一项，所以它是 null 并说明全部人民币存款同比不套用。
+同比有两条：`yoy_percent` 由当前年度表严格上年同月余额计算，标记 `derived`，`change_method="level_ratio_not_comparable_scope"`，未调整统计范围，不是官方可比同比；2023年全年基期在纳入新机构之前，跨统计范围为 null，原因是 `methodology_break`，provider的计算值保留在 `original`；`reported_yoy_percent` 是人民银行季度货币政策执行报告“人民币存款结构”表公布的住户存款同比，只有季末月份有值，`raw_value` 保留原文，`source` 为报告 PDF，`published_date` 为报告网页公布日期，`fetched_at` 为内置快照核验时间；非季末月份和快照之后的季度是 `source_value_missing`，`note` 说明不插值或核验截止季度，全部人民币存款同比不套用。余额与季报余额相差超过取整误差时，`note` 另附修订提示。过期判定只看季末月份，季末后 60 天仍无该季度值时 `stale=true`。
 
 ### 中国财政收支：累计金额和同比
 
@@ -461,7 +461,7 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 `original` 是适配前的完整 provider JSON 结果，保留原统计注释、方法变化、基期和来源字段。它**不是上游 HTTP 原始响应**；原始 HTML/CSV 的缓存策略仍由 provider 管理。新增适配不会改写原 provider 结果。
 
-网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 61 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
+网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 61 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，人民银行住户存款官方同比只在季末月份公布、按季末后 60 天判断，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
 
 ## 覆盖与后续迁移
 

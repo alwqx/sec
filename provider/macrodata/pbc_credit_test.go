@@ -168,7 +168,7 @@ func depositSample() *pbc.DepositResult {
 	balance := func(period string, n float64) pbc.DepositBalance {
 		return pbc.DepositBalance{Period: period, Balance: value(n), Demand: value(n / 2), TimeAndOther: value(n / 2), RawValues: map[string]string{"balance": "raw-balance", "demand": "raw-demand", "time-and-other": "raw-time"}, Source: "table", FetchedAt: &fetched}
 	}
-	return &pbc.DepositResult{Frequency: "monthly", Unit: "亿元", Currency: "CNY", Measurement: "month-end-stock", Population: "全国金融机构住户人民币存款", Begin: "202609", End: "202609", Observations: []pbc.DepositObservation{{DepositBalance: balance("202609", 1752979), YearAgoBase: balance("202509", 1639847), ComputedYoY: value(6.9), MonthlyFlow: value(24000), YTDFlow: value(93900), MonthlyFlowMethod: "difference-of-rounded-ytd-releases", MonthlyFlowApproximate: true, PreviousYTDFlow: value(69900), ReportSource: "report", ReportPublishedDate: "2026-10-14", ReportFetchedAt: &fetched, PreviousReportSource: "previous"}}}
+	return &pbc.DepositResult{Frequency: "monthly", Unit: "亿元", Currency: "CNY", Measurement: "month-end-stock", Population: "全国金融机构住户人民币存款", Begin: "202609", End: "202609", ReportedYoYVerifiedThrough: "2026Q3", Observations: []pbc.DepositObservation{{DepositBalance: balance("202609", 1752979), YearAgoBase: balance("202509", 1639847), ComputedYoY: value(6.9), MonthlyFlow: value(24000), YTDFlow: value(93900), MonthlyFlowMethod: "difference-of-rounded-ytd-releases", MonthlyFlowApproximate: true, PreviousYTDFlow: value(69900), ReportSource: "report", ReportPublishedDate: "2026-10-14", ReportFetchedAt: &fetched, PreviousReportSource: "previous"}}}
 }
 
 func TestDepositsSeparateComputedAndOfficial(t *testing.T) {
@@ -189,7 +189,48 @@ func TestDepositsSeparateComputedAndOfficial(t *testing.T) {
 	require.Nil(t, o.RawValue)
 	reported := observationOf(t, d, "cn.deposits.households.since-202301.reported_yoy_percent")
 	require.Equal(t, "source_value_missing", *reported.MissingReason)
-	require.Contains(t, reported.Note, "不套用")
+	require.Equal(t, "季度货币政策执行报告住户存款同比未收录，内置快照核验至2026Q3", reported.Note)
+	require.Equal(t, "https://www.pbc.gov.cn/zhengcehuobisi/125207/125227/125957/index.html", series[reported.SeriesID].SourceURL)
+
+	// 季报官方同比使用季报自身的出处，不沿用月度金融统计报告。
+	official := depositSample()
+	release := &pbc.HouseholdDepositYoYRelease{Quarter: "2026Q3", Period: "202609", YoYPercent: 6.9, RawYoY: "6.9%", Balance: 1752979, RawBalance: "1752979", TableTitle: "表3 2026 年前三季度人民币存款结构情况", ReportTitle: "2026年第三季度中国货币政策执行报告", ReportPublishedDate: "2026-11-11", Source: "page", Document: "pdf", FetchedAt: pbcFetched}
+	official.Observations[0].ReportedHouseholdYoY, official.Observations[0].ReportedHouseholdYoYRelease = value(6.9), release
+	d, err = Deposits(official)
+	require.NoError(t, err)
+	reported = observationOf(t, d, "cn.deposits.households.since-202301.reported_yoy_percent")
+	require.Equal(t, 6.9, *reported.Value)
+	require.Equal(t, "6.9%", *reported.RawValue)
+	require.Equal(t, "pdf", *reported.Source)
+	require.Equal(t, "2026-11-11", *reported.PublishedDate)
+	require.Equal(t, pbcFetched, *reported.FetchedAt)
+	require.Contains(t, reported.Note, "住户存款行")
+	require.NotContains(t, reported.Note, "修订", "余额在取整误差内不提示")
+	revised := depositSample()
+	revised.Observations[0].Balance = value(1752990)
+	revised.Observations[0].ReportedHouseholdYoY, revised.Observations[0].ReportedHouseholdYoYRelease = value(6.9), release
+	d, err = Deposits(revised)
+	require.NoError(t, err)
+	reported = observationOf(t, d, "cn.deposits.households.since-202301.reported_yoy_percent")
+	require.Equal(t, 6.9, *reported.Value, "余额修订时官方同比照原文保留")
+	require.Contains(t, reported.Note, "季报住户存款余额1752979亿元与当前余额表1752990亿元不同")
+	official.Observations[0].ReportedHouseholdYoYRelease = nil
+	_, err = Deposits(official)
+	require.Error(t, err, "官方同比必须附季报出处")
+	official.Observations[0].ReportedHouseholdYoYRelease = release
+	official.Observations[0].ReportedHouseholdYoY = value(7.5)
+	_, err = Deposits(official)
+	require.Error(t, err, "官方同比数值必须与季报行一致")
+
+	nonQuarter := depositSample()
+	nonQuarter.Begin, nonQuarter.End = "202608", "202608"
+	nonQuarter.Observations[0].Period, nonQuarter.Observations[0].YearAgoBase.Period = "202608", "202508"
+	nonQuarter.Observations[0].MonthlyFlow, nonQuarter.Observations[0].YTDFlow, nonQuarter.Observations[0].PreviousYTDFlow, nonQuarter.Observations[0].MonthlyFlowMethod, nonQuarter.Observations[0].MonthlyFlowApproximate = nil, nil, nil, "unavailable", false
+	d, err = Deposits(nonQuarter)
+	require.NoError(t, err)
+	require.Contains(t, observationOf(t, d, "cn.deposits.households.since-202301.reported_yoy_percent").Note, "非季末月份不插值")
+	d, err = Deposits(depositSample())
+	require.NoError(t, err)
 	require.Equal(t, 24000.0, *observationOf(t, d, "cn.deposits.households.since-202301.monthly_flow_derived").Value)
 	ytd := observationOf(t, d, "cn.deposits.households.since-202301.ytd_flow")
 	require.Equal(t, 93900.0, *ytd.Value)
@@ -236,7 +277,7 @@ func TestDepositsSeparateComputedAndOfficial(t *testing.T) {
 	d, err = Deposits(r)
 	require.NoError(t, err)
 	require.Equal(t, "report_not_found", *observationOf(t, d, "cn.deposits.households.since-202301.monthly_flow").MissingReason)
-	require.Equal(t, "report_not_found", *observationOf(t, d, "cn.deposits.households.since-202301.reported_yoy_percent").MissingReason)
+	require.Equal(t, "source_value_missing", *observationOf(t, d, "cn.deposits.households.since-202301.reported_yoy_percent").MissingReason, "官方同比来自季报，与月度报告是否缺失无关")
 	require.Equal(t, "report_not_found", *observationOf(t, d, "cn.deposits.households.since-202301.ytd_flow").MissingReason)
 
 	r = depositSample()

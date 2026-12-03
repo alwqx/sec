@@ -72,6 +72,7 @@ var (
 
 	// CN: 人民银行、同业拆借中心、中国货币网、中债
 	attrPBCReport          = attribution{publisher: publisherPBC, sourceURL: "https://www.pbc.gov.cn/diaochatongjisi/116219/116225/index.html", copyright: copyrightPBC}
+	attrPBCMPR             = attribution{publisher: publisherPBC, sourceURL: "https://www.pbc.gov.cn/zhengcehuobisi/125207/125227/125957/index.html", copyright: copyrightPBC}
 	attrPBCStats           = attribution{publisher: publisherPBC, sourceURL: "https://www.pbc.gov.cn/diaochatongjisi/116219/116319/index.html", copyright: copyrightPBC}
 	attrLPR                = attribution{publisher: publisherNIFC, distributor: publisherPBC, sourceURL: "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125440/3876551/index.html", copyright: copyrightLPR}
 	attrReverseRepo        = attribution{publisher: publisherPBC, sourceURL: "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125469/index.html", copyright: copyrightPBC}
