@@ -42,7 +42,7 @@ go build -o sec . && scripts/live-smoke.sh ./sec
 scripts/ci-local.sh
 ```
 
-CI runs `gofmt`, `go vet`, `go test -v ./...` and `govulncheck` on Linux on every push, which includes `./desktop`: only its webview entry point `desktop/main.go` is limited to Windows and macOS (`desktop/main_other.go` stands in elsewhere), so keep new Desktop code free of build tags. A Linux job builds and tests the Desktop frontend. The `Desktop macOS` workflow vets, tests and builds `./desktop` with cgo on macOS only when `desktop/main.go`, `go.mod` or `go.sum` change, weekly, or on manual dispatch, so PRs don't wait for macOS runners. Release builds (linux/windows/darwin × amd64/arm64) trigger on GitHub Release creation via ldflags-injected version.
+CI runs `gofmt`, `go vet`, `go test -v ./...` and `govulncheck` on Linux on every push, which includes `./desktop`: only its webview entry point `desktop/main.go` is limited to Windows and macOS (`desktop/main_other.go` stands in elsewhere), so keep new Desktop code free of build tags. The one exception is `desktop/internal/webview`, whose Go/C/C++ files are tagged `windows || darwin` because they need cgo and the native WebView; keep its headers in the package directory so header edits invalidate the build cache. A Linux job builds and tests the Desktop frontend. The `Desktop macOS` workflow vets, tests and builds `./desktop` with cgo on macOS only when `desktop/main.go`, the in-repo webview binding `desktop/internal/webview` (a patched copy of the unmaintained `webview_go`), `go.mod` or `go.sum` change, weekly, or on manual dispatch, so PRs don't wait for macOS runners. Release builds (linux/windows/darwin × amd64/arm64) trigger on GitHub Release creation via ldflags-injected version.
 
 ## Architecture
 

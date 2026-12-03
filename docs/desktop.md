@@ -10,7 +10,7 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 
 | 层       | 实现                                                                                                                                                                |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 桌面外壳 | Go 二进制，内嵌系统 WebView（macOS `WKWebView` / Windows `WebView2`），基于 vendored 的 `webview/webview_go`（CGO 胶水），构建标签 `//go:build windows \|\| darwin` |
+| 桌面外壳 | Go 二进制，内嵌系统 WebView（macOS `WKWebView` / Windows `WebView2`），基于仓库内维护的 `webview/webview_go` 副本 `desktop/internal/webview`（CGO 胶水），构建标签 `//go:build windows \|\| darwin` |
 | 后端     | 同一进程内起本地 HTTP server（`127.0.0.1`，生产随机端口 / dev 固定 `3001`），暴露 REST JSON API                                                                     |
 | 前端     | React + TypeScript + Vite + Tailwind + TanStack，构建产物 `//go:embed` 打进二进制；dev 模式从 Vite dev server（5173）热加载                                         |
 | 通信     | 前端 `fetch` 调本地 API；server 校验 cookie token 防止本机其他程序访问                                                                                              |
@@ -21,7 +21,7 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 
 ## 技术选型
 
-- **外壳**：Go + 系统 WebView。本实现直接依赖上游 `github.com/webview/webview_go` module（自包含、MIT、与 Ollama vendored 的 fork 同源、API 一致），不 vendor 源码。若后续 macOS 兼容性出问题，可改 vendor Ollama 维护的 fork。
+- **外壳**：Go + 系统 WebView。上游 `github.com/webview/webview_go`（MIT）自 2024-08-31（`6173450d4dd6`）起不再更新，新版 Clang 会对其 `operator"" _cls` 等字面量算子报 `-Wdeprecated-literal-operator`。因此把它的 Go 绑定、C/C++ 源码和许可证复制到 `desktop/internal/webview` 维护，`go.mod` 不再依赖上游 module。相对上游的修改见该包 `doc.go`：字面量算子改为 `operator""_cls` 等紧邻引号的写法；macOS Cocoa 后端创建应用菜单（隐藏、退出）和编辑菜单（撤销、重做、剪切、拷贝、粘贴、全选）；Go/C 文件加 `windows || darwin` 构建标签，Linux 上只编译包说明，`go vet ./...`、`go test ./...` 不需要 cgo。
 - **后端**：本地 HTTP JSON API，直接复用 `provider/` 层（其函数已返回类型化 struct，天然可 JSON 序列化，无需复用 `cmd/` 里面向终端的 table 渲染）。
 - **前端**：React + TypeScript + Vite；MVP 用手写 CSS，不引入 Tailwind，降低构建复杂度。
 - **持久化**：工作台首版采用 JSON 原子替换，两端自选共用 `~/.sec/watchlist.json`，桌面偏好保存在 `~/.sec/desktop/workspace.json`；后续需要多组合与历史查询时再迁移 SQLite。
@@ -373,10 +373,10 @@ spctl --assess --type execute --verbose=4 /Applications/sec.app
 
 ## 已知问题与风险
 
-- **CGO 依赖**：webview_go 需要 CGO + macOS Xcode Command Line Tools（链接 WebKit）；Windows 需 WebView2 Runtime。
+- **CGO 依赖**：`desktop/internal/webview` 需要 CGO + macOS Xcode Command Line Tools（链接 WebKit）；Windows 需 WebView2 Runtime。
 - **Go proxy**：本机 `GOPROXY` 指向 `http://goproxy.bilibili.co` 已失效，拉取新依赖需改用 `https://proxy.golang.org,direct` 或 `https://goproxy.cn,direct`。
-- **webview_go 上游**：维护不活跃；当前用 upstream module，若 macOS 新版本出现兼容问题，改 vendor Ollama 的 fork。
-- **编辑快捷键失效**：上游 webview 的 Cocoa 后端只设置了 app 激活策略，没有创建 `NSMenu`/`setMainMenu:`，导致 `Cmd+A`（全选）、`Cmd+C/V/X`（复制/粘贴/剪切）等编辑快捷键在 WKWebView 里不生效。当前对搜索框的 `Cmd/Ctrl+A` 在 `SearchBar` 里用 `onKeyDown` + `select()` 做了前端兜底；复制粘贴等其余快捷键留待 vendor Ollama fork（其已内置 Edit 菜单）时一并修复。
+- **webview_go 上游**：已停更，改在 `desktop/internal/webview` 维护副本；macOS 新版本出现兼容问题时直接在副本里修补，或参照 Ollama 的 fork。
+- **编辑快捷键**：上游 webview 的 Cocoa 后端只设置了 app 激活策略，没有创建 `NSMenu`/`setMainMenu:`，`Cmd+A`、`Cmd+C/V/X` 等编辑快捷键在 WKWebView 里不生效。`desktop/internal/webview` 已在 macOS 创建编辑菜单，菜单项沿响应链交给 WKWebView 处理；`Cmd+Q` 退出走 `terminate:`，直接结束进程，`w.Destroy()` 等 defer 不执行；点窗口关闭按钮时 `w.Run()` 返回后 `main` 也直接退出，不等 `srv.Shutdown`（关闭 goroutine 只处理信号），两种退出都没有优雅关闭 HTTP 服务。搜索框 `SearchBar` 里 `onKeyDown` + `select()` 的 `Cmd/Ctrl+A` 兜底保留，Windows 上仍有用。
 - **前端未构建**：`go build ./desktop` 前若未执行 `npm run build`，只会内嵌占位 `placeholder.txt`，运行时提示先构建前端。Vite 每次构建前清空 `dist/`，避免旧的 hash 产物残留；占位文件在配置加载时读取，再随构建重新输出，保持入库文件不变。
 - **macOS 安装包未做 Developer ID 签名/公证**：当前仅对完整 `.app` 做 ad-hoc 签名与完整性校验，不保证通过 Gatekeeper；正式分发需补 Developer ID 签名与 Apple 公证。
 - **仅 Apple Silicon（arm64）**：release 当前只在 `macos-latest`（arm64）构建，未出 Intel（x86_64）与通用二进制包。`macos-13` 已退役，Intel 需 `macos-15-intel` 等 large runner，或交叉编译 + `lipo` 合通用包。

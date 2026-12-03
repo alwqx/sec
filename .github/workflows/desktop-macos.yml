@@ -1,12 +1,13 @@
 name: Desktop macOS
 permissions:
   contents: read
-# macOS runner 排队久，只在 macOS 才会出问题的改动上运行：webview 入口 desktop/main.go 和 cgo 依赖（go.mod）。
+# macOS runner 排队久，只在 macOS 才会出问题的改动上运行：webview 入口 desktop/main.go、仓库内的 webview 绑定 desktop/internal/webview 和 cgo 依赖（go.mod）。
 # 其余 desktop 代码和前端在 Sec CI 的 Linux 任务里测试。每周跑一次，及时发现 runner 镜像或依赖的变化；也可以手动触发。
 on:
   push:
     paths:
       - desktop/main.go
+      - desktop/internal/webview/**
       - go.mod
       - go.sum
       - .github/workflows/desktop-macos.yml

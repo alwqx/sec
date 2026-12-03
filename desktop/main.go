@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alwqx/sec/desktop/internal/webview"
 	"github.com/alwqx/sec/provider/metal"
-	"github.com/webview/webview_go"
 )
 
 func main() {
@@ -59,7 +59,7 @@ func main() {
 		url = "http://localhost:5173/"
 	}
 
-	// webview 必须在主线程创建与运行（webview_go 的 init 会 LockOSThread）。
+	// webview 必须在主线程创建与运行（desktop/internal/webview 的 init 会 LockOSThread）。
 	w := webview.New(*debug)
 	defer w.Destroy()
 	w.SetTitle("SEC · 研究工作台")
