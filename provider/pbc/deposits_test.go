@@ -61,7 +61,6 @@ func TestDepositReportsSeparateCurrenciesAndPeriods(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, test.monthly, report.Monthly)
 		require.Equal(t, test.ytd, report.YTD)
-		require.Nil(t, report.YoY, "不能把全部人民币存款同比赋给住户")
 	}
 	for _, test := range []struct {
 		prefix, period, household string
@@ -114,7 +113,13 @@ func TestRMBDepositsStrictBasesAndCache(t *testing.T) {
 	require.Equal(t, 1752979.27, *item.Balance)
 	require.Equal(t, 1639847.95, *item.YearAgoBase.Balance)
 	require.InDelta(t, (1752979.27/1639847.95-1)*100, *item.ComputedYoY, 1e-9)
-	require.Nil(t, item.ReportedHouseholdYoY)
+	require.Equal(t, 6.9, *item.ReportedHouseholdYoY, "2026年三季度货币政策执行报告公布的住户存款同比")
+	require.Equal(t, "2026Q3", item.ReportedHouseholdYoYRelease.Quarter)
+	require.Equal(t, "2026-11-11", item.ReportedHouseholdYoYRelease.ReportPublishedDate)
+	require.Equal(t, "2026Q3", result.ReportedYoYVerifiedThrough)
+	require.NotContains(t, item.Note, "季报")
+	require.Nil(t, result.Observations[1].ReportedHouseholdYoY, "非季末月份不插值")
+	require.Nil(t, result.Observations[1].ReportedHouseholdYoYRelease)
 	require.Equal(t, 24000.0, *item.MonthlyFlow)
 	require.Equal(t, 93900.0, *item.YTDFlow)
 	require.True(t, item.MonthlyFlowApproximate)

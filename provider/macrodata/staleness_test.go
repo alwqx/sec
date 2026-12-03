@@ -77,6 +77,37 @@ func TestStalenessAcrossFrequenciesAndExemptions(t *testing.T) {
 		require.True(t, d.Series[1].Stale, "CPI在1月正常单月发布，3月初仍停留在12月应标过期")
 	})
 
+	t.Run("monthly_household_deposit_official_yoy_quarter_end_only", func(t *testing.T) {
+		// 官方住户存款同比只在季报公布季末值：2026-12-03 时 9 月末已满 60 天、10、11 月不是季末，预期最新所属期为 202609。
+		v := 6.9
+		d, err := newDataset("CN", "202608", "202611", map[string]any{})
+		require.NoError(t, err)
+		id := "cn.deposits.households.since-202301.reported_yoy_percent"
+		d.Series = []Series{
+			{ID: id, Indicator: "deposits.households", Measure: "reported_yoy_percent", Frequency: "monthly"},
+			{ID: "cn.deposits.households.since-202301.level", Indicator: "deposits.households", Measure: "level", Frequency: "monthly"},
+		}
+		require.NoError(t, d.append(Observation{SeriesID: id, Period: "202609", Value: &v}, "source_value_missing"))
+		require.NoError(t, d.append(Observation{SeriesID: "cn.deposits.households.since-202301.level", Period: "202609", Value: &v}, "source_value_missing"))
+		d.EvaluateStaleness(time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC))
+		require.Equal(t, "202609", d.Series[0].ExpectedLatestPeriod)
+		require.False(t, d.Series[0].Stale, "非季末月份没有官方值，不应误标过期")
+		require.Equal(t, "202610", d.Series[1].ExpectedLatestPeriod, "余额仍按月度30天滞后")
+		require.True(t, d.Series[1].Stale)
+
+		// 2027-03-05 时 12 月末已满 60 天，快照仍停在 2026Q3 应标过期；60 天之内仍以 9 月为预期。
+		late, err := newDataset("CN", "202609", "202702", map[string]any{})
+		require.NoError(t, err)
+		late.Series = d.Series[:1]
+		require.NoError(t, late.append(Observation{SeriesID: id, Period: "202609", Value: &v}, "source_value_missing"))
+		late.EvaluateStaleness(time.Date(2027, 2, 20, 8, 0, 0, 0, time.UTC))
+		require.Equal(t, "202609", late.Series[0].ExpectedLatestPeriod)
+		require.False(t, late.Series[0].Stale)
+		late.EvaluateStaleness(time.Date(2027, 3, 5, 8, 0, 0, 0, time.UTC))
+		require.Equal(t, "202612", late.Series[0].ExpectedLatestPeriod)
+		require.True(t, late.Series[0].Stale)
+	})
+
 	t.Run("quarterly_corporate_profits_q4_lag", func(t *testing.T) {
 		// 2026-03-20 距 2025Q4 季末 79 天：普通季度指标（45天）与房价（70天）应已更新至 2025Q4，
 		// 但企业利润 Q4 需随三月末第三次 GDP 估计发布（95天），预期仍为 2025Q3。

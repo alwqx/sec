@@ -86,19 +86,24 @@ func printDeposits(out io.Writer, result *pbc.DepositResult) error {
 	}
 	table := tablewriter.NewWriter(out)
 	table.SetBorder(false)
-	table.SetHeader([]string{"月份", "余额（亿元）", "计算同比（%）", "当月新增（亿元）", "累计新增（亿元）"})
+	table.SetHeader([]string{"月份", "余额（亿元）", "计算同比（%）", "季报官方同比（%）", "当月新增（亿元）", "累计新增（亿元）"})
 	for _, item := range result.Observations {
 		month := item.Period
 		if date, err := time.Parse("200601", month); err == nil {
 			month = date.Format("2006-01")
 		}
+		// 官方同比按季报原文精度（一位小数）显示，不显得比原文更精确。
+		official := "—"
+		if item.ReportedHouseholdYoY != nil {
+			official = strconv.FormatFloat(*item.ReportedHouseholdYoY, 'f', 1, 64)
+		}
 		flow := format(item.MonthlyFlow)
 		if item.MonthlyFlow != nil && item.MonthlyFlowApproximate {
 			flow = "≈" + flow
 		}
-		table.Append([]string{month, format(item.Balance), format(item.ComputedYoY), flow, format(item.YTDFlow)})
+		table.Append([]string{month, format(item.Balance), format(item.ComputedYoY), official, flow, format(item.YTDFlow)})
 	}
 	table.Render()
-	_, err := fmt.Fprintln(out, "来源：人民银行。同比按严格上年同月余额计算，未另调统计口径；非官方可比同比。≈ 为相邻已四舍五入累计报告之差，不以余额差代替新增。— 表示缺失；详细口径和分项见 --json 与 docs/cn-deposits.md。")
+	_, err := fmt.Fprintln(out, "来源：人民银行。同比按严格上年同月余额计算，未另调统计口径；非官方可比同比；季报官方同比取自人民银行季度货币政策执行报告，仅季末月份公布，不插值。≈ 为相邻已四舍五入累计报告之差，不以余额差代替新增。— 表示缺失；详细口径和分项见 --json 与 docs/cn-deposits.md。")
 	return err
 }
