@@ -487,3 +487,35 @@ func TestMacroSeriesStaleBreaksAndBounds(t *testing.T) {
 	require.Equal(t, "20150122", source.queries[0].Begin)
 	require.Equal(t, "20240719", source.queries[0].End)
 }
+
+func TestMacroSeriesSummary(t *testing.T) {
+	source := &fakeMacro{export: func(MacroQuery) (*macrodata.Dataset, error) {
+		d := cpiDataset()
+		d.Begin, d.End = "202501", "202604"
+		return d.WithSummary(), nil
+	}}
+	result, data, err := callMacroJSON(t, source, `{"indicator":"cn.cpi"}`)
+	require.NoError(t, err)
+	summary := data.Series[1].Summary
+	require.NotNil(t, summary)
+	require.Equal(t, "2026-03", summary.Latest)
+	require.Equal(t, "近三月", summary.Window)
+	require.Equal(t, "2026-02", summary.Previous.Base)
+	require.InDelta(t, 0.1, *summary.Previous.Change, 1e-9)
+	require.Equal(t, "percentage_points", summary.Previous.Unit)
+	require.InDelta(t, 10, *summary.Previous.BasisPoints, 1e-6)
+	require.Equal(t, "2025-12", summary.Recent.Base)
+	require.InDelta(t, 0.3, *summary.Recent.Change, 1e-9)
+	require.Equal(t, "index_points", data.Series[0].Summary.Previous.Unit, "同比指数按点数")
+	require.Contains(t, strings.Join(result.Notes, "\n"), "series.summary 是后端")
+
+	text, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.Less(t, len(text), 5120)
+
+	// 没有 summary 时不输出。
+	source = &fakeMacro{export: func(MacroQuery) (*macrodata.Dataset, error) { return cpiDataset(), nil }}
+	_, data, err = callMacroJSON(t, source, `{"indicator":"cn.cpi"}`)
+	require.NoError(t, err)
+	require.Nil(t, data.Series[0].Summary)
+}

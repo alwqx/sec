@@ -183,6 +183,47 @@ type macroSeries struct {
 	Breaks               []macrodata.SeriesBreak `json:"breaks,omitempty"`
 	ValueOrigin          string                  `json:"value_origin"`      // official 是官方值，derived 是 sec 按 formula 计算
 	Formula              *string                 `json:"formula,omitempty"` // 只有计算值
+	Summary              *macroSummary           `json:"summary,omitempty"`
+}
+
+// macroSummary 是后端确定性计算的前值与近期变化，模型不要自行相减。
+type macroSummary struct {
+	Latest   string      `json:"latest,omitempty"` // 最新有值的所属期
+	Window   string      `json:"window"`           // 近期窗口：近三月、近一季、近13周、最近两次
+	Previous macroChange `json:"previous"`
+	Recent   macroChange `json:"recent"`
+	Notes    []string    `json:"notes,omitempty"`
+}
+
+// macroChange 是相对基期的变化；change 为 null 时 reason 说明不计算的原因。
+type macroChange struct {
+	Base        string   `json:"base,omitempty"`
+	BaseValue   *float64 `json:"base_value,omitempty"`
+	Change      *float64 `json:"change"`
+	Unit        string   `json:"unit,omitempty"` // percentage_points、index_points、basis_points 或序列单位
+	Percent     *float64 `json:"percent,omitempty"`
+	BasisPoints *float64 `json:"basis_points,omitempty"`
+	Preliminary bool     `json:"preliminary,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	Note        string   `json:"note,omitempty"`
+}
+
+func newMacroSummary(s *macrodata.SeriesSummary) *macroSummary {
+	if s == nil {
+		return nil
+	}
+	change := func(c macrodata.SummaryChange) macroChange {
+		out := macroChange{Change: rounded(c.Change, 4), Unit: c.ChangeUnit, Percent: rounded(c.Percent, 2), BasisPoints: rounded(c.BasisPoints, 2), Preliminary: c.DerivedFromPreliminary, Reason: c.ReasonText, Note: c.Note}
+		if c.Base != nil {
+			out.Base, out.BaseValue = macroPeriodText(c.Base.Period), rounded(c.Base.Value, 4)
+		}
+		return out
+	}
+	out := &macroSummary{Window: s.WindowLabel, Previous: change(s.Previous), Recent: change(s.Recent), Notes: s.Notes}
+	if s.Latest != nil {
+		out.Latest = macroPeriodText(s.Latest.Period)
+	}
+	return out
 }
 
 // macroRow 是一期观测，Values 和 series 一一对应，缺失是 null。
@@ -396,13 +437,17 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 	}
 	all := series
 	series = series[:min(len(series), maxMacroSeries)]
+	summaries := map[string]*macrodata.SeriesSummary{}
+	for i := range dataset.Summary {
+		summaries[dataset.Summary[i].SeriesID] = &dataset.Summary[i]
+	}
 	column := map[string]int{}
 	for i, s := range series {
 		column[s.ID] = i
 		item := macroSeries{
 			ID: s.ID, Definition: s.Definition, Measure: s.Measure, Unit: s.Unit, IndexBase: s.IndexBase, Annualized: s.Annualized,
 			Stale: s.Stale, ExpectedLatestPeriod: macroPeriodText(s.ExpectedLatestPeriod),
-			BasePeriodNote: s.BasePeriodNote, Breaks: s.Breaks, ValueOrigin: s.ValueOrigin,
+			BasePeriodNote: s.BasePeriodNote, Breaks: s.Breaks, ValueOrigin: s.ValueOrigin, Summary: newMacroSummary(summaries[s.ID]),
 			macroBasis: macroBasis{
 				Frequency: s.Frequency, PeriodBasis: s.PeriodBasis, SeasonalAdjustment: s.SeasonalAdjustment, PriceBasis: s.PriceBasis,
 				Publisher: s.Publisher, Distributor: s.Distributor, Copyright: s.Copyright,
@@ -465,6 +510,9 @@ func macroResult(id string, indicator MacroIndicator, dataset *macrodata.Dataset
 
 	result := NewResult("get_macro_series", "", data)
 	result.Notes = append(result.Notes, "rows 按所属期从新到旧，每期的 values 和 series 一一对应；null 表示这一期没有公布或无法计算，不是 0")
+	if len(dataset.Summary) > 0 {
+		result.Notes = append(result.Notes, "series.summary 是后端按频率、累计口径、1—2月合并期和统计断点算好的前值与近期变化，请直接引用；change 为 null 时按 reason 说明，不要自行相减")
+	}
 	// 最新几期所有序列都没有数据：多半是还没公布，不返回，as_of 是有数据的最新一期。
 	unpublished := 0
 	for unpublished < len(keys) && allNull(rows[keys[unpublished]].Values) {

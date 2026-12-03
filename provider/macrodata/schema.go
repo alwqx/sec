@@ -13,16 +13,18 @@ import (
 type Dataset struct {
 	frequency     string
 	fetchedAt     time.Time
-	SchemaVersion string          `json:"schema_version"`
-	Region        string          `json:"region"`
-	Begin         string          `json:"begin"`
-	End           string          `json:"end"`
-	Stale         bool            `json:"stale"`
-	Series        []Series        `json:"series"`
-	Events        []Event         `json:"events,omitempty"`
-	PolicyEvents  []PolicyEvent   `json:"policy_events,omitempty"`
-	Observations  []Observation   `json:"observations"`
-	Original      json.RawMessage `json:"original"`
+	SchemaVersion string        `json:"schema_version"`
+	Region        string        `json:"region"`
+	Begin         string        `json:"begin"`
+	End           string        `json:"end"`
+	Stale         bool          `json:"stale"`
+	Series        []Series      `json:"series"`
+	Events        []Event       `json:"events,omitempty"`
+	PolicyEvents  []PolicyEvent `json:"policy_events,omitempty"`
+	Observations  []Observation `json:"observations"`
+	// Summary 只在请求摘要时输出（--summary），见 summary.go。
+	Summary  []SeriesSummary `json:"summary,omitempty"`
+	Original json.RawMessage `json:"original"`
 }
 
 // Event 保存同一日期可能有多个的事件元数据，观测通过EventID关联。

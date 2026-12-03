@@ -37,7 +37,7 @@ func (aiSource) Indicators() []aitool.MacroIndicator {
 
 // Export 运行指标命令的 --standard-json；指标或选项不在清单内时返回参数错误。
 func (aiSource) Export(ctx context.Context, query aitool.MacroQuery) ([]byte, error) {
-	raw, err := Export(ctx, ExportQuery{Region: query.Region, Command: query.Command, Begin: query.Begin, End: query.End, Options: query.Options})
+	raw, err := Export(ctx, ExportQuery{Region: query.Region, Command: query.Command, Begin: query.Begin, End: query.End, Options: query.Options, Summary: true})
 	if errors.Is(err, ErrInvalidQuery) {
 		return nil, aitool.Inputf("%v", err)
 	}

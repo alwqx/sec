@@ -4,6 +4,7 @@ package macro
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -51,6 +52,7 @@ func NewMacroCLI() *cobra.Command {
 	cn.AddCommand(newCNFiscalCLI())
 	cn.AddCommand(newCNTradeCLI())
 	cn.AddCommand(newCNServicesCLI())
+	cn.AddCommand(newOverviewCLI("cn"))
 	applyCategoryGroups(cn, "cn")
 	root.AddCommand(cn)
 	us := &cobra.Command{Use: "us", Short: "美国宏观经济数据"}
@@ -77,6 +79,7 @@ func NewMacroCLI() *cobra.Command {
 	us.AddCommand(newUSDebtCashCLI())
 	us.AddCommand(newUSAuctionsCLI())
 	us.AddCommand(newUSFiscalCLI())
+	us.AddCommand(newOverviewCLI("us"))
 	applyCategoryGroups(us, "us")
 	root.AddCommand(us)
 	return root
@@ -136,16 +139,74 @@ func prices(cmd *cobra.Command, indicator string) error {
 	return err
 }
 
-// addStandardJSONFlag 注册统一导出参数，与原 --json 互斥。
+// addStandardJSONFlag 注册统一导出参数，与原 --json 互斥；--summary 只能与 --standard-json 一起使用。
 func addStandardJSONFlag(command *cobra.Command, usage string) {
 	command.Flags().Bool("standard-json", false, usage)
+	command.Flags().Bool("summary", false, "与 --standard-json 一起使用：附加各序列最新值、前值和近期变化（summary 块）")
 	command.MarkFlagsMutuallyExclusive("json", "standard-json")
+	command.PreRunE = func(cmd *cobra.Command, args []string) error {
+		summary, _ := cmd.Flags().GetBool("summary")
+		standard, _ := cmd.Flags().GetBool("standard-json")
+		if summary && !standard {
+			return fmt.Errorf("--summary 需要与 --standard-json 一起使用")
+		}
+		if summary {
+			return widenSummaryBegin(cmd, time.Now().In(time.FixedZone("CST", 8*60*60)))
+		}
+		return nil
+	}
 }
 
-// writeDataset 输出适配结果；适配失败时不写入任何内容。
+// widenSummaryBegin 在请求摘要且未指定 --begin 时，把日度、周度指标的开始日期放宽到能覆盖近三月／近13周窗口；
+// 命令自身默认只取约一个月（日度）或 12 周（周度），不够计算近期变化。用户显式给出 --begin 时不改动。
+// CLI、Export（MCP、Desktop）都经过这里，行为一致。
+func widenSummaryBegin(cmd *cobra.Command, now time.Time) error {
+	flag := cmd.Flags().Lookup("begin")
+	if flag == nil || flag.Changed || cmd.Parent() == nil {
+		return nil
+	}
+	region, command := cmd.Parent().Name(), cmd.Name()
+	index := slices.IndexFunc(indicators, func(item Indicator) bool { return item.Region == region && item.Command == command })
+	if index < 0 || indicators[index].Period != "date" {
+		return nil
+	}
+	policy, _ := macrodata.CatalogStalenessPolicy(region, command)
+	if policy.Frequency != "daily" && policy.Frequency != "weekly" {
+		return nil
+	}
+	ref := now
+	if end, _ := cmd.Flags().GetString("end"); end != "" {
+		t, err := time.Parse("20060102", end)
+		if err != nil {
+			// 格式错误交给命令自己报错。
+			return nil
+		}
+		ref = t
+	}
+	begin := summaryDateBegin(indicators[index], ref)
+	if begin > ref.Format("20060102") {
+		return nil
+	}
+	return cmd.Flags().Set("begin", begin)
+}
+
+// summaryDateBegin 是日度、周度指标覆盖近期窗口所需的开始日期：往前 130 天（约三个月加 10 天回溯与发布滞后，
+// 或 13 周加滞后），不早于 EarliestBegin，也不超过中债单次 364 天的上限。
+func summaryDateBegin(indicator Indicator, ref time.Time) string {
+	begin := ref.AddDate(0, 0, -130).Format("20060102")
+	if begin < indicator.EarliestBegin {
+		begin = indicator.EarliestBegin
+	}
+	return begin
+}
+
+// writeDataset 输出适配结果；适配失败时不写入任何内容。--summary 时附加 summary 块。
 func writeDataset(cmd *cobra.Command, dataset *macrodata.Dataset, err error) error {
 	if err != nil {
 		return err
+	}
+	if summary, _ := cmd.Flags().GetBool("summary"); summary {
+		dataset.WithSummary()
 	}
 	encoder := json.NewEncoder(cmd.OutOrStdout())
 	encoder.SetIndent("", "  ")

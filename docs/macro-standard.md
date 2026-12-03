@@ -446,6 +446,48 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 指数小于等于0时直接报错，不当作官方值。接口有所属月但没有数值时，指数是 `source_value_missing`，涨跌幅是 `current_value_missing`。接口返回的最早有值月份因指标和口径而异，更早的月份保留为缺失，不补值。核心CPI的历史目录没有这个指标时，四条序列都是 `source_series_unavailable`，`note` 说明原因，`source_series_id` 为空，这不表示当时没有发布过核心CPI，也不用非食品CPI替代。`raw_value`、`published_at`、`revision_id` 为 null。
 
+## 前值与近期变化摘要（summary）
+
+指标命令加 `--summary`（只能与 `--standard-json` 一起使用）时，数据集多一个 `summary` 数组，每条序列一项。不加时不输出，原有 JSON 不变。Desktop 宏观页和 MCP 的 `get_macro_series` 总是请求摘要；`sec macro cn overview`、`sec macro us overview` 按分类汇总同一份摘要。
+
+```bash
+sec macro cn retail --begin 202501 --end 202609 --standard-json --summary
+sec macro cn overview --category prices
+sec macro us overview --json
+```
+
+变化量全部由 Go 后端 `macrodata.Dataset.Summarize` 按观测确定性计算，前端和模型只引用结果，不自行相减。每项包含：
+
+- `latest`：区间内最新一条有值观测（所属期、数值、`preliminary`、`derived_from_preliminary` 原样传出）。最新几期缺失时取更早的有值期，缺失不按零处理。
+- `previous`：相对前一期的变化；`recent`：相对近期窗口基期的变化。两者都带 `base`（基期观测，缺失时 `value=null`）。
+- `window` / `window_label`：按序列 `frequency` 换算——月度 `3_months`（往前 3 期），季度 `1_quarter`（上一季，与 `previous` 相同），周度 `13_weeks`（往前 13 周），日度 `3_months`（三个自然月前当日或之前最近的有值观测，最多回溯 10 天），事件型 `last_two_events`（同类事件的上一次，与 `previous` 相同；拍卖按证券类型与期限、政策调整按适用范围区分同类）。
+- `change_kind`：`level` 水平值给出 `change`（序列单位）和 `percent`（涨跌幅 %）；基期非正、最新值为负，或序列本身是变化量／差额（measure 含 `change`、`flow`、`surplus`、`deficit`、`net_`、`balance`、`spread`，如非农月度变化、财政盈亏）时不给涨跌幅，并在 `note` 说明；`rate`（单位为 `%`、`percent`、`百分点`、`percentage_points`）给出百分点 `change` 和 `basis_points`，单位本身是基点时 `change_unit="basis_points"`；`index_points`（同比／环比相对指数、扩散指数）给出指数点数，不算涨跌幅。
+- `derived_from_preliminary`：最新期或基期是初步值时为 true。
+
+不满足以下条件时 `change=null`，`reason` 给出代码、`reason_text` 给出中文说明，基期观测仍然给出：
+
+| `reason` | 含义 |
+|---|---|
+| `cumulative_basis` | `period_basis` 为 `year-to-date`、`fiscal-year-to-date` 或 `month-to-date`（如美国国债交易的月累计），不同所属期的累计值不相减 |
+| `change_series` | 事件型序列本身是每次调整的幅度（如目标区间 `upper_change`、逆回购 `adjustment_change`、准备金率 `change_lower`），不再对调整幅度做差，避免把两次降息之差误读为加息 |
+| `methodology_break` | 基期与最新期之间（基期 < 断点所属期 ≤ 最新期）有 `comparable=false` 的 `breaks`；`reason_text` 附断点说明 |
+| `window_not_covered` | 基期早于查询开始，需要向前扩大区间 |
+| `baseline_missing` | 基期没有观测或数值缺失 |
+| `baseline_not_found` | 日度序列基期附近 10 天内没有有值观测 |
+| `ambiguous_period` | 最新期或基期同一所属期有多条有值记录（如同日多项准备金率调整、同日多次逆回购操作），无法确定唯一值 |
+| `no_previous_event` | 区间内没有更早的同类事件 |
+| `no_observation` | 区间内没有有效观测 |
+
+中国 1—2 月合并发布：序列的数据过期策略声明 1 月不单独发布（`SkipCNJanSingle`），且当年 1 月没有有值观测时，2 月代表 1—2 月合并期，按一期计。往前数期时跳过 1 月，例如 2025 年 4 月的近三月基期是 2024 年 12 月，`recent.note` 说明窗口跨 4 个自然月；最新期是 2 月时前值是上年 12 月，`notes` 说明合并期。不拆分、不虚构 1 月。
+
+请求摘要（CLI `--summary`、MCP、Desktop）且没有指定开始日期时，日度和周度指标（中美国债收益率、EFFR、国债记账／现金发行与赎回、初请／续请失业金）的开始日期自动放宽到截至日前 130 天，以覆盖近三月或近 13 周窗口；命令自身的默认窗口（约一个月、6 天或 12 个周六）不够。显式给出开始日期时不改动，此时窗口未覆盖会返回 `window_not_covered`。月度、季度指标的命令默认窗口已覆盖。事件型不放宽：MCP 和 Desktop 使用目录默认开始日期（如目标区间从 20081216 起），CLI 沿用命令自身的默认窗口（如 `target-rate`、`auctions` 约 29 天），区间内凑不齐两次同类事件时返回 `no_previous_event`，需要用 `--begin` 扩大区间；`overview` 已按目录默认开始日期查询。
+
+已知限制：事件型序列在最新日有多条有值记录时（如同日多期限国库券拍卖）整体返回 `ambiguous_period`，暂不按证券类别分别给摘要；结果保守，不会给出错误数值。
+
+没有所属期的不可比断点无法定位，计算照常进行，并在 `notes` 中提示；同类断点已逐期列出时（如中国价格每五年基期轮换），只按逐期断点判断。
+
+`overview` 对每个指标自动选择能覆盖窗口的区间（月度往前 9 个月、季度往前 2 年、日度和周度往前 130 天、事件型用目录默认开始日期，均不早于 `EarliestBegin`，已封存序列从截至日往前推），逐个查询，单个指标失败只在该行显示原因。表格默认每个指标显示前 4 条序列（`--max-series 0` 显示全部），`--json` 输出全部摘要。
+
 ## 缺失与溯源
 
 每条观测保留 `period`（按频率使用YYYYMM、YYYYQn或YYYYMMDD）、`value`、`status`、`missing_reason`、`raw_value`、`source`、`fetched_at`、`published_date`、`published_at`、`revision_id`、`data_version`、`base`、`note`。`index_base`、`inputs`是版本1的可选扩展字段，原出口无此元数据时仍省略，不修改原JSON结构。

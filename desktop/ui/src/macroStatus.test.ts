@@ -13,6 +13,8 @@ import {
   seriesBasisSummary,
   seriesPublisherShort,
   staleNotice,
+  summaryChangeText,
+  summaryValueText,
 } from './macroStatus.ts'
 import type { MacroObservation } from './types.ts'
 
@@ -164,4 +166,20 @@ test('computeQuickRange 与 resolveIndicatorRange 防护短历史指标、中债
   if (clampedEnd.ok) {
     assert.equal(clampedEnd.end, '20240719')
   }
+})
+
+test('summaryChangeText 按单位格式化变化量并显示不计算原因', () => {
+  assert.equal(summaryChangeText({ base: { period: '202505', value: -0.1 }, change: 0.2, change_unit: 'percentage_points', basis_points: 20 }), '+0.2 百分点（+20bp）')
+  assert.equal(summaryChangeText({ base: { period: '202505', value: 100 }, change: -7, change_unit: 'jobs_thousand', percent: -6.5, derived_from_preliminary: true }), '-7（-6.5%）（含初步值）')
+  assert.equal(summaryChangeText({ base: { period: '202505', value: 49 }, change: 1.1, change_unit: 'index_points' }), '+1.1 点')
+  assert.equal(summaryChangeText({ base: { period: '202505', value: 10 }, change: 0, change_unit: 'basis_points' }), '0bp')
+  assert.equal(summaryChangeText({ base: { period: '202505', value: 10 }, change: null, reason: 'cumulative_basis', reason_text: '年初（财年）累计口径，不同所属期的累计值不相减' }), '不计算：年初（财年）累计口径，不同所属期的累计值不相减')
+  assert.equal(summaryChangeText(undefined), '—')
+})
+
+test('summaryValueText 缺失不显示为 0，初步值加标记', () => {
+  assert.equal(summaryValueText(null), '—')
+  assert.equal(summaryValueText({ period: '202501', value: null }), '—')
+  assert.equal(summaryValueText({ period: '202501', value: 0 }), '0')
+  assert.equal(summaryValueText({ period: '202501', value: 1.5, preliminary: true }), '1.5（初）')
 })

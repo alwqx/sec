@@ -15,9 +15,11 @@ import {
   seriesBasisSummary,
   seriesPublisherShort,
   staleNotice,
+  summaryChangeText,
+  summaryValueText,
   toInputPeriod,
 } from '../macroStatus'
-import type { MacroCatalog, MacroDataset, MacroIndicator, MacroObservation, MacroSeries } from '../types'
+import type { MacroCatalog, MacroDataset, MacroIndicator, MacroObservation, MacroSeries, MacroSeriesSummary } from '../types'
 import Bond from './Bond'
 import BondChart from './BondChart'
 import PageActions from './PageActions'
@@ -115,6 +117,21 @@ function SeriesHistory({ data, series }: { data: MacroDataset; series: MacroSeri
   </section>
 }
 
+// SummaryCells 显示后端计算的前值、较前值和近期窗口变化；不计算时显示原因，不在前端自行相减。
+function SummaryCells({ summary }: { summary?: MacroSeriesSummary }) {
+  if (!summary) return <><td>—</td><td>—</td><td>—</td></>
+  const previous = summary.previous, recent = summary.recent
+  const notes = [...(summary.notes ?? []), previous.note, recent.note].filter((item, index, list): item is string => !!item && list.indexOf(item) === index)
+  return <>
+    <td title={previous.base?.period}>{summaryValueText(previous.base)}{previous.base ? <span className="data-note">（{previous.base.period}）</span> : null}</td>
+    <td className={previous.change === null ? 'data-note' : undefined}>{summaryChangeText(previous)}</td>
+    <td className={recent.change === null ? 'data-note' : undefined} title={notes.join('；') || undefined}>
+      {summary.window_label}{recent.base && recent.change !== null ? `（较 ${recent.base.period}）` : ''} {summaryChangeText(recent)}
+      {notes.length > 0 && <span className="data-note">（{notes.join('；')}）</span>}
+    </td>
+  </>
+}
+
 function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: MacroDataset; selectedID: string; onSelect: (id: string) => void; filter: string; onFilter: (value: string) => void }) {
   // 同一最新所属期有多条有值记录时，不任取其一作为最新值。
   const latest = useMemo(() => {
@@ -127,6 +144,7 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
     }
     return result
   }, [data])
+  const summaries = useMemo(() => new Map((data.summary ?? []).map(item => [item.series_id, item])), [data])
   // 查询窗口内没有观测的序列定义只说明口径，不进入列表。
   const withData = useMemo(() => data.series.filter(series => data.observations.some(item => item.series_id === series.id)), [data])
   const keyword = filter.trim().toLowerCase()
@@ -138,7 +156,7 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
     <section className="page-panel" aria-label="序列列表">
       <div className="section-toolbar"><h2>序列</h2><span className="data-note">{data.begin} 至 {data.end} · {withData.length} 条序列 · {data.observations.length} 条观测{anyStale ? ' · 部分序列可能滞后' : ''}</span>
         {withData.length > 8 && <input aria-label="筛选序列" placeholder="筛选序列名称" value={filter} onChange={event => onFilter(event.target.value)} />}</div>
-      <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>发布机构</th><th>统计口径</th></tr></thead>
+      <div className="table-scroll macro-series"><table className="data-table"><thead><tr><th>序列</th><th>最新值</th><th>单位</th><th>所属期</th><th>前值</th><th>较前值</th><th>近期变化</th><th>发布机构</th><th>统计口径</th></tr></thead>
         <tbody>{visible.map(series => { const entry = latest.get(series.id); return <tr key={series.id} aria-selected={series.id === selected?.id}>
           <td>
             <button className="text-link" aria-pressed={series.id === selected?.id} title={series.id} onClick={() => onSelect(series.id)}>{seriesName(series)}</button>
@@ -146,7 +164,7 @@ function DatasetView({ data, selectedID, onSelect, filter, onFilter }: { data: M
             {hasNonComparableBreak(series) && <span className="macro-copyright-badge">口径断点</span>}
             {isRestrictedCopyright(series.copyright) && <span className="macro-copyright-badge">版权声明</span>}
           </td>
-          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><td className="macro-publisher-cell">{seriesPublisherShort(series)}</td><td className="macro-basis-cell">{seriesBasisSummary(series)}</td></tr> })}</tbody></table></div>
+          <td>{!entry ? '—' : entry.count > 1 ? '多个事件' : `${valueText(entry.item.value)}${preliminaryLabel(entry.item) ? `（${preliminaryLabel(entry.item)}）` : ''}`}</td><td>{unitText(series.unit)}</td><td>{entry?.item.period ?? '—'}</td><SummaryCells summary={summaries.get(series.id)} /><td className="macro-publisher-cell">{seriesPublisherShort(series)}</td><td className="macro-basis-cell">{seriesBasisSummary(series)}</td></tr> })}</tbody></table></div>
       {!visible.length && <div className="empty-state">没有匹配的序列</div>}
     </section>
     {selected && <SeriesHistory key={selected.id} data={data} series={selected} />}

@@ -16,10 +16,10 @@ func (s *desktopServer) handleMacroCatalog(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, map[string]any{"categories": macro.Categories(), "indicators": macro.Indicators()})
 }
 
-// handleMacroData 复用 CLI 的 --standard-json，所有指标共用同一份统一格式。
+// handleMacroData 复用 CLI 的 --standard-json --summary，所有指标共用同一份统一格式和前值／近期变化摘要。
 func (s *desktopServer) handleMacroData(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	query := macro.ExportQuery{Region: q.Get("region"), Command: q.Get("command"), Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true", Options: map[string]string{}}
+	query := macro.ExportQuery{Region: q.Get("region"), Command: q.Get("command"), Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true", Summary: true, Options: map[string]string{}}
 	// Export 只使用清单内的选项，其余参数不会传给命令。
 	for key := range q {
 		query.Options[key] = q.Get(key)

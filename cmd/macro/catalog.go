@@ -173,6 +173,8 @@ type ExportQuery struct {
 	Begin, End      string
 	Options         map[string]string
 	Refresh         bool
+	// Summary 为 true 时附加各序列的前值与近期变化（--summary）。
+	Summary bool
 }
 
 // Export 在进程内运行指标命令的 --standard-json，返回统一格式 JSON。
@@ -192,6 +194,9 @@ func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
 		return nil, fmt.Errorf("%w: 开始不能晚于结束", ErrInvalidQuery)
 	}
 	args := []string{query.Region, query.Command, "--standard-json"}
+	if query.Summary {
+		args = append(args, "--summary")
+	}
 	if query.Begin != "" {
 		args = append(args, "--begin="+query.Begin)
 	}
