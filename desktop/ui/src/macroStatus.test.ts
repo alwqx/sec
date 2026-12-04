@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  comparisonSpreadText,
   computeQuickRange,
   hasNonComparableBreak,
   isRestrictedCopyright,
@@ -182,4 +183,16 @@ test('summaryValueText 缺失不显示为 0，初步值加标记', () => {
   assert.equal(summaryValueText({ period: '202501', value: null }), '—')
   assert.equal(summaryValueText({ period: '202501', value: 0 }), '0')
   assert.equal(summaryValueText({ period: '202501', value: 1.5, preliminary: true }), '1.5（初）')
+})
+
+test('comparisonSpreadText shows backend spread only for comparable pairs', () => {
+  const spread = { period: '202511', cn_minus_us: -2, unit: 'percentage_points', basis_points: -200, higher: 'us' as const }
+  assert.equal(comparisonSpreadText({ comparable: true, spread }), '-2 百分点（-200bp）（202511，美国较高）')
+  assert.equal(comparisonSpreadText({ comparable: true, spread: { ...spread, cn_minus_us: 2.2098, basis_points: 220.9801, higher: 'cn' } }), '+2.21 百分点（+221bp）（202511，中国较高）')
+  assert.equal(comparisonSpreadText({ comparable: true, spread: { ...spread, cn_minus_us: 0, basis_points: 0, higher: 'equal', derived_from_preliminary: true } }), '0 百分点（0bp）（202511，基本持平）（含初步值）')
+  assert.equal(comparisonSpreadText({ comparable: true, spread: { ...spread, cn_minus_us: -0.0003, basis_points: -0.03, higher: 'equal' } }), '0 百分点（0bp）（202511，基本持平）')
+  assert.equal(comparisonSpreadText({ comparable: true, spread: { ...spread, cn_minus_us: -0.005, basis_points: -0.5, higher: 'us' } }), '-0.01 百分点（-0.5bp）（202511，美国较高）')
+  // 即使响应里意外带了差值，不可比配对也不展示差值和高低。
+  assert.equal(comparisonSpreadText({ comparable: false, spread, spread_reason: 'not_comparable', spread_reason_text: '口径不同' }), '不计算：口径不同')
+  assert.equal(comparisonSpreadText({ comparable: true, spread: null, spread_reason: 'period_mismatch' }), '不计算：period_mismatch')
 })

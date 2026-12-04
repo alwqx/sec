@@ -183,7 +183,7 @@ func (r *Registry) Lookup(name string) (Tool, bool) {
 }
 
 // Default 返回 sec 提供的全部工具。新工具在这里注册。
-// 宏观命令在 cmd/macro 里，本包不能依赖，由调用方传入 macro；为 nil 时不注册 get_macro_series。
+// 宏观命令在 cmd/macro 里，本包不能依赖，由调用方传入 macro；为 nil 时不注册 get_macro_series；macro 同时实现 MacroComparer 时注册 compare_cn_us_macro。
 func Default(macro MacroSource) *Registry {
 	tools := []Tool{
 		SearchTool(),
@@ -195,6 +195,9 @@ func Default(macro MacroSource) *Registry {
 	}
 	if macro != nil {
 		tools = append(tools, MacroSeriesTool(macro))
+		if comparer, ok := macro.(MacroComparer); ok {
+			tools = append(tools, MacroCompareTool(comparer))
+		}
 	}
 	r, err := NewRegistry(tools...)
 	if err != nil {

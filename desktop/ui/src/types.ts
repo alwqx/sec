@@ -468,6 +468,19 @@ export interface MacroSeriesSummary {
   series_id: string; frequency: string; change_kind: 'level' | 'rate' | 'index_points'; window: string; window_label: string
   latest: MacroSummaryPoint | null; previous: MacroSummaryChange; recent: MacroSummaryChange; notes?: string[]
 }
+export interface MacroComparisonLeg { region: 'cn' | 'us'; command: string; series_id: string; label: string }
+export interface MacroComparisonValue extends MacroComparisonLeg {
+  unit?: string; frequency?: string; seasonal_adjustment?: string; period_basis?: string; definition?: string; stale?: boolean
+  summary?: MacroSeriesSummary; error?: string
+}
+export interface MacroComparisonSpread {
+  period: string; cn_minus_us: number; unit: string; basis_points?: number; higher: 'cn' | 'us' | 'equal'; derived_from_preliminary?: boolean; note?: string
+}
+export interface MacroComparison {
+  id: string; title: string; category: string; comparable: boolean; methodology: string; not_comparable_reason?: string
+  cn: MacroComparisonLeg[]; us: MacroComparisonLeg[]; cn_values: MacroComparisonValue[]; us_values: MacroComparisonValue[]
+  spread: MacroComparisonSpread | null; spread_reason?: string; spread_reason_text?: string
+}
 export interface MacroDataset {
   begin: string; end: string; stale?: boolean; series: MacroSeries[]; observations: MacroObservation[]
   events?: Record<string, unknown>[]; policy_events?: Record<string, unknown>[]

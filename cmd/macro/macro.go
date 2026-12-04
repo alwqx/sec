@@ -82,6 +82,7 @@ func NewMacroCLI() *cobra.Command {
 	us.AddCommand(newOverviewCLI("us"))
 	applyCategoryGroups(us, "us")
 	root.AddCommand(us)
+	root.AddCommand(newCompareCLI())
 	return root
 }
 

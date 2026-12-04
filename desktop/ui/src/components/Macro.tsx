@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
-import { macroCatalog, macroData } from '../api'
+import { macroCatalog, macroCompare, macroData } from '../api'
 import { useResource } from '../hooks/useResource'
 import {
+  comparisonSpreadText,
   computeQuickRange,
   formatMacroPeriod,
   hasNonComparableBreak,
@@ -19,7 +20,7 @@ import {
   summaryValueText,
   toInputPeriod,
 } from '../macroStatus'
-import type { MacroCatalog, MacroDataset, MacroIndicator, MacroObservation, MacroSeries, MacroSeriesSummary } from '../types'
+import type { MacroCatalog, MacroComparison, MacroComparisonValue, MacroDataset, MacroIndicator, MacroObservation, MacroSeries, MacroSeriesSummary } from '../types'
 import Bond from './Bond'
 import BondChart from './BondChart'
 import PageActions from './PageActions'
@@ -250,23 +251,79 @@ function IndicatorView({ indicator }: { indicator: MacroIndicator }) {
   </div>
 }
 
+const seasonalShort: Record<string, string> = { 'seasonally-adjusted': '季调', 'not-seasonally-adjusted': '未季调' }
+
+function ComparisonRows({ item }: { item: MacroComparison }) {
+  const rows: { side: string; value: MacroComparisonValue }[] = [
+    ...item.cn_values.map(value => ({ side: '中国', value })),
+    ...item.us_values.map(value => ({ side: '美国', value })),
+  ]
+  return <>{rows.map(({ side, value }, index) => {
+    const summary = value.summary
+    return <tr key={`${item.id}-${value.series_id}`}>
+      {index === 0 && <td rowSpan={rows.length}>{item.title}{item.comparable ? <span className="macro-warn-badge">可比</span> : <span className="macro-copyright-badge">口径不同</span>}</td>}
+      <td>{side}</td>
+      <td title={value.series_id}>{value.label}{value.stale && <span className="macro-warn-badge">数据滞后</span>}</td>
+      {value.error || !summary
+        ? <td colSpan={4} className="data-note">查询失败：{value.error || '没有摘要'}</td>
+        : <><td>{summary.latest?.period ?? '—'}</td><td>{summaryValueText(summary.latest)} {value.unit ? unitText(value.unit) : ''}</td>
+          <td className={summary.previous.change === null ? 'data-note' : undefined}>{summaryChangeText(summary.previous)}</td>
+          <td className={summary.recent.change === null ? 'data-note' : undefined}>{summary.window_label} {summaryChangeText(summary.recent)}</td></>}
+      <td>{seasonalShort[value.seasonal_adjustment ?? ''] ?? value.seasonal_adjustment ?? '—'}</td>
+      {index === 0 && <td rowSpan={rows.length} className={item.spread ? undefined : 'data-note'}>{comparisonSpreadText(item)}{item.spread?.note ? <span className="data-note">（{item.spread.note}）</span> : null}</td>}
+    </tr>
+  })}</>
+}
+
+// CompareView 并排展示中美配对；可比性、差值和高低都由后端决定，口径不同的配对只并排、不相减。
+function CompareView() {
+  const [refresh, setRefresh] = useState(false)
+  const load = useCallback((signal: AbortSignal) => macroCompare(refresh ? { refresh: 'true' } : {}, signal), [refresh])
+  const resource = useResource(load)
+  return <div className="bond-page">
+    <section className="page-panel" aria-label="中美对照说明">
+      <div className="section-toolbar"><span className="data-note">并发查询中美指标，首次加载需十几秒。差值保留 2 位小数，相差不足 0.005 时视为基本持平。中美差值 = 中国 − 美国，只对口径可比的配对按同一所属期计算。</span>
+        <PageActions><button type="button" disabled={resource.loading} onClick={() => refresh ? resource.reload() : setRefresh(true)}>刷新</button></PageActions></div>
+    </section>
+    <ResourceState {...resource} retry={resource.reload} />
+    {resource.data && <>
+      <section className="page-panel" aria-label="中美对照">
+        <div className="table-scroll"><table className="data-table"><thead><tr><th>对照</th><th>地区</th><th>序列</th><th>所属期</th><th>最新值</th><th>较前值</th><th>近期变化</th><th>季调</th><th>中美差值</th></tr></thead>
+          <tbody>{resource.data.items.map(item => <ComparisonRows key={item.id} item={item} />)}</tbody></table></div>
+      </section>
+      <section className="page-panel" aria-label="口径差异说明">
+        <div className="section-caption"><span>口径差异说明</span></div>
+        {resource.data.items.map(item => <p key={item.id} className="data-note"><strong>{item.title}：</strong>{item.methodology}
+          {!item.comparable && <><br /><strong>不可直接比较：</strong>{item.not_comparable_reason}。只并排展示，不计算中美差值、不比较高低。</>}</p>)}
+      </section>
+    </>}
+  </div>
+}
+
 function MacroBrowser({ catalog }: { catalog: MacroCatalog }) {
   const [region, setRegion] = useState<'cn' | 'us'>('cn')
+  const [comparing, setComparing] = useState(false)
   const [selected, setSelected] = useState<Record<string, string>>({ cn: 'gdp', us: 'gdp' })
   const items = catalog.indicators.filter(item => item.region === region)
   const indicator = items.find(item => item.command === selected[region]) ?? items[0]
   return <div className="macro-page">
     <nav className="page-panel macro-menu" aria-label="宏观指标">
-      <div className="segmented" role="group" aria-label="国家">{regions.map(item => <button key={item.id} aria-pressed={region === item.id} onClick={() => setRegion(item.id)}>{item.title}</button>)}</div>
-      {catalog.categories.map(category => { const list = items.filter(item => item.category === category.id); return <div key={category.id} className="macro-category">
+      <div className="segmented" role="group" aria-label="国家">{regions.map(item => <button key={item.id} aria-pressed={!comparing && region === item.id} onClick={() => { setRegion(item.id); setComparing(false) }}>{item.title}</button>)}
+        <button aria-pressed={comparing} onClick={() => setComparing(true)}>中美对照</button></div>
+      {!comparing && catalog.categories.map(category => { const list = items.filter(item => item.category === category.id); return <div key={category.id} className="macro-category">
         <h2>{category.title}</h2>
         {list.map(item => <button key={item.command} aria-current={item === indicator ? 'true' : undefined} onClick={() => setSelected({ ...selected, [region]: item.command })}>{item.title}</button>)}
       </div> })}
     </nav>
-    <div className="macro-content">
-      <div className="section-caption"><span>{regions.find(item => item.id === region)?.title} · {indicator.title}</span><span>sec macro {region} {indicator.command}</span></div>
-      {region === 'us' && indicator.command === 'treasury' ? <Bond /> : <IndicatorView key={`${region}/${indicator.command}`} indicator={indicator} />}
-    </div>
+    {comparing
+      ? <div className="macro-content">
+        <div className="section-caption"><span>中美对照</span><span>sec macro compare</span></div>
+        <CompareView />
+      </div>
+      : <div className="macro-content">
+        <div className="section-caption"><span>{regions.find(item => item.id === region)?.title} · {indicator.title}</span><span>sec macro {region} {indicator.command}</span></div>
+        {region === 'us' && indicator.command === 'treasury' ? <Bond /> : <IndicatorView key={`${region}/${indicator.command}`} indicator={indicator} />}
+      </div>}
   </div>
 }
 

@@ -1,4 +1,4 @@
-import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
+import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
 
@@ -193,6 +193,12 @@ export function checkUpdates(signal?: AbortSignal): Promise<import('./types').Up
 
 export function macroCatalog(signal?: AbortSignal): Promise<MacroCatalog> {
   return request('/api/v1/macro/catalog', signal)
+}
+
+// macroCompare 返回中美配对对照；差值和可比性护栏都由后端决定，前端只展示。
+export function macroCompare(query: Record<string, string>, signal?: AbortSignal): Promise<{ items: MacroComparison[] }> {
+  const params = new URLSearchParams(query).toString()
+  return request(`/api/v1/macro/compare${params ? `?${params}` : ''}`, signal)
 }
 
 export function macroData(query: Record<string, string>, signal?: AbortSignal): Promise<MacroDataset> {
