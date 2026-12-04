@@ -196,7 +196,7 @@ func (d *Dataset) EvaluateStaleness(now time.Time) *Dataset {
 }
 
 func (d *Dataset) finalize() *Dataset {
-	return d.EvaluateStaleness(time.Time{})
+	return d.EvaluateStaleness(time.Time{}).ResolvePublication()
 }
 
 func expectedLatestPeriod(region string, s Series, policy StalenessPolicy, ref time.Time) string {

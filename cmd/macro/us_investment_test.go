@@ -46,6 +46,7 @@ func TestUSInvestmentCLI(t *testing.T) {
 			if output == "standard" {
 				var result macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, result.Series, 3)
 				require.Len(t, result.Observations, 6)
 				require.Equal(t, test.level, *result.Observations[0].Value)
@@ -84,6 +85,7 @@ func TestUSInvestmentCLI(t *testing.T) {
 			} else if output == "json" {
 				var result fred.InvestmentResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				require.Equal(t, test.id, result.SeriesID)
 				require.Len(t, result.Observations, 2)
 				require.Equal(t, test.level, *result.Observations[0].Level)

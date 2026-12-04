@@ -23,6 +23,7 @@ func TestCNServicesCommandJSON(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result mofcom.ServicesResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Equal(t, "services_trade", result.Indicator)
 	require.Equal(t, "monthly", result.PeriodBasis)
 	require.False(t, result.LevelAnnualized)

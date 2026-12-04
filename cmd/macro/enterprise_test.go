@@ -41,6 +41,7 @@ func TestEnterpriseCLIJSONAndTable(t *testing.T) {
 		if asJSON {
 			var result nbs.EnterpriseResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Metrics, 4)
 			require.Len(t, result.Observations, 36)
 			require.Equal(t, "year_to_date_flow", result.Observations[4].Measurement)
@@ -115,6 +116,7 @@ func TestEnterpriseCLIEarliestEndClampsDefaultBegin(t *testing.T) {
 	raw, err := os.ReadFile("../../provider/nbs/testdata/enterprise-earliest-values.json")
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(raw, &response))
+	requirePublicationJSON(t, raw)
 	var rows []json.RawMessage
 	for _, row := range response.Data {
 		var month struct {
@@ -136,6 +138,7 @@ func TestEnterpriseCLIEarliestEndClampsDefaultBegin(t *testing.T) {
 	require.NoError(t, command.Execute())
 	var result nbs.EnterpriseResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Observations, 2)
 	require.Equal(t, "199901", result.Observations[0].Period)
 	require.Equal(t, 112.7, *result.Observations[1].Value)

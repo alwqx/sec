@@ -57,8 +57,10 @@ func runNBSStandard(t *testing.T, args ...string) macrodata.Dataset {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Equal(t, "CN", result.Region)
 	require.True(t, gock.IsDone())
+	requirePublicationResolved(t, result)
 	return result
 }
 

@@ -34,6 +34,7 @@ func TestUSGDPCLI(t *testing.T) {
 		if output == "standard" {
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 8)
 			require.Equal(t, "quarterly", result.Series[0].Frequency)
 			require.True(t, result.Series[0].Annualized)
@@ -46,6 +47,7 @@ func TestUSGDPCLI(t *testing.T) {
 		} else if output == "json" {
 			var result fred.GDPResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 2)
 			require.Equal(t, 24408.011, *result.Observations[1].Level)
 			require.Equal(t, 2.2, *result.Observations[1].QoQAnnualized)
@@ -87,6 +89,7 @@ func TestUSGDPVintagesCLI(t *testing.T) {
 		if output == "standard" {
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 4, "发布档案不混入当前序列")
 			var original fred.GDPResult
 			require.NoError(t, json.Unmarshal(result.Original, &original))
@@ -97,6 +100,7 @@ func TestUSGDPVintagesCLI(t *testing.T) {
 		} else if output == "json" {
 			var result fred.GDPResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.True(t, result.VintagesRequested)
 			require.Equal(t, "2002Q1", result.VintagesFirstPeriod)
 			require.Equal(t, "2026Q2", result.VintagesLastPeriod)

@@ -136,6 +136,7 @@ func TestCompareTable(t *testing.T) {
 	require.NoError(t, root.Execute())
 	var items []macrodata.Comparison
 	require.NoError(t, json.Unmarshal(out.Bytes(), &items))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, items, 1)
 	require.Nil(t, items[0].Spread)
 	require.NotEmpty(t, items[0].Methodology)

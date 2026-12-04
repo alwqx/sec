@@ -49,6 +49,7 @@ func TestHouseholdCLI(t *testing.T) {
 		if asJSON {
 			var result nbs.HouseholdResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 56)
 			require.Len(t, result.Series, 4)
 			require.Equal(t, 4.4, *result.Observations[54].IncomeRealYTDYoY)

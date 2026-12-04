@@ -34,6 +34,7 @@ func TestInvestmentCommandJanuaryJSON(t *testing.T) {
 	require.NoError(t, command.Execute())
 	var result nbs.InvestmentResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Equal(t, "manufacturing", result.Sector)
 	require.Len(t, result.Observations, 1)
 	require.Equal(t, "january_exempt", result.Observations[0].Status)

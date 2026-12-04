@@ -23,6 +23,7 @@ func TestUSDebtCommandJSON(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result fiscaldata.DebtResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Rows, 23)
 	require.Equal(t, 57718.0, *result.Summaries[0].Net)
 	require.True(t, result.Summaries[0].IsDerived)

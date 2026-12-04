@@ -35,6 +35,7 @@ func TestUSEarningsHoursCLI(t *testing.T) {
 			if output == "standard" {
 				var got macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, got.Observations, 84)
 				require.Equal(t, "CES establishment survey", got.Series[0].Survey)
 				require.True(t, *got.Observations[80].Preliminary)
@@ -60,6 +61,7 @@ func TestUSEarningsHoursCLI(t *testing.T) {
 			} else if output == "json" {
 				var got bls.EarningsHoursResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Equal(t, indicator, got.Indicator)
 				require.Len(t, got.Observations, 21)
 				require.True(t, got.Observations[20].Preliminary)

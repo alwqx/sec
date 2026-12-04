@@ -23,6 +23,7 @@ func TestUSPayrollsCLI(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result bls.PayrollResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Observations, 21)
 	require.False(t, result.HistoryEnabled)
 	require.Equal(t, 159044.0, *result.Observations[20].Employment)

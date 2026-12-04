@@ -36,6 +36,7 @@ func mockDebtCashFixture(t *testing.T) {
 	require.NoError(t, err)
 	var totals map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(raw, &totals))
+	requirePublicationJSON(t, raw)
 	var rows []map[string]string
 	require.NoError(t, json.Unmarshal(totals["data"], &rows))
 	for _, suffix := range []string{"IIIB", "III-B"} {
@@ -67,6 +68,8 @@ func runStandard(t *testing.T, args ...string) macrodata.Dataset {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
+	requirePublicationResolved(t, result)
 	return result
 }
 

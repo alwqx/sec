@@ -31,6 +31,7 @@ func TestCNReverseRepoHistoryJSONCanRequestFullArchive(t *testing.T) {
 		Events      []any `json:"events"`
 	}
 	require.NoError(t, json.Unmarshal(output.Bytes(), &result))
+	requirePublicationJSON(t, output.Bytes())
 	require.Equal(t, 1606, result.TotalEvents)
 	require.Len(t, result.Events, 1606)
 }

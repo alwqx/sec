@@ -35,6 +35,7 @@ func TestUSLaborForceCLI(t *testing.T) {
 			if output == "standard" {
 				var got macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, got.Observations, 63)
 				require.Equal(t, "CPS household survey", got.Series[0].Survey)
 				require.Equal(t, "percentage_points", got.Series[1].Unit)
@@ -53,6 +54,7 @@ func TestUSLaborForceCLI(t *testing.T) {
 			} else if output == "json" {
 				var got bls.LaborForceResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Equal(t, indicator, got.Indicator)
 				require.Len(t, got.Observations, 21)
 				require.Equal(t, "百分点", got.ChangeUnit)

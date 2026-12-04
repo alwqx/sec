@@ -35,6 +35,7 @@ func TestUSClaimsCLI(t *testing.T) {
 			if output == "standard" {
 				var result macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, result.Observations, 12)
 				require.Equal(t, "weekly", result.Series[0].Frequency)
 				require.Equal(t, "20261003", result.Observations[0].Period)
@@ -53,6 +54,7 @@ func TestUSClaimsCLI(t *testing.T) {
 			} else if output == "json" {
 				var got fred.ClaimsResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, got.Observations, 4)
 				require.True(t, got.SeasonallyAdjusted)
 				require.Nil(t, got.Observations[3].Count)
