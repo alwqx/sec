@@ -488,6 +488,39 @@ sec macro us overview --json
 
 `overview` 对每个指标自动选择能覆盖窗口的区间（月度往前 9 个月、季度往前 2 年、日度和周度往前 130 天、事件型用目录默认开始日期，均不早于 `EarliestBegin`，已封存序列从截至日往前推），逐个查询，单个指标失败只在该行显示原因。表格默认每个指标显示前 4 条序列（`--max-series 0` 显示全部），`--json` 输出全部摘要。
 
+## 中美对照（compare）
+
+`sec macro compare` 按 `provider/macrodata` 中显式定义的配对（`ComparisonPairs`）并排列出中美同类指标。每组配对都带 `methodology`（口径差异说明，必填，缺失时单测失败）和 `comparable`；两侧数值复用上一节的 `summary`（最新值、前值、近期变化）。
+
+```bash
+sec macro compare
+sec macro compare --pair gdp-headline
+sec macro compare --json
+```
+
+| 配对 | 中国 | 美国 | 可比 |
+| --- | --- | --- | --- |
+| `gdp-headline` | `cn.gdp.yoy_percent` 当季同比、`cn.gdp.ytd_yoy_percent` 累计同比（未季调） | `us.gdp.qoq_annualized_percent` 环比折年率（SAAR） | 否 |
+| `gdp-yoy` | `cn.gdp.yoy_percent` | `us.gdp.yoy_percent`（由季调链式实际GDP计算） | 是 |
+| `industrial` | `cn.industrial.yoy_percent` 规上工业增加值同比 | `us.industrial-production.total.yoy_percent` | 否 |
+| `cpi-yoy` | `cn.cpi.yoy_percent` | `us.cpi.nsa.yoy_percent` | 是 |
+| `core-cpi-yoy` | `cn.core-cpi.yoy_percent` | `us.core-cpi.nsa.yoy_percent` | 是 |
+| `cpi-mom` | `cn.cpi.mom_percent`（未季调） | `us.cpi.sa.mom_percent`（季调） | 否 |
+| `labor` | 全国城镇调查失业率 | CPS 失业率 + CES 非农就业月度变化 | 否 |
+| `consumption` | `cn.retail.yoy_percent` 名义社零（商品+餐饮） | `us.real-pce.total.yoy_percent` 链式实际 PCE（含服务） | 否 |
+| `m2-yoy` | 月末 M2 同比 | 月均季调 M2 同比 | 否 |
+| `policy-rate` | 7 天逆回购操作利率、1 年期 LPR | 联邦基金目标区间上下限、EFFR | 否 |
+| `treasury-10y` | 中债 10 年期到期收益率 | 美国财政部 10 年期平价收益率 | 是 |
+
+护栏全部在 Go 后端（`macrodata.BuildComparison`）：
+
+- `comparable=false` 的配对 `spread` 恒为 `null`、`spread_reason=not_comparable`，即使两侧数据齐全也不计算中美差值，也没有 `higher`（高低）。CLI、MCP、Desktop 只展示后端结果，不自行相减或排序。
+- 可比配对两侧各只有一条序列，单位和频率必须一致（否则 `unit_mismatch`），任一侧没有最新值时为 `value_unavailable`（缺失不按零处理）。
+- 差值只对同一所属期相减：`spread.cn_minus_us` = 中国 − 美国，百分比类单位为 `percentage_points` 并附 `basis_points`，`higher` 为 `cn`、`us` 或 `equal`（差值绝对值小于 0.005 时为 `equal`，展示为「基本持平」）。JSON 保留原值；CLI、MCP、Desktop 展示时差值保留 2 位小数、bp 保留 1 位。两侧最新期不同（如美国 CPI 晚一个月发布）时取两侧都有唯一有值观测的共同最新所属期，并在 `spread.note` 说明；查询区间内没有共同所属期时为 `period_mismatch`。
+- 日度序列（10 年期国债）只按相同日期相减，不处理中美时区差（北京时间估值日 vs 纽约收盘），跨市场时区对齐留给跨资产阶段。
+
+每个指标命令只查询一次（如 CPI 同比和环比共用一次 `cn cpi` 查询），区间选择同 `overview`，去重后最多 6 个指标并发查询；单个指标失败或 panic 只体现在对应序列的 `error`，不影响其他配对。调用方带截止时间时（MCP、`sec ask` 的单次工具超时为 30 秒）提前 3 秒收尾：仍未返回的指标在 `error` 中标为查询超时，其余配对照常返回；只有调用被取消时才整体报错。MCP 工具 `compare_cn_us_macro` 和 Desktop 宏观页「中美对照」（`GET /api/v1/macro/compare`）复用同一结果。
+
 ## 缺失与溯源
 
 每条观测保留 `period`（按频率使用YYYYMM、YYYYQn或YYYYMMDD）、`value`、`status`、`missing_reason`、`raw_value`、`source`、`fetched_at`、`published_date`、`published_at`、`revision_id`、`data_version`、`base`、`note`。`index_base`、`inputs`是版本1的可选扩展字段，原出口无此元数据时仍省略，不修改原JSON结构。

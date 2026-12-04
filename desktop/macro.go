@@ -51,3 +51,25 @@ func (s *desktopServer) handleMacroData(w http.ResponseWriter, r *http.Request) 
 	delete(dataset, "original")
 	writeJSON(w, dataset)
 }
+
+// handleMacroCompare 复用 sec macro compare：中美配对的最新值、近期变化、口径说明和后端计算的中美差值。
+// 逐个指标查询，耗时较长；单个指标失败只体现在对应序列的 error 里。
+func (s *desktopServer) handleMacroCompare(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	items, err := macro.Compare(ctx, q.Get("pair"), q.Get("refresh") == "true")
+	if err != nil {
+		if errors.Is(err, macro.ErrInvalidQuery) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		slog.ErrorContext(ctx, "查询中美宏观对照失败", "pair", q.Get("pair"), "error", err)
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"items": items})
+}

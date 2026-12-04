@@ -1,4 +1,4 @@
-import type { MacroIndicator, MacroObservation, MacroSeries, MacroSummaryChange, MacroSummaryPoint } from './types'
+import type { MacroComparison, MacroIndicator, MacroObservation, MacroSeries, MacroSummaryChange, MacroSummaryPoint } from './types'
 
 const missingLabels: Record<string, string> = {
   source_value_missing: '官方未公布', current_value_missing: '当期值缺失', source_series_unavailable: '当期目录没有此序列', report_not_found: '未检索到报告',
@@ -340,5 +340,26 @@ export function summaryChangeText(change?: MacroSummaryChange | null): string {
       if (change.percent !== undefined) text += `（${signed(change.percent)}%）`
   }
   if (change.derived_from_preliminary) text += '（含初步值）'
+  return text
+}
+
+const higherLabels: Record<string, string> = { cn: '中国较高', us: '美国较高', equal: '基本持平' }
+
+// comparisonSpreadText 显示后端计算的中美差值（中国减美国）；不可比或不计算时只显示原因，前端不自行相减或排序。
+export function comparisonSpreadText(item: Pick<MacroComparison, 'comparable' | 'spread' | 'spread_reason' | 'spread_reason_text'>): string {
+  if (!item.comparable || !item.spread) return `不计算：${item.spread_reason_text || item.spread_reason || '原因未知'}`
+  const s = item.spread
+  // 差值 2 位小数、bp 1 位，避免两侧精度不同时出现虚假精度。
+  // 按绝对值四舍五入（与 Go math.Round 一致，-0.005 → -0.01），|| 0 归一化 -0。
+  const fixed = (value: number, digits: number) => signed(Math.sign(value) * Math.round(Math.abs(value) * 10 ** digits) / 10 ** digits || 0)
+  let text = fixed(s.cn_minus_us, 2)
+  if (s.unit === 'percentage_points') {
+    text += ' 百分点'
+    if (s.basis_points !== undefined) text += `（${fixed(s.basis_points, 1)}bp）`
+  } else {
+    text += ` ${s.unit}`
+  }
+  text += `（${s.period}，${higherLabels[s.higher] ?? s.higher}）`
+  if (s.derived_from_preliminary) text += '（含初步值）'
   return text
 }
