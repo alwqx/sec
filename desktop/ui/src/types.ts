@@ -481,6 +481,23 @@ export interface MacroComparison {
   cn: MacroComparisonLeg[]; us: MacroComparisonLeg[]; cn_values: MacroComparisonValue[]; us_values: MacroComparisonValue[]
   spread: MacroComparisonSpread | null; spread_reason?: string; spread_reason_text?: string
 }
+export interface CrossAssetMarket { id: string; name: string; zone: string; open_time: string; observation_time: string; basis: string; fallback_years?: number[] }
+export interface CrossAssetAsset { id: string; label: string; kind: string; unit: string; source: string; market: string; note?: string }
+export interface CrossAssetRelease {
+  period: string; value: number; published_date: string | null; published_date_status: string; available_at?: string; available_at_basis?: string
+  session?: 'pre_open' | 'intraday' | 'after_close' | 'non_trading_day'; effective_date?: string; aligned: boolean; excluded_reason?: string
+  preliminary?: boolean; revision_indicator?: string; data_version?: string
+}
+export interface CrossAssetMacro {
+  id: string; region: string; command: string; series_id: string; definition: string; unit: string; frequency: string; publication_basis?: string
+  point_in_time: boolean; revision_note: string; aligned_count: number; excluded_count: number; excluded_reasons?: string[]; releases: CrossAssetRelease[]
+}
+export interface CrossAssetCell { asset_id: string; value: number | null; date?: string; lag_days?: number }
+export interface CrossAssetMacroCell { macro_id: string; value: number | null; period?: string; published_date?: string; effective_date?: string; preliminary?: boolean }
+export interface CrossAssetRow { date: string; observed_at: string; assets: CrossAssetCell[]; macros: CrossAssetMacroCell[] }
+export interface CrossAssetResult {
+  begin: string; end: string; anchor: string; markets: CrossAssetMarket[]; assets: CrossAssetAsset[]; macros: CrossAssetMacro[]; rows: CrossAssetRow[]; notes: string[]
+}
 export interface MacroDataset {
   begin: string; end: string; stale?: boolean; series: MacroSeries[]; observations: MacroObservation[]
   events?: Record<string, unknown>[]; policy_events?: Record<string, unknown>[]

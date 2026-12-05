@@ -135,11 +135,15 @@ type Observation struct {
 	// PublishedDateStatus 说明 published_date 的来历：reported、convention、unknown 或 not_applicable，见 publication.go。
 	PublishedDateStatus string  `json:"published_date_status"`
 	PublishedDateNote   *string `json:"published_date_note,omitempty"`
-	RevisionID          *string `json:"revision_id"`
-	DataVersion         string  `json:"data_version"`
-	Base                *Base   `json:"base"`
-	BreakNote           string  `json:"break_note,omitempty"`
-	Note                string  `json:"note"`
+	// AvailableAt 是该观测最早可视为已公开的时刻（UTC），只在公布日已知（reported/convention）时给出；
+	// AvailableAtBasis 说明其来历：published_at、release_time 或 end_of_day，见 publication.go。
+	AvailableAt      *time.Time `json:"available_at,omitempty"`
+	AvailableAtBasis string     `json:"available_at_basis,omitempty"`
+	RevisionID       *string    `json:"revision_id"`
+	DataVersion      string     `json:"data_version"`
+	Base             *Base      `json:"base"`
+	BreakNote        string     `json:"break_note,omitempty"`
+	Note             string     `json:"note"`
 }
 
 func text(s string) *string {

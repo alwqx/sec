@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   comparisonSpreadText,
+  crossAssetCellText,
+  crossAssetMacroText,
+  crossAssetSessionText,
+  splitSpecs,
   computeQuickRange,
   hasNonComparableBreak,
   isRestrictedCopyright,
@@ -195,4 +199,28 @@ test('comparisonSpreadText shows backend spread only for comparable pairs', () =
   // 即使响应里意外带了差值，不可比配对也不展示差值和高低。
   assert.equal(comparisonSpreadText({ comparable: false, spread, spread_reason: 'not_comparable', spread_reason_text: '口径不同' }), '不计算：口径不同')
   assert.equal(comparisonSpreadText({ comparable: true, spread: null, spread_reason: 'period_mismatch' }), '不计算：period_mismatch')
+})
+
+test('crossAssetSessionText 说明相对锚市场的生效时点，未参与对齐时给原因', () => {
+  assert.equal(crossAssetSessionText({ aligned: true, session: 'after_close', effective_date: '2026-02-24' }), '收盘后，2026-02-24 生效')
+  assert.equal(crossAssetSessionText({ aligned: true, session: 'pre_open', effective_date: '2026-03-11' }), '盘前，2026-03-11 生效')
+  assert.equal(crossAssetSessionText({ aligned: false, excluded_reason: '公布日未知，不参与对齐：BLS API 无发布日期' }), '未参与对齐：公布日未知，不参与对齐：BLS API 无发布日期')
+})
+
+test('crossAssetCellText 注明非当日的实际所属日，缺失不显示为 0', () => {
+  assert.equal(crossAssetCellText({ asset_id: 'fx:USD/CNY', value: 7.11234567, date: '2026-03-10', lag_days: 1 }, '2026-03-11'), '7.1123（2026-03-10）')
+  assert.equal(crossAssetCellText({ asset_id: 'stock:SH600519', value: 1500, date: '2026-03-11' }, '2026-03-11'), '1500')
+  assert.equal(crossAssetCellText({ asset_id: 'stock:SH600519', value: null }, '2026-03-11'), '—')
+  assert.equal(crossAssetCellText({ asset_id: 'bond:10y', value: 0, date: '2026-03-11' }, '2026-03-11'), '0')
+})
+
+test('crossAssetMacroText 显示所属期和初步值标记', () => {
+  assert.equal(crossAssetMacroText({ macro_id: 'us/effr', value: 3.63, period: '20260310' }), '3.63（2026-03-10）')
+  assert.equal(crossAssetMacroText({ macro_id: 'cn/money', value: 9, period: '202601', preliminary: true }), '9（2026-01，初）')
+  assert.equal(crossAssetMacroText({ macro_id: 'us/cpi', value: null }), '—')
+})
+
+test('splitSpecs 按逗号、空格和换行拆分', () => {
+  assert.deepEqual(splitSpecs(' stock:600519, fx:USD/CNY\ngold:Au99.99，bond:10y  '), ['stock:600519', 'fx:USD/CNY', 'gold:Au99.99', 'bond:10y'])
+  assert.deepEqual(splitSpecs('  '), [])
 })

@@ -59,6 +59,7 @@ func (s *desktopServer) Handler() http.Handler {
 	mux.Handle("GET /api/v1/macro/catalog", s.withAuth(http.HandlerFunc(s.handleMacroCatalog)))
 	mux.Handle("GET /api/v1/macro/data", s.withAuth(http.HandlerFunc(s.handleMacroData)))
 	mux.Handle("GET /api/v1/macro/compare", s.withAuth(http.HandlerFunc(s.handleMacroCompare)))
+	mux.Handle("GET /api/v1/macro/cross-asset", s.withAuth(http.HandlerFunc(s.handleMacroCrossAsset)))
 	mux.Handle("GET /api/v1/fx/options", s.withAuth(http.HandlerFunc(s.handleFXOptions)))
 	mux.Handle("GET /api/v1/fx/data", s.withAuth(http.HandlerFunc(s.handleFXData)))
 	mux.Handle("GET /api/v1/history", s.withAuth(http.HandlerFunc(s.handleHistory)))

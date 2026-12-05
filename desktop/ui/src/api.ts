@@ -1,4 +1,4 @@
-import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
+import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
 
@@ -199,6 +199,17 @@ export function macroCatalog(signal?: AbortSignal): Promise<MacroCatalog> {
 export function macroCompare(query: Record<string, string>, signal?: AbortSignal): Promise<{ items: MacroComparison[] }> {
   const params = new URLSearchParams(query).toString()
   return request(`/api/v1/macro/compare${params ? `?${params}` : ''}`, signal)
+}
+
+// macroCrossAsset 返回跨资产对齐结果；对齐、生效日和排除原因都由后端计算，前端只展示。
+export function macroCrossAsset(query: { assets: string[]; macros: string[]; begin?: string; end?: string; refresh?: boolean }, signal?: AbortSignal): Promise<CrossAssetResult> {
+  const params = new URLSearchParams()
+  query.assets.forEach(item => params.append('asset', item))
+  query.macros.forEach(item => params.append('macro', item))
+  if (query.begin) params.set('begin', query.begin)
+  if (query.end) params.set('end', query.end)
+  if (query.refresh) params.set('refresh', 'true')
+  return request(`/api/v1/macro/cross-asset?${params}`, signal)
 }
 
 export function macroData(query: Record<string, string>, signal?: AbortSignal): Promise<MacroDataset> {

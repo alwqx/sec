@@ -204,6 +204,14 @@ GET /api/v1/macro/data?region=cn&command=cpi&begin=202601&end=202609
 - 事件型指标（国债拍卖、存款准备金率，以及同一日期有多条记录的序列）只显示明细和事件范围或 CUSIP，不绘制走势，同一最新日期有多条记录时最新值显示“多个事件”。
 - 月份用文本框输入（WKWebView 不支持 `type="month"`），提交前校验格式。七天逆回购中标利率历史截至 2024-07-19，快捷区间从这个日期往前推算。
 
+「中美对照」与「跨资产」是指标菜单旁的两个视图。「跨资产」复用 `sec macro cross-asset`：
+
+```text
+GET /api/v1/macro/cross-asset?asset=stock:600519&asset=fx:USD/CNY&macro=us/effr&begin=20260101&end=20260301
+```
+
+`asset`、`macro` 可重复，第一个资产是锚。页面显示最近 120 行对齐结果（非当日的资产值注明实际所属日），每条宏观序列最近 12 期的公布日、可得时刻依据和相对锚市场的时点（盘前／盘中／收盘后／非交易日及生效日），公布日未知的显示排除原因；对齐和生效日都由后端计算。口径见[跨资产文档](cross-asset.md)。
+
 `us treasury` 仍使用下面的美债页面。`us target-rate` 的默认窗口经常没有调整事件，首次打开从 20081216 查询。
 
 依赖 `original` 的内容不展示，例如 `macro us gdp --vintages` 的修订档案和目标区间的当前有效值。序列名称来自 `definition` 和口径，部分美国序列（如 `us debt`）的名称保留英文原文。

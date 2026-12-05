@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/alwqx/sec/aitool"
+	"github.com/alwqx/sec/crossasset"
 	"github.com/alwqx/sec/provider/macrodata"
 )
 
@@ -52,4 +53,13 @@ func (aiSource) CompareMacro(ctx context.Context, pair string) ([]macrodata.Comp
 		return nil, aitool.Inputf("%v", err)
 	}
 	return items, err
+}
+
+// AlignCrossAsset 运行跨资产联合观察（sec macro cross-asset），供 align_cross_asset 使用。
+func (aiSource) AlignCrossAsset(ctx context.Context, query aitool.CrossAssetQuery) (*crossasset.Result, error) {
+	result, err := CrossAsset(ctx, CrossAssetQuery{Assets: query.Assets, Macros: query.Macros, Begin: query.Begin, End: query.End})
+	if errors.Is(err, ErrInvalidQuery) {
+		return nil, aitool.Inputf("%v", err)
+	}
+	return result, err
 }
