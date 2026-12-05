@@ -29,6 +29,10 @@ func requireValidPublicationPolicy(t *testing.T, key string, policy PublicationP
 	if policy.Rule != RuleSameDay {
 		require.NotEmpty(t, policy.UnknownReason, "%s 可能无法确定公布日，必须写明未知原因", key)
 	}
+	if policy.ReleaseTime != "" {
+		_, err := time.Parse("15:04", policy.ReleaseTime)
+		require.NoError(t, err, "%s 的惯例发布时刻必须是 HH:MM", key)
+	}
 }
 
 func newPublicationDataset(t *testing.T, region, begin, end, frequency string, series ...Series) *Dataset {
@@ -183,4 +187,54 @@ func TestPayrollReleaseArchivePolicy(t *testing.T) {
 	require.Equal(t, basisPayrollArchive, d.Series[0].PublicationBasis)
 	require.Equal(t, reasonPayrollArchive, *d.Observations[0].PublishedDateNote)
 	require.Equal(t, reasonBLS, *d.Observations[1].PublishedDateNote)
+}
+
+// available_at 给出公布当日的可得时刻：来源时刻优先，惯例公布日用惯例发布时刻，只有日期时按当地当日结束计。
+func TestResolvePublicationAvailableAt(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	cst := time.FixedZone("CST", 8*3600)
+	t.Run("convention_release_time", func(t *testing.T) {
+		d := newPublicationDataset(t, "US", "20260309", "20260312", "daily", Series{ID: "us.effr.rate", Indicator: "effr"}, Series{ID: "us.treasury.10y.yield", Indicator: "treasury"})
+		d.Observations = []Observation{
+			{SeriesID: "us.effr.rate", Period: "20260309", Value: num(3.63)},
+			{SeriesID: "us.effr.rate", Period: "20260310", Value: num(3.63)},
+			{SeriesID: "us.treasury.10y.yield", Period: "20260310", Value: num(4.1)},
+		}
+		d.ResolvePublication()
+		effr := d.Observations[0]
+		require.Equal(t, AvailableReleaseTime, effr.AvailableAtBasis)
+		require.True(t, effr.AvailableAt.Equal(time.Date(2026, 3, 10, 9, 0, 0, 0, newYork)), effr.AvailableAt.String())
+		// 窗口最后一天公布日未知，也就没有可得时刻。
+		require.Nil(t, d.Observations[1].AvailableAt)
+		require.Empty(t, d.Observations[1].AvailableAtBasis)
+		curve := d.Observations[2]
+		require.True(t, curve.AvailableAt.Equal(time.Date(2026, 3, 10, 18, 0, 0, 0, newYork)))
+	})
+	t.Run("reported_date_only_and_time", func(t *testing.T) {
+		published := time.Date(2026, 1, 28, 19, 0, 0, 0, time.UTC) // 美东 14:00
+		d := newPublicationDataset(t, "CN", "202601", "202602", "monthly", Series{ID: "cn.m2.pbc-m2.yoy_percent", Indicator: "m2"})
+		d.Observations = []Observation{
+			{SeriesID: "cn.m2.pbc-m2.yoy_percent", Period: "202601", Value: num(9.0), PublishedDate: text("2026-02-13")},
+			{SeriesID: "cn.m2.pbc-m2.yoy_percent", Period: "202602", Value: num(9.1), PublishedAt: &published},
+			// published_date 与 published_at 的当地日期不一致时不信任时刻，只按日期保守计。
+			{SeriesID: "cn.m2.pbc-m2.yoy_percent", Period: "202603", Value: num(9.2), PublishedDate: text("2026-04-14"), PublishedAt: &published},
+		}
+		d.ResolvePublication()
+		dateOnly := d.Observations[0]
+		require.Equal(t, AvailableEndOfDay, dateOnly.AvailableAtBasis)
+		require.True(t, dateOnly.AvailableAt.Equal(time.Date(2026, 2, 13, 23, 59, 59, 0, cst)))
+		withTime := d.Observations[1]
+		require.Equal(t, AvailablePublishedAt, withTime.AvailableAtBasis)
+		require.True(t, withTime.AvailableAt.Equal(published))
+		require.Equal(t, "2026-01-29", *withTime.PublishedDate, "按发布机构所在时区换算日期")
+		require.Equal(t, AvailableEndOfDay, d.Observations[2].AvailableAtBasis)
+	})
+	t.Run("unknown_has_no_available_at", func(t *testing.T) {
+		d := newPublicationDataset(t, "CN", "202601", "202601", "monthly", Series{ID: "cn.cpi.yoy_percent", Indicator: "cpi"})
+		d.Observations = []Observation{{SeriesID: "cn.cpi.yoy_percent", Period: "202601", Value: num(0.5)}}
+		d.ResolvePublication()
+		require.Equal(t, PublishedUnknown, d.Observations[0].PublishedDateStatus)
+		require.Nil(t, d.Observations[0].AvailableAt)
+	})
 }

@@ -73,3 +73,25 @@ func (s *desktopServer) handleMacroCompare(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, map[string]any{"items": items})
 }
+
+// handleMacroCrossAsset 复用 sec macro cross-asset：宏观按公布时点对齐到锚资产交易日，资产按各自市场观测时刻取当时已知的最新值。
+// asset、macro 可重复；参数错误返回 400，上游失败返回 502。
+func (s *desktopServer) handleMacroCrossAsset(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	result, err := macro.CrossAsset(ctx, macro.CrossAssetQuery{Assets: q["asset"], Macros: q["macro"], Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true"})
+	if err != nil {
+		if errors.Is(err, macro.ErrInvalidQuery) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		slog.ErrorContext(ctx, "跨资产对齐失败", "asset", q["asset"], "macro", q["macro"], "error", err)
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, result)
+}

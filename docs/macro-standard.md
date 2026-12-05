@@ -568,7 +568,11 @@ sec macro compare --json
 - **中国 1—2 月合并发布**：2 月（或 1—2 月累计）观测的公布日是 3 月的合并发布日；1 月没有数值时为 `not_applicable`，不虚构 1 月公布日。
 - **季度数据**：按季度所属期逐期取来源日期，规则与月度相同；季度 FRED 序列为 `unknown`。
 - **事件型数据**：取公告日期，与生效日分开；同一天多次事件按 `event_id` 分别取日期。
-- **盘中可得时点**：`convention` 只给出日期，收益率曲线（当日收盘后）、EFFR（次日开盘前）、DTS（次日 16:00）的可得时点目前只写在 `published_date_note` 中；按「公布当日收盘前是否可用」确定生效交易日的结构化字段留给跨资产对齐阶段（SEC-29）。
+- **可得时刻（`available_at`）**：公布日已知（`reported` 或 `convention`）的观测另有 `available_at`（UTC 时刻）和 `available_at_basis`，供跨资产对齐判断「公布当日收盘前是否可用」，见 [跨资产文档](cross-asset.md)：
+  - `published_at`：来源给出公布时刻，`available_at` 即该时刻（`published_date` 与之当地日期不一致时不采用，按 `end_of_day` 计）。
+  - `release_time`：按序列发布惯例的当地时刻推定：EFFR 美东 9:00、DTS 美东 16:00、美债平价收益率曲线保守按美东 18:00。
+  - `end_of_day`：只知道公布日，保守按发布机构当地 23:59:59 计（如人民银行报告日期、中债曲线、国债拍卖日）：公布当日发布机构所在市场收盘前不视为可得；对其他时区的市场按绝对时刻比较，例如北京时间 23:59:59 早于美东当日收盘。
+  - `unknown`、`not_applicable` 的观测没有 `available_at`，不参与对齐。
 - **修订后再公布**：`published_date` 对应当前可见数值所在的发布或文档。人民银行年度统计表这类逐月滚动更新、没有逐月发布日期的表格，其数值为 `unknown`，不套用月度报告日期。数值可能已被修订、但来源只有初次公布日时，不把初次公布日当作当前值的公布日，标记为 `unknown`。当前不保存历史版本，修订值做不到 point-in-time，见 `data_version`。
 
 `original` 是适配前的完整 provider JSON 结果，保留原统计注释、方法变化、基期和来源字段。它**不是上游 HTTP 原始响应**；原始 HTML/CSV 的缓存策略仍由 provider 管理。新增适配不会改写原 provider 结果。

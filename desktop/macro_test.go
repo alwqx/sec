@@ -104,7 +104,7 @@ func TestMacroDataErrors(t *testing.T) {
 
 func TestMacroRequiresToken(t *testing.T) {
 	srv := &desktopServer{token: "secret"}
-	for _, path := range []string{"/api/v1/macro/catalog", "/api/v1/macro/data?region=us&command=treasury", "/api/v1/macro/compare"} {
+	for _, path := range []string{"/api/v1/macro/catalog", "/api/v1/macro/data?region=us&command=treasury", "/api/v1/macro/compare", "/api/v1/macro/cross-asset?asset=bond:10y"} {
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, http.StatusForbidden, rr.Code, path)
@@ -115,4 +115,17 @@ func TestMacroCompareRejectsUnknownPair(t *testing.T) {
 	rr := macroRequest(t, "/api/v1/macro/compare?pair=nope")
 	require.Equal(t, http.StatusBadRequest, rr.Code)
 	require.Contains(t, rr.Body.String(), "未知配对")
+}
+
+func TestMacroCrossAssetRejectsInvalidInput(t *testing.T) {
+	for path, want := range map[string]string{
+		"/api/v1/macro/cross-asset":                                 "至少指定一个资产",
+		"/api/v1/macro/cross-asset?asset=crypto:BTC":                "不支持资产类型",
+		"/api/v1/macro/cross-asset?asset=bond:10y&macro=us/nope":    "宏观序列写法",
+		"/api/v1/macro/cross-asset?asset=bond:10y&begin=2026-01-01": "开始日期",
+	} {
+		rr := macroRequest(t, path)
+		require.Equal(t, http.StatusBadRequest, rr.Code, path)
+		require.Contains(t, rr.Body.String(), want, path)
+	}
 }

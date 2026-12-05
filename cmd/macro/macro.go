@@ -83,6 +83,7 @@ func NewMacroCLI() *cobra.Command {
 	applyCategoryGroups(us, "us")
 	root.AddCommand(us)
 	root.AddCommand(newCompareCLI())
+	root.AddCommand(newCrossAssetCLI())
 	return root
 }
 

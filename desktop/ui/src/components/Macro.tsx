@@ -1,8 +1,11 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
-import { macroCatalog, macroCompare, macroData } from '../api'
+import { macroCatalog, macroCompare, macroCrossAsset, macroData } from '../api'
 import { useResource } from '../hooks/useResource'
 import {
   comparisonSpreadText,
+  crossAssetCellText,
+  crossAssetMacroText,
+  crossAssetSessionText,
   computeQuickRange,
   formatMacroPeriod,
   hasNonComparableBreak,
@@ -17,10 +20,11 @@ import {
   seriesPublisherShort,
   staleNotice,
   summaryChangeText,
+  splitSpecs,
   summaryValueText,
   toInputPeriod,
 } from '../macroStatus'
-import type { MacroCatalog, MacroComparison, MacroComparisonValue, MacroDataset, MacroIndicator, MacroObservation, MacroSeries, MacroSeriesSummary } from '../types'
+import type { CrossAssetMacro, CrossAssetResult, MacroCatalog, MacroComparison, MacroComparisonValue, MacroDataset, MacroIndicator, MacroObservation, MacroSeries, MacroSeriesSummary } from '../types'
 import Bond from './Bond'
 import BondChart from './BondChart'
 import PageActions from './PageActions'
@@ -300,25 +304,111 @@ function CompareView() {
   </div>
 }
 
+// 跨资产页最多展示的行数和每条宏观序列的公布记录数，更早的用 CLI --json 查看。
+const crossAssetRowLimit = 120
+const crossAssetReleaseLimit = 12
+
+interface CrossAssetQueryState { assets: string[]; macros: string[]; begin: string; end: string; refresh: boolean }
+
+function CrossAssetReleases({ macro }: { macro: CrossAssetMacro }) {
+  const recent = macro.releases.slice(-crossAssetReleaseLimit).reverse()
+  return <section className="page-panel" aria-label={`${macro.id} 公布时点`}>
+    <div className="section-caption"><span title={macro.series_id}>{macro.id} · {macro.series_id}</span><span>{macro.aligned_count} 期按公布时点对齐 · {macro.excluded_count} 期未参与</span></div>
+    {macro.publication_basis && <p className="data-note">公布日依据：{macro.publication_basis}</p>}
+    {macro.excluded_reasons?.map(reason => <p key={reason} className="data-note">未参与：{reason}</p>)}
+    {recent.length > 0 && <div className="table-scroll"><table className="data-table"><thead><tr><th>所属期</th><th>数值</th><th>公布日</th><th>可得时刻依据</th><th>相对锚市场</th></tr></thead>
+      <tbody>{recent.map((release, index) => <tr key={`${index}-${release.period}`}>
+        <td>{formatMacroPeriod(release.period)}</td><td>{release.value}{release.preliminary ? '（初）' : ''}</td><td>{release.published_date ?? '—'}</td>
+        <td>{availableBasisLabels[release.available_at_basis ?? ''] ?? '—'}</td>
+        <td className={release.aligned ? undefined : 'data-note'}>{crossAssetSessionText(release)}</td></tr>)}</tbody></table></div>}
+  </section>
+}
+
+const availableBasisLabels: Record<string, string> = { published_at: '来源给出时刻', release_time: '惯例发布时刻', end_of_day: '只知日期，按当日结束计' }
+
+function CrossAssetTable({ data }: { data: CrossAssetResult }) {
+  const rows = data.rows.slice(-crossAssetRowLimit).reverse()
+  if (!data.rows.length) return <section className="page-panel"><div className="empty-state">锚资产在所选区间没有交易日数据。</div></section>
+  return <section className="page-panel" aria-label="跨资产对齐">
+    <div className="section-toolbar"><h2>对齐结果</h2><span className="data-note">{data.begin} 至 {data.end} · 锚：{data.anchor} · {data.rows.length} 行{data.rows.length > crossAssetRowLimit ? `（显示最近 ${crossAssetRowLimit} 行）` : ''}</span></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>日期</th>
+      {data.assets.map(asset => <th key={asset.id} title={`${asset.source}${asset.note ? `；${asset.note}` : ''}`}>{asset.label}</th>)}
+      {data.macros.map(macro => <th key={macro.id} title={macro.definition}>{macro.id}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.date}><td>{row.date}</td>
+        {row.assets.map(cell => <td key={cell.asset_id}>{crossAssetCellText(cell, row.date)}</td>)}
+        {row.macros.map(cell => <td key={cell.macro_id} title={cell.published_date ? `公布日 ${cell.published_date}，${cell.effective_date} 生效` : undefined}>{crossAssetMacroText(cell)}</td>)}</tr>)}</tbody></table></div>
+  </section>
+}
+
+// CrossAssetView 联合观察宏观与资产；对齐、生效日和排除原因都由后端计算，前端只展示。
+function CrossAssetView() {
+  const [draft, setDraft] = useState({ assets: 'stock:600519 fx:USD/CNY gold:Au99.99', macros: 'cn/lpr us/effr', begin: '', end: '' })
+  const [query, setQuery] = useState<CrossAssetQueryState>({ assets: splitSpecs(draft.assets), macros: splitSpecs(draft.macros), begin: '', end: '', refresh: false })
+  const [validation, setValidation] = useState('')
+  const load = useCallback((signal: AbortSignal) => macroCrossAsset(query, signal), [query])
+  const resource = useResource(load)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const assets = splitSpecs(draft.assets)
+    if (!assets.length) {
+      setValidation('至少填写一个资产，第一个是对齐的锚')
+      return
+    }
+    setValidation('')
+    setQuery({ assets, macros: splitSpecs(draft.macros), begin: draft.begin.replace(/-/g, ''), end: draft.end.replace(/-/g, ''), refresh: false })
+  }
+  return <div className="bond-page">
+    <section className="page-panel" aria-label="跨资产查询">
+      <form className="section-toolbar bond-range-form" onSubmit={submit}>
+        <label>资产<input aria-label="资产" size={36} value={draft.assets} onChange={event => setDraft({ ...draft, assets: event.target.value })} /></label>
+        <label>宏观<input aria-label="宏观" size={28} value={draft.macros} onChange={event => setDraft({ ...draft, macros: event.target.value })} /></label>
+        <label>开始<input aria-label="开始" type="date" value={draft.begin} onChange={event => setDraft({ ...draft, begin: event.target.value })} /></label>
+        <label>结束<input aria-label="结束" type="date" value={draft.end} onChange={event => setDraft({ ...draft, end: event.target.value })} /></label>
+        <button className="primary-button" type="submit">查询</button>
+        <PageActions><button type="button" disabled={resource.loading} onClick={() => setQuery({ ...query, refresh: true })}>刷新</button></PageActions>
+      </form>
+      <p className="data-note">资产写法：stock:代码（沪深、港股、美股）、fx:USD/CNY 或 fx:USD/HKD（纽约 12:00）、gold:Au99.99、bond:10y（美债），第一个是锚，每行是它的交易日；宏观写法 region/command[:series_id]，如 us/effr、cn/money:cn.m2.pbc-m2.yoy_percent。默认区间为最近一年。</p>
+      {validation && <div className="error" role="alert">{validation}</div>}
+    </section>
+    <ResourceState {...resource} retry={resource.reload} />
+    {resource.data && <>
+      <CrossAssetTable data={resource.data} />
+      {resource.data.macros.map(macro => <CrossAssetReleases key={macro.id} macro={macro} />)}
+      <section className="page-panel" aria-label="对齐说明">
+        <div className="section-caption"><span>对齐说明</span></div>
+        {resource.data.notes.map(note => <p key={note} className="data-note">{note}</p>)}
+        {resource.data.markets.map(market => <p key={market.id} className="data-note"><strong>{market.name}：</strong>{market.basis}（{market.zone} {market.observation_time}）</p>)}
+        {resource.data.assets.filter(asset => asset.note).map(asset => <p key={asset.id} className="data-note"><strong>{asset.label}：</strong>{asset.note}</p>)}
+      </section>
+    </>}
+  </div>
+}
+
 function MacroBrowser({ catalog }: { catalog: MacroCatalog }) {
   const [region, setRegion] = useState<'cn' | 'us'>('cn')
-  const [comparing, setComparing] = useState(false)
+  const [view, setView] = useState<'indicator' | 'compare' | 'cross'>('indicator')
+  const browsing = view === 'indicator'
   const [selected, setSelected] = useState<Record<string, string>>({ cn: 'gdp', us: 'gdp' })
   const items = catalog.indicators.filter(item => item.region === region)
   const indicator = items.find(item => item.command === selected[region]) ?? items[0]
   return <div className="macro-page">
     <nav className="page-panel macro-menu" aria-label="宏观指标">
-      <div className="segmented" role="group" aria-label="国家">{regions.map(item => <button key={item.id} aria-pressed={!comparing && region === item.id} onClick={() => { setRegion(item.id); setComparing(false) }}>{item.title}</button>)}
-        <button aria-pressed={comparing} onClick={() => setComparing(true)}>中美对照</button></div>
-      {!comparing && catalog.categories.map(category => { const list = items.filter(item => item.category === category.id); return <div key={category.id} className="macro-category">
+      <div className="segmented" role="group" aria-label="国家">{regions.map(item => <button key={item.id} aria-pressed={browsing && region === item.id} onClick={() => { setRegion(item.id); setView('indicator') }}>{item.title}</button>)}
+        <button aria-pressed={view === 'compare'} onClick={() => setView('compare')}>中美对照</button>
+        <button aria-pressed={view === 'cross'} onClick={() => setView('cross')}>跨资产</button></div>
+      {browsing && catalog.categories.map(category => { const list = items.filter(item => item.category === category.id); return <div key={category.id} className="macro-category">
         <h2>{category.title}</h2>
         {list.map(item => <button key={item.command} aria-current={item === indicator ? 'true' : undefined} onClick={() => setSelected({ ...selected, [region]: item.command })}>{item.title}</button>)}
       </div> })}
     </nav>
-    {comparing
+    {view === 'compare'
       ? <div className="macro-content">
         <div className="section-caption"><span>中美对照</span><span>sec macro compare</span></div>
         <CompareView />
+      </div>
+      : view === 'cross' ? <div className="macro-content">
+        <div className="section-caption"><span>跨资产联合观察</span><span>sec macro cross-asset</span></div>
+        <CrossAssetView />
       </div>
       : <div className="macro-content">
         <div className="section-caption"><span>{regions.find(item => item.id === region)?.title} · {indicator.title}</span><span>sec macro {region} {indicator.command}</span></div>

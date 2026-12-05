@@ -31,13 +31,25 @@ const (
 	RuleAuctionDate = "auction_date"
 )
 
+// 可得时点依据（Observation.AvailableAtBasis）：说明 available_at 如何得出，供跨资产对齐判断公布当日收盘前是否可用。
+const (
+	// AvailablePublishedAt 表示来源给出了公布时刻（published_at），available_at 即该时刻。
+	AvailablePublishedAt = "published_at"
+	// AvailableReleaseTime 表示按序列公开的发布惯例时刻推定（如 EFFR 美东 9:00、DTS 美东 16:00），依据见 publication_basis。
+	AvailableReleaseTime = "release_time"
+	// AvailableEndOfDay 表示只知道公布日、不知道时刻，保守按公布日发布机构当地 23:59:59 计：公布当日发布机构所在市场收盘前不视为可得（对其他时区的市场按绝对时刻比较，如北京时间 23:59:59 早于美东当日收盘）。
+	AvailableEndOfDay = "end_of_day"
+)
+
 // PublicationPolicy 显式声明一个宏观指标观测公布日的取得方式。
 // Basis 描述规则依据（写入 Series.PublicationBasis）；UnknownReason 是来源缺失或无法推定时写入观测的原因。
+// ReleaseTime 是按惯例推定公布日时的当地发布时刻 HH:MM（Zone 时区）；为空时只知道日期，可得时点按当日结束计。
 type PublicationPolicy struct {
 	Rule          string
 	Zone          string
 	Basis         string
 	UnknownReason string
+	ReleaseTime   string
 }
 
 const (
@@ -65,7 +77,7 @@ var blsPolicy = PublicationPolicy{Rule: RuleSource, Zone: "America/New_York", Ba
 var pbcReportPolicy = PublicationPolicy{Rule: RuleSource, Zone: "Asia/Shanghai", Basis: basisPBCReport, UnknownReason: reasonPBCReport}
 var pbcNoticePolicy = PublicationPolicy{Rule: RuleSource, Zone: "Asia/Shanghai", Basis: basisPBCNotice, UnknownReason: "该事件未取得人民银行公告日期"}
 var mofcomPolicy = PublicationPolicy{Rule: RuleSource, Zone: "Asia/Shanghai", Basis: basisMOFCOM, UnknownReason: reasonMOFCOM}
-var dtsPolicy = PublicationPolicy{Rule: RuleNextObservation, Zone: "America/New_York", Basis: "美国财政部每日国库报表（DTS）在记录日的下一营业日美东 16:00 发布；取查询结果中的下一记录日为公布日（发布当日收盘后可得）", UnknownReason: reasonNextMissing}
+var dtsPolicy = PublicationPolicy{Rule: RuleNextObservation, Zone: "America/New_York", Basis: "美国财政部每日国库报表（DTS）在记录日的下一营业日美东 16:00 发布；取查询结果中的下一记录日为公布日（发布当日收盘后可得）", UnknownReason: reasonNextMissing, ReleaseTime: "16:00"}
 var auctionPolicy = PublicationPolicy{Rule: RuleAuctionDate, Zone: "America/New_York", Basis: "美国财政部在拍卖日收标后公布拍卖结果；取拍卖记录的拍卖日为公布日（发行规模在更早的公告日已公布，取拍卖日偏保守）", UnknownReason: "观测未关联到带拍卖日的拍卖事件"}
 
 var indicatorPublicationPolicies = map[string]PublicationPolicy{
@@ -132,8 +144,8 @@ var indicatorPublicationPolicies = map[string]PublicationPolicy{
 	"us:lending-standards":     fredPolicy,
 	"us:debt-service":          fredPolicy,
 	"us:target-rate":           {Rule: RuleSource, Zone: "America/New_York", Basis: "取美联储声明或执行说明的公告日期与时间", UnknownReason: "该调整未匹配到美联储公告日期"},
-	"us:effr":                  {Rule: RuleNextObservation, Zone: "America/New_York", Basis: "纽约联储在交易日的下一营业日美东 9:00 左右发布 EFFR；取查询结果中的下一所属日为公布日（发布当日可得）", UnknownReason: reasonNextMissing},
-	"us:treasury":              {Rule: RuleSameDay, Zone: "America/New_York", Basis: "美国财政部在每个营业日收盘后发布当日平价收益率曲线；公布日取所属日（当日收盘后可得）"},
+	"us:effr":                  {Rule: RuleNextObservation, Zone: "America/New_York", Basis: "纽约联储在交易日的下一营业日美东 9:00 左右发布 EFFR；取查询结果中的下一所属日为公布日（发布当日可得）", UnknownReason: reasonNextMissing, ReleaseTime: "09:00"},
+	"us:treasury":              {Rule: RuleSameDay, Zone: "America/New_York", Basis: "美国财政部在每个营业日收盘后发布当日平价收益率曲线；公布日取所属日（当日收盘后可得，可得时点保守按美东 18:00 计）", ReleaseTime: "18:00"},
 	"us:fiscal":                fredPolicy,
 	"us:debt":                  dtsPolicy,
 	"us:treasury-debt":         dtsPolicy,
@@ -221,9 +233,15 @@ func resolveObservation(o *Observation, policy PublicationPolicy, periods []stri
 		o.PublishedDate = nil
 	}
 	o.PublishedDateStatus, o.PublishedDateNote = "", nil
+	o.AvailableAt, o.AvailableAtBasis = nil, ""
 	if o.PublishedDate != nil {
 		if date, ok := isoDate(*o.PublishedDate); ok {
 			o.PublishedDate, o.PublishedDateStatus = &date, PublishedReported
+			if o.PublishedAt != nil && o.PublishedAt.In(zone(policy.Zone)).Format("2006-01-02") == date {
+				setAvailable(o, *o.PublishedAt, AvailablePublishedAt)
+			} else {
+				setAvailable(o, endOfDay(date, policy.Zone), AvailableEndOfDay)
+			}
 			return
 		}
 		o.PublishedDate = nil
@@ -231,6 +249,7 @@ func resolveObservation(o *Observation, policy PublicationPolicy, periods []stri
 	if o.PublishedAt != nil {
 		date := o.PublishedAt.In(zone(policy.Zone)).Format("2006-01-02")
 		o.PublishedDate, o.PublishedDateStatus = &date, PublishedReported
+		setAvailable(o, *o.PublishedAt, AvailablePublishedAt)
 		return
 	}
 	if o.Value == nil {
@@ -253,9 +272,34 @@ func resolveObservation(o *Observation, policy PublicationPolicy, periods []stri
 	}
 	if derived != "" {
 		o.PublishedDate, o.PublishedDateStatus, o.PublishedDateNote = &derived, PublishedConvention, text(policy.Basis)
+		if at, ok := releaseTime(derived, policy); ok {
+			setAvailable(o, at, AvailableReleaseTime)
+		} else {
+			setAvailable(o, endOfDay(derived, policy.Zone), AvailableEndOfDay)
+		}
 		return
 	}
 	o.PublishedDateStatus, o.PublishedDateNote = PublishedUnknown, text(policy.UnknownReason)
+}
+
+func setAvailable(o *Observation, at time.Time, basis string) {
+	at = at.UTC()
+	o.AvailableAt, o.AvailableAtBasis = &at, basis
+}
+
+// endOfDay 是公布日在发布机构当地的 23:59:59，只知道日期时作为保守的可得时点。
+func endOfDay(date, zoneName string) time.Time {
+	day, _ := time.ParseInLocation("2006-01-02", date, zone(zoneName))
+	return day.Add(24*time.Hour - time.Second)
+}
+
+// releaseTime 把惯例发布时刻 HH:MM 落在公布日的当地时间上。
+func releaseTime(date string, policy PublicationPolicy) (time.Time, bool) {
+	if policy.ReleaseTime == "" {
+		return time.Time{}, false
+	}
+	at, err := time.ParseInLocation("2006-01-02 15:04", date+" "+policy.ReleaseTime, zone(policy.Zone))
+	return at, err == nil
 }
 
 func isoDate(value string) (string, bool) {

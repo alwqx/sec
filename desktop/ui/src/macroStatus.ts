@@ -1,4 +1,4 @@
-import type { MacroComparison, MacroIndicator, MacroObservation, MacroSeries, MacroSummaryChange, MacroSummaryPoint } from './types'
+import type { CrossAssetCell, CrossAssetMacroCell, CrossAssetRelease, MacroComparison, MacroIndicator, MacroObservation, MacroSeries, MacroSummaryChange, MacroSummaryPoint } from './types'
 
 const missingLabels: Record<string, string> = {
   source_value_missing: '官方未公布', current_value_missing: '当期值缺失', source_series_unavailable: '当期目录没有此序列', report_not_found: '未检索到报告',
@@ -362,4 +362,30 @@ export function comparisonSpreadText(item: Pick<MacroComparison, 'comparable' | 
   text += `（${s.period}，${higherLabels[s.higher] ?? s.higher}）`
   if (s.derived_from_preliminary) text += '（含初步值）'
   return text
+}
+
+const sessionLabels: Record<string, string> = { pre_open: '盘前', intraday: '盘中', after_close: '收盘后', non_trading_day: '非交易日' }
+
+// crossAssetSessionText 说明一期宏观公布相对锚市场的时点；未参与对齐时显示原因。
+export function crossAssetSessionText(release: Pick<CrossAssetRelease, 'aligned' | 'session' | 'effective_date' | 'excluded_reason'>): string {
+  if (!release.aligned) return `未参与对齐：${release.excluded_reason || '公布日未知'}`
+  return `${sessionLabels[release.session ?? ''] ?? release.session ?? '—'}，${release.effective_date ?? '—'} 生效`
+}
+
+// crossAssetCellText 显示资产单元格；值不属于当行日期时注明实际所属日，缺失显示「—」而不是 0。
+export function crossAssetCellText(cell: CrossAssetCell, rowDate: string): string {
+  if (cell.value === null || cell.value === undefined) return '—'
+  const text = String(Math.round(cell.value * 1e4) / 1e4)
+  return cell.date && cell.date !== rowDate ? `${text}（${cell.date}）` : text
+}
+
+// crossAssetMacroText 显示宏观单元格：数值和所属期，初步值加标记。
+export function crossAssetMacroText(cell: CrossAssetMacroCell): string {
+  if (cell.value === null || cell.value === undefined) return '—'
+  return `${Math.round(cell.value * 1e4) / 1e4}（${cell.period ? formatMacroPeriod(cell.period) : '—'}${cell.preliminary ? '，初' : ''}）`
+}
+
+// splitSpecs 把输入框里以逗号、空格或换行分隔的资产／宏观写法拆成数组，去掉空项。
+export function splitSpecs(text: string): string[] {
+  return text.split(/[\s,，]+/).map(item => item.trim()).filter(Boolean)
 }
