@@ -56,16 +56,17 @@ func TestResolvePublicationSourceDates(t *testing.T) {
 			{SeriesID: "cn.investment.total.ytd_yoy_percent", Period: "202603", Value: num(4.2)},
 		}
 		d.ResolvePublication()
-		require.Equal(t, basisNBSDatabase, d.Series[0].PublicationBasis)
+		require.Equal(t, calendarRule{calendar: nbsActivityCalendar, revision: revisionLatest}.basis(true), d.Series[0].PublicationBasis)
 		jan, feb, mar := d.Observations[0], d.Observations[1], d.Observations[2]
 		require.Equal(t, PublishedNotApplicable, jan.PublishedDateStatus)
 		require.Nil(t, jan.PublishedDate)
 		require.NotNil(t, jan.PublishedDateNote)
 		require.Equal(t, PublishedReported, feb.PublishedDateStatus)
 		require.Equal(t, "2026-03-16", *feb.PublishedDate)
+		// 固定资产投资会修订：没有取数时间就无法判断 3 月数值是否仍是首次公布值。
 		require.Equal(t, PublishedUnknown, mar.PublishedDateStatus)
 		require.Nil(t, mar.PublishedDate)
-		require.Equal(t, reasonNBSDatabase, *mar.PublishedDateNote)
+		require.Contains(t, *mar.PublishedDateNote, "缺少取数时间")
 	})
 
 	// published_at 按发布机构所在时区换算日期：北京时间次日凌晨发布的稿件不能记为 UTC 前一日。
@@ -85,13 +86,13 @@ func TestResolvePublicationSourceDates(t *testing.T) {
 		require.Equal(t, reasonPBCReport, *d.Observations[2].PublishedDateNote)
 	})
 
-	// 季度数据：来源有公布时间的取美东日期；FRED 当前可见修订值没有公布日，显式标记未知。
+	// 季度数据：来源有公布时间的取美东日期；未接入发布日历的 FRED 当前可见修订值没有公布日，显式标记未知。
 	t.Run("quarterly", func(t *testing.T) {
 		published := time.Date(2026, 10, 30, 12, 30, 0, 0, time.UTC)
-		d := newPublicationDataset(t, "US", "2026Q2", "2026Q3", "quarterly", Series{ID: "us.gdp.level", Indicator: "gdp"}, Series{ID: "cn.gdp.yoy", Indicator: "unknown-indicator"})
+		d := newPublicationDataset(t, "US", "2026Q2", "2026Q3", "quarterly", Series{ID: "us.debt-service.rate", Indicator: "debt-service"}, Series{ID: "cn.gdp.yoy", Indicator: "unknown-indicator"})
 		d.Observations = []Observation{
-			{SeriesID: "us.gdp.level", Period: "2026Q2", Value: num(1)},
-			{SeriesID: "us.gdp.level", Period: "2026Q3", Value: num(1), PublishedAt: &published},
+			{SeriesID: "us.debt-service.rate", Period: "2026Q2", Value: num(1)},
+			{SeriesID: "us.debt-service.rate", Period: "2026Q3", Value: num(1), PublishedAt: &published},
 			{SeriesID: "cn.gdp.yoy", Period: "2026Q3", Value: num(1)},
 		}
 		d.ResolvePublication()
@@ -175,6 +176,7 @@ func TestResolvePublicationIdempotent(t *testing.T) {
 	require.Equal(t, PublishedReported, d.Observations[1].PublishedDateStatus)
 }
 
+// 非农发布档案：第 N 次公布值取该期第 N 次发布日；当前可见修订值没有取数时间时无法判断是否已修订。
 func TestPayrollReleaseArchivePolicy(t *testing.T) {
 	d := newPublicationDataset(t, "US", "202601", "202601", "monthly",
 		Series{ID: "us.payrolls.monthly_change_first_release", Indicator: "payrolls", Measure: "monthly_change_first_release"},
@@ -184,9 +186,11 @@ func TestPayrollReleaseArchivePolicy(t *testing.T) {
 		{SeriesID: "us.payrolls.monthly_change", Period: "202601", Value: num(100)},
 	}
 	d.ResolvePublication()
-	require.Equal(t, basisPayrollArchive, d.Series[0].PublicationBasis)
-	require.Equal(t, reasonPayrollArchive, *d.Observations[0].PublishedDateNote)
-	require.Equal(t, reasonBLS, *d.Observations[1].PublishedDateNote)
+	require.Contains(t, d.Series[0].PublicationBasis, "第 1 次公布值")
+	require.Equal(t, PublishedReported, d.Observations[0].PublishedDateStatus)
+	require.Equal(t, "2026-02-11", *d.Observations[0].PublishedDate)
+	require.Equal(t, PublishedUnknown, d.Observations[1].PublishedDateStatus)
+	require.Contains(t, *d.Observations[1].PublishedDateNote, "缺少取数时间")
 }
 
 // available_at 给出公布当日的可得时刻：来源时刻优先，惯例公布日用惯例发布时刻，只有日期时按当地当日结束计。
@@ -231,8 +235,9 @@ func TestResolvePublicationAvailableAt(t *testing.T) {
 		require.Equal(t, AvailableEndOfDay, d.Observations[2].AvailableAtBasis)
 	})
 	t.Run("unknown_has_no_available_at", func(t *testing.T) {
-		d := newPublicationDataset(t, "CN", "202601", "202601", "monthly", Series{ID: "cn.cpi.yoy_percent", Indicator: "cpi"})
-		d.Observations = []Observation{{SeriesID: "cn.cpi.yoy_percent", Period: "202601", Value: num(0.5)}}
+		// 早于发布日历收录范围的期次仍为未知。
+		d := newPublicationDataset(t, "CN", "202201", "202201", "monthly", Series{ID: "cn.cpi.yoy_percent", Indicator: "cpi"})
+		d.Observations = []Observation{{SeriesID: "cn.cpi.yoy_percent", Period: "202201", Value: num(0.5)}}
 		d.ResolvePublication()
 		require.Equal(t, PublishedUnknown, d.Observations[0].PublishedDateStatus)
 		require.Nil(t, d.Observations[0].AvailableAt)

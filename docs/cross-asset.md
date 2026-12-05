@@ -61,7 +61,7 @@ A 股、港股、金交所的假日按年度安排表维护（`crossasset/calend
 
 ## 公布日未知与修订值
 
-- `published_date_status` 为 `unknown` 或 `not_applicable`、或没有 `available_at` 的观测**不参与对齐**，`releases[].excluded_reason` 写明原因（沿用统一导出的 `published_date_note`），`excluded_reasons` 汇总；一条序列全部没有可靠公布日时，`notes` 里单独说明。目前国家统计局数据库值、BLS 直连序列和经 FRED 分发的序列都是 `unknown`，补齐见 SEC-30。
+- `published_date_status` 为 `unknown` 或 `not_applicable`、或没有 `available_at` 的观测**不参与对齐**，`releases[].excluded_reason` 写明原因（沿用统一导出的 `published_date_note`），`excluded_reasons` 汇总；一条序列全部没有可靠公布日时，`notes` 里单独说明。国家统计局数据库值、BLS 直连序列和经 FRED 分发的 BEA、Census、美联储序列按官方发布日历补公布日：不修订的序列逐期有日期，会修订的序列只有取数时尚未被后续发布修订的最新一期有日期，见 [统一宏观格式](macro-standard.md#官方发布日历)；其余期次仍为 `unknown`。
 - `releases` 只列出结束日（锚市场当地）结束前已公开的观测，`aligned_count`、`excluded_count` 同口径；事件型序列取到今天，区间之后的公布不列出。结束日收盘后公开、次一交易日生效的仍列出。公布日未知的观测按所属期裁剪。
 - 锚资产在区间内没有已收盘的交易日（节假日、停牌或只有盘中未收盘的当日）时返回参数错误。
 - 每行的宏观值取**已公开的最新所属期**（同一所属期取最晚公开的版本），旧期数值取自更晚的文档时不会退回旧期。

@@ -50,11 +50,13 @@ type PublicationPolicy struct {
 	Basis         string
 	UnknownReason string
 	ReleaseTime   string
+	// calendar 把来源没有逐期日期的序列关联到官方发布日历（release_calendar.go），按序列修订口径取实际发布日。
+	calendar calendarRule
 }
 
 const (
 	reasonNBSDatabase    = "国家统计局数据库（data.stats.gov.cn）接口只返回数值，不返回逐期发布日期；不按发布日程表估算"
-	reasonFRED           = "FRED 图表 CSV 只提供当前可见修订值，不含逐期首次公布或修订公布日期；不按 BEA、Census、美联储等发布日历估算"
+	reasonFRED           = "FRED 图表 CSV 只提供当前可见修订值，不含逐期首次公布或修订公布日期；该序列未接入发布机构的发布日历，不估算"
 	reasonBLS            = "BLS Public Data API 只返回当前可见修订值，不返回逐期发布日期；不按 BLS 发布日程估算"
 	reasonPBCReport      = "该期数值来自人民银行年度统计表（逐月滚动更新，无逐月发布日期），或未匹配到带发布日期的人民银行报告"
 	reasonMOFCOM         = "商务部数据接口未给出该期发布日期；不按海关或商务部发布日程估算"
@@ -63,7 +65,7 @@ const (
 	basisPayrollArchive  = "非农首次、第二次、第三次公布值发布档案，无发布日期，标记为未知"
 
 	basisNBSDatabase = "国家统计局数据库数值无逐期发布日期，标记为未知；有新闻发布稿的期次取发布稿日期。中国 1—2 月合并发布时，2 月（或 1—2 月累计）观测的公布日为 3 月的合并发布日，1 月不单独发布"
-	basisFRED        = "经 FRED 分发的当前可见修订值，无逐期公布日期，标记为未知"
+	basisFRED        = "经 FRED 分发的当前可见修订值，无逐期公布日期，且未接入发布机构的发布日历，标记为未知"
 	basisBLS         = "BLS API 当前可见修订值，无逐期公布日期，标记为未知"
 	basisPBCReport   = "取数值所在人民银行统计数据报告/货币政策执行报告的发布日期（以当前可见值所在文档为准）；年度统计表数值没有逐月发布日期，标记为未知"
 	basisPBCNotice   = "取人民银行（或授权的全国银行间同业拆借中心）公告的发布日期或时间"
@@ -171,7 +173,20 @@ func CatalogPublicationPolicy(region, command string) (PublicationPolicy, bool) 
 }
 
 // seriesPublicationPolicy 与过期策略使用相同的键：先查完整 Series.Indicator，再查第一个点号前的顶级指标名。
+// 接入发布日历的序列另带 calendar 规则，Basis 改写为日历口径。
 func seriesPublicationPolicy(region string, s Series) (PublicationPolicy, bool) {
+	policy, ok := baseSeriesPublicationPolicy(region, s)
+	if !ok {
+		return policy, false
+	}
+	if rule, ok := seriesCalendarRule(region, s); ok && policy.Rule == RuleSource {
+		policy.calendar = rule
+		policy.Basis = rule.basis(true)
+	}
+	return policy, true
+}
+
+func baseSeriesPublicationPolicy(region string, s Series) (PublicationPolicy, bool) {
 	reg := strings.ToLower(strings.TrimSpace(region))
 	ind := strings.ToLower(strings.TrimSpace(s.Indicator))
 	if reg == "us" && strings.HasPrefix(s.Measure, "monthly_change_") && strings.HasSuffix(s.Measure, "_release") {
@@ -222,18 +237,38 @@ func (d *Dataset) ResolvePublication() *Dataset {
 		if !ok {
 			policy = PublicationPolicy{Rule: RuleSource, UnknownReason: "观测引用的序列不在数据集中"}
 		}
-		resolveObservation(o, policy, periods, auctionDates)
+		resolveObservation(o, policy, periods, auctionDates, d.fetchedAt)
 	}
 	return d
 }
 
-func resolveObservation(o *Observation, policy PublicationPolicy, periods []string, auctionDates map[string]string) {
+func resolveObservation(o *Observation, policy PublicationPolicy, periods []string, auctionDates map[string]string, fetchedAt time.Time) {
 	if o.PublishedDateStatus == PublishedConvention {
 		// 推定日期不是来源日期：重复调用时重新推定，不升级为 reported。
 		o.PublishedDate = nil
 	}
 	o.PublishedDateStatus, o.PublishedDateNote = "", nil
 	o.AvailableAt, o.AvailableAtBasis = nil, ""
+	var calendar calendarResult
+	if policy.calendar.enabled() && o.PublishedAt == nil && o.Value != nil {
+		// 日历日期确定可复现：重复解析（含反序列化后的导出结果）时日期相同，仍按日历口径写说明与可得时刻；
+		// 来源给出的日期与日历不一致时以来源为准。
+		asOf := o.FetchedAt
+		if asOf == nil && !fetchedAt.IsZero() {
+			asOf = &fetchedAt
+		}
+		calendar = policy.calendar.resolve(o.Period, asOf)
+		if calendar.ok && (o.PublishedDate == nil || strings.HasPrefix(*o.PublishedDate, calendar.date)) {
+			date := calendar.date
+			o.PublishedDate, o.PublishedDateStatus, o.PublishedDateNote = &date, PublishedReported, text(calendar.note)
+			if at, ok := releaseTime(date, PublicationPolicy{Zone: policy.Zone, ReleaseTime: calendar.clock}); ok {
+				setAvailable(o, at, AvailableReleaseTime)
+			} else {
+				setAvailable(o, endOfDay(date, policy.Zone), AvailableEndOfDay)
+			}
+			return
+		}
+	}
 	if o.PublishedDate != nil {
 		if date, ok := isoDate(*o.PublishedDate); ok {
 			o.PublishedDate, o.PublishedDateStatus = &date, PublishedReported
@@ -279,7 +314,11 @@ func resolveObservation(o *Observation, policy PublicationPolicy, periods []stri
 		}
 		return
 	}
-	o.PublishedDateStatus, o.PublishedDateNote = PublishedUnknown, text(policy.UnknownReason)
+	reason := policy.UnknownReason
+	if calendar.reason != "" {
+		reason = calendar.reason
+	}
+	o.PublishedDateStatus, o.PublishedDateNote = PublishedUnknown, text(reason)
 }
 
 func setAvailable(o *Observation, at time.Time, basis string) {
