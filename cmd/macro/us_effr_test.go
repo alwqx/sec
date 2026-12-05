@@ -36,6 +36,7 @@ func TestUSEFFRCLI(t *testing.T) {
 		if output == "standard" {
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 6)
 			require.Equal(t, "daily", result.Series[0].Frequency)
 			require.Equal(t, "20250102", result.Observations[0].Period)
@@ -51,6 +52,7 @@ func TestUSEFFRCLI(t *testing.T) {
 		} else if output == "json" {
 			var result nyfed.EFFRResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 3)
 			require.Equal(t, 4.33, result.Observations[0].RatePercent)
 			require.Equal(t, "2024-12-31", result.Observations[0].PreviousDate)

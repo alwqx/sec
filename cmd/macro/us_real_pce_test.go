@@ -41,6 +41,7 @@ func TestUSRealPCECLI(t *testing.T) {
 			if output == "standard" {
 				var result macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, result.Observations, 6)
 				require.Equal(t, "us.real-pce."+test.component+".level", result.Series[0].ID)
 				require.Equal(t, test.id, result.Observations[0].SourceSeriesID)
@@ -59,6 +60,7 @@ func TestUSRealPCECLI(t *testing.T) {
 			} else if output == "json" {
 				var got fred.RealPCEResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Equal(t, test.component, got.Component)
 				require.Equal(t, test.id, got.SeriesID)
 				require.Len(t, got.Observations, 2)

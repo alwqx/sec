@@ -39,6 +39,7 @@ func TestCNFiscalCLI(t *testing.T) {
 		if asJSON {
 			var result mof.FiscalResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 1)
 			require.Len(t, result.Observations[0].Metrics, 2)
 			require.Equal(t, 25010.0, *result.Observations[0].Metrics[0].YTDAmount)

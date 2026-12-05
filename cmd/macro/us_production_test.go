@@ -44,6 +44,7 @@ func TestUSProductionCLI(t *testing.T) {
 			if output == "standard" {
 				var got macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, got.Observations, 3)
 				require.Equal(t, test.level, *got.Observations[0].Value)
 				require.Equal(t, test.id, got.Observations[0].SourceSeriesID)
@@ -68,6 +69,7 @@ func TestUSProductionCLI(t *testing.T) {
 			} else if output == "json" {
 				var got fred.ProductionResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+				requirePublicationJSON(t, out.Bytes())
 				require.Equal(t, test.indicator, got.Indicator)
 				require.Equal(t, test.sector, got.Sector)
 				require.Equal(t, test.id, got.SeriesID)

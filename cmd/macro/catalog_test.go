@@ -41,6 +41,12 @@ func TestIndicatorsMatchCommands(t *testing.T) {
 			if !policy.Exempt {
 				require.Greater(t, policy.LagDays, 0, "%s %s 非豁免指标必须声明正滞后天数", region, indicator.Command)
 			}
+			publication, hasPublication := macrodata.CatalogPublicationPolicy(indicator.Region, indicator.Command)
+			require.True(t, hasPublication, "%s %s 必须在 macrodata 中显式配置观测公布日规则", region, indicator.Command)
+			require.NotEmpty(t, publication.Basis, "%s %s 必须写明公布日依据", region, indicator.Command)
+			if publication.Rule != macrodata.RuleSameDay {
+				require.NotEmpty(t, publication.UnknownReason, "%s %s 必须写明公布日未知时的原因", region, indicator.Command)
+			}
 			switch indicator.Period {
 			case "month":
 				require.Equal(t, "monthly", policy.Frequency, "%s %s 频率不匹配", region, indicator.Command)
@@ -101,6 +107,7 @@ func TestExportRunsStandardJSON(t *testing.T) {
 		Observations []map[string]any `json:"observations"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &dataset))
+	requirePublicationJSON(t, raw)
 	require.Equal(t, "US", dataset.Region)
 	require.Len(t, dataset.Observations, 11)
 }
@@ -132,6 +139,7 @@ func TestExportSummary(t *testing.T) {
 	require.NoError(t, err)
 	var dataset macrodata.Dataset
 	require.NoError(t, json.Unmarshal(raw, &dataset))
+	requirePublicationJSON(t, raw)
 	require.Len(t, dataset.Summary, len(dataset.Series))
 	for _, summary := range dataset.Summary {
 		require.Equal(t, "daily", summary.Frequency)
@@ -176,6 +184,7 @@ func TestSummaryDefaultRangeCoversWeeklyWindow(t *testing.T) {
 	require.NoError(t, root.Execute())
 	var dataset macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &dataset))
+	requirePublicationJSON(t, out.Bytes())
 	require.Equal(t, "20260609", dataset.Begin)
 	found := false
 	for _, summary := range dataset.Summary {
@@ -220,4 +229,38 @@ func TestWidenSummaryBegin(t *testing.T) {
 		require.NoError(t, widenSummaryBegin(command, now))
 		require.False(t, command.Flags().Lookup("begin").Changed, args)
 	}
+}
+
+// requirePublicationResolved 断言统一导出的每个观测都有公布日，或带原因的未知/不适用标记。
+func requirePublicationResolved(t *testing.T, result macrodata.Dataset) {
+	t.Helper()
+	for _, s := range result.Series {
+		require.NotEmpty(t, s.PublicationBasis, "序列 %s 缺少公布日依据", s.ID)
+	}
+	for _, o := range result.Observations {
+		switch o.PublishedDateStatus {
+		case macrodata.PublishedReported:
+			require.NotNil(t, o.PublishedDate, "%s %s", o.SeriesID, o.Period)
+		case macrodata.PublishedConvention:
+			require.NotNil(t, o.PublishedDate, "%s %s", o.SeriesID, o.Period)
+			require.NotNil(t, o.PublishedDateNote, "%s %s", o.SeriesID, o.Period)
+		case macrodata.PublishedUnknown, macrodata.PublishedNotApplicable:
+			require.Nil(t, o.PublishedDate, "%s %s", o.SeriesID, o.Period)
+			require.NotNil(t, o.PublishedDateNote, "%s %s 未知公布日必须写明原因", o.SeriesID, o.Period)
+		default:
+			require.Failf(t, "公布日状态无效", "%s %s: %q", o.SeriesID, o.Period, o.PublishedDateStatus)
+		}
+	}
+}
+
+// requirePublicationJSON 对统一导出 JSON 执行 requirePublicationResolved；其他输出（原 --json、表格）忽略。
+func requirePublicationJSON(t *testing.T, raw []byte) {
+	t.Helper()
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(raw, &probe) != nil || probe["schema_version"] == nil || probe["observations"] == nil {
+		return
+	}
+	var result macrodata.Dataset
+	require.NoError(t, json.Unmarshal(raw, &result))
+	requirePublicationResolved(t, result)
 }

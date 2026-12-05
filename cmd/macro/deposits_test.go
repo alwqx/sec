@@ -43,6 +43,7 @@ func TestDepositsCLI(t *testing.T) {
 		if asJSON {
 			var result pbc.DepositResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 2)
 			require.Equal(t, 1752979.27, *result.Observations[0].Balance)
 			require.Equal(t, 24000.0, *result.Observations[0].MonthlyFlow)

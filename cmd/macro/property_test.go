@@ -45,6 +45,7 @@ func TestPropertyCLI(t *testing.T) {
 		if output == "standard" {
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 18)
 			require.Equal(t, "square_meters_10000", result.Series[0].Unit)
 			require.Equal(t, "year-to-date", result.Series[0].PeriodBasis)
@@ -57,6 +58,7 @@ func TestPropertyCLI(t *testing.T) {
 		} else if output == "json" {
 			var result nbs.PropertyResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 9)
 			require.Equal(t, "starts-area", result.Observations[8].Component)
 			require.Equal(t, 34031.30, *result.Observations[8].YTDAmount)

@@ -94,6 +94,7 @@ func TestCNTreasuryStandardOutput(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Series, 11)
 	byID := map[string]macrodata.Observation{}
 	for _, o := range result.Observations {

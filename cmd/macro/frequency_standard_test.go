@@ -24,6 +24,7 @@ func TestEFFRStandardMethodologyBoundary(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var d macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &d))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, d.Series, 4)
 	require.Len(t, d.Observations, 10)
 	require.Equal(t, "20160229", d.Observations[0].Period)

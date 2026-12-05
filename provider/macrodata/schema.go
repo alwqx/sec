@@ -88,18 +88,20 @@ type Series struct {
 	ReferenceYear        *int          `json:"reference_year,omitempty"`
 	Stale                bool          `json:"stale"`
 	ExpectedLatestPeriod string        `json:"expected_latest_period,omitempty"`
-	ID                   string        `json:"id"`
-	Indicator            string        `json:"indicator"`
-	Measure              string        `json:"measure"`
-	Unit                 string        `json:"unit"`
-	Frequency            string        `json:"frequency"`
-	PeriodBasis          string        `json:"period_basis"`
-	SeasonalAdjustment   string        `json:"seasonal_adjustment"`
-	PriceBasis           string        `json:"price_basis"`
-	Annualized           bool          `json:"annualized"`
-	ValueOrigin          string        `json:"value_origin"`
-	Definition           string        `json:"definition"`
-	Formula              *string       `json:"formula"`
+	// PublicationBasis 说明该序列观测公布日的取得规则，见 publication.go。
+	PublicationBasis   string  `json:"publication_basis,omitempty"`
+	ID                 string  `json:"id"`
+	Indicator          string  `json:"indicator"`
+	Measure            string  `json:"measure"`
+	Unit               string  `json:"unit"`
+	Frequency          string  `json:"frequency"`
+	PeriodBasis        string  `json:"period_basis"`
+	SeasonalAdjustment string  `json:"seasonal_adjustment"`
+	PriceBasis         string  `json:"price_basis"`
+	Annualized         bool    `json:"annualized"`
+	ValueOrigin        string  `json:"value_origin"`
+	Definition         string  `json:"definition"`
+	Formula            *string `json:"formula"`
 }
 
 type Base struct {
@@ -130,11 +132,14 @@ type Observation struct {
 	FetchedAt              *time.Time `json:"fetched_at"`
 	PublishedDate          *string    `json:"published_date"`
 	PublishedAt            *time.Time `json:"published_at"`
-	RevisionID             *string    `json:"revision_id"`
-	DataVersion            string     `json:"data_version"`
-	Base                   *Base      `json:"base"`
-	BreakNote              string     `json:"break_note,omitempty"`
-	Note                   string     `json:"note"`
+	// PublishedDateStatus 说明 published_date 的来历：reported、convention、unknown 或 not_applicable，见 publication.go。
+	PublishedDateStatus string  `json:"published_date_status"`
+	PublishedDateNote   *string `json:"published_date_note,omitempty"`
+	RevisionID          *string `json:"revision_id"`
+	DataVersion         string  `json:"data_version"`
+	Base                *Base   `json:"base"`
+	BreakNote           string  `json:"break_note,omitempty"`
+	Note                string  `json:"note"`
 }
 
 func text(s string) *string {

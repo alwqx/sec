@@ -106,6 +106,7 @@ func TestTreasuryNonNumericMarker(t *testing.T) {
 		require.NoError(t, err)
 		var result macrodata.Dataset
 		require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+		requirePublicationJSON(t, out.Bytes())
 		require.Len(t, result.Observations, 11)
 		for _, o := range result.Observations {
 			switch o.SeriesID {

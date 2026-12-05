@@ -532,7 +532,44 @@ sec macro compare --json
 - US货币、CPI、申领、劳动力比率、时薪工时、PCE与实际消费／收入、工业、企业、信用、投资、非农、住宅和贸易的 `note` 只出现在缺失观测上。住宅和贸易按各值的缺失原因生成；其余指标说明该行的缺失原因，同一行多个变化值都缺失时共用同一说明，逐值原因以 `missing_reason` 为准。完整逐行备注保留在 `original`。
 - `source` 和 `fetched_at` 保留 provider 实际来源与抓取时刻，命中缓存时保留原抓取时间。未找到 CN 报告时两者均为 null，不输出公元 1 年的虚假时间。
 - CN `published_date` 保留报告原有发布日期字段，仅表示源日期及其原精度；不填充零点作为精确公布时间。无法取得的 `published_at`、`revision_id` 为 null。
+- 每条观测另有 `published_date_status`，可选 `published_date_note`，序列另有 `publication_basis`，规则见下节「观测公布日」。
 - `data_version="current_visible_revision"` 表示查询时当前可见历史；不能据此进行“当时已知”的历史回测，也不提供完整 vintage 档案。US 原 provider 的版本标签另外保存在 `original` 中。
+
+### 观测公布日
+
+`published_date` 是观测当前数值可被公众获得的日期（YYYY-MM-DD，发布机构所在时区）。它是跨资产按公布日对齐的前提，所以每条观测都带 `published_date_status`，说明日期从何而来；拿不到可靠日期时不估算，标记为未知并写明原因。全部 61 个目录指标在 `macrodata.CatalogPublicationPolicy` 中显式配置规则，缺规则时测试失败。
+
+| `published_date_status` | 含义 | `published_date` | `published_date_note` |
+| --- | --- | --- | --- |
+| `reported` | 来源给出的日期：发布稿、报告元数据、公告日期或时间 | 有 | 无 |
+| `convention` | 按公开发布惯例由数据本身推定，见下表 | 有 | 推定依据 |
+| `unknown` | 来源没有可靠日期，不估算 | null | 原因 |
+| `not_applicable` | 观测没有数值（缺失或并入合并发布期），不参与对齐 | null | 说明 |
+
+规则按指标确定，序列的 `publication_basis` 写明依据：
+
+| 指标 | 规则 |
+| --- | --- |
+| CN 人民银行货币、社融、贷款、存款 | 数值所在统计数据报告或货币政策执行报告的发布日期（`reported`）。年度统计表中的余额、社融等没有逐月发布日期，为 `unknown` |
+| CN LPR、逆回购、逆回购历史、存款准备金率；US 联邦基金目标区间 | 公告日期或时间（`reported`）。目标区间声明只有日期时取该日期（`reported`，`published_at` 为 null）；声明无法匹配时为 `unknown`，不把生效日当作公布日 |
+| CN 财政收支 | 财政部发布稿日期（`reported`） |
+| CN 货物贸易、服务贸易 | 商务部或海关发布日期；接口没有日期的期次为 `unknown` |
+| CN 国家统计局指标（GDP、工业、PMI、价格、失业率、社零、居民收支、投资、房地产、工业企业） | 有新闻发布稿的期次（工业季调环比、固定资产投资）取发布稿时间（`reported`）；数据库数值没有逐期发布日期，为 `unknown` |
+| CN 中债国债收益率；US 美债平价收益率 | 估值日当日收盘后发布，公布日取所属日（`convention`） |
+| US EFFR | 纽约联储在下一营业日美东 9:00 左右发布；公布日取查询结果中的下一所属日（`convention`）。窗口内最后一天无法确定，为 `unknown`：最新一期待下一营业日数据发布后可确定，历史窗口可扩大 `--end` |
+| US DTS 记账、现金发行与赎回 | 下一营业日美东 16:00 发布；同 EFFR，取下一记录日（`convention`），最后一天为 `unknown` |
+| US 国债拍卖 | 拍卖结果在拍卖日公布，取关联拍卖事件的拍卖日（`convention`）；发行规模在更早的公告日已公布，取拍卖日偏保守 |
+| US 非农首次、第二次、第三次公布值 | 发布档案只保留各次公布的数值，没有发布日期，为 `unknown` |
+| US 经 FRED 分发的序列、BLS 直连序列 | 只有当前可见修订值，没有逐期公布日期，为 `unknown`；不按 BEA、Census、BLS 发布日历估算 |
+
+口径说明：
+
+- **`published_at`**：来源有具体时间时保留；`published_date` 缺失时按发布机构所在时区（北京时间或美东时间）由 `published_at` 换算，不按 UTC 截日。
+- **中国 1—2 月合并发布**：2 月（或 1—2 月累计）观测的公布日是 3 月的合并发布日；1 月没有数值时为 `not_applicable`，不虚构 1 月公布日。
+- **季度数据**：按季度所属期逐期取来源日期，规则与月度相同；季度 FRED 序列为 `unknown`。
+- **事件型数据**：取公告日期，与生效日分开；同一天多次事件按 `event_id` 分别取日期。
+- **盘中可得时点**：`convention` 只给出日期，收益率曲线（当日收盘后）、EFFR（次日开盘前）、DTS（次日 16:00）的可得时点目前只写在 `published_date_note` 中；按「公布当日收盘前是否可用」确定生效交易日的结构化字段留给跨资产对齐阶段（SEC-29）。
+- **修订后再公布**：`published_date` 对应当前可见数值所在的发布或文档。人民银行年度统计表这类逐月滚动更新、没有逐月发布日期的表格，其数值为 `unknown`，不套用月度报告日期。数值可能已被修订、但来源只有初次公布日时，不把初次公布日当作当前值的公布日，标记为 `unknown`。当前不保存历史版本，修订值做不到 point-in-time，见 `data_version`。
 
 `original` 是适配前的完整 provider JSON 结果，保留原统计注释、方法变化、基期和来源字段。它**不是上游 HTTP 原始响应**；原始 HTML/CSV 的缓存策略仍由 provider 管理。新增适配不会改写原 provider 结果。
 

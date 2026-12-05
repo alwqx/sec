@@ -40,6 +40,13 @@ func TestUSTreasuryStandardOutput(t *testing.T) {
 	require.NoError(t, err)
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	requirePublicationResolved(t, result)
+	for _, o := range result.Observations {
+		if o.Value != nil {
+			require.Equal(t, macrodata.PublishedConvention, o.PublishedDateStatus)
+			require.Equal(t, o.Period[:4]+"-"+o.Period[4:6]+"-"+o.Period[6:], *o.PublishedDate)
+		}
+	}
 	require.Equal(t, "US", result.Region)
 	require.Len(t, result.Series, 11)
 	require.Len(t, result.Observations, 11)

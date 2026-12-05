@@ -42,6 +42,7 @@ func TestRetailStandardCLI(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var d macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &d))
+	requirePublicationJSON(t, out.Bytes())
 	require.Equal(t, "1", d.SchemaVersion)
 	require.Equal(t, "CN", d.Region)
 	require.Len(t, d.Series, 4)

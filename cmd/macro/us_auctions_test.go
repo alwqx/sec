@@ -27,6 +27,7 @@ func TestUSAuctionsJSONAndDateFilters(t *testing.T) {
 				// 只使用单个真实事件，避免将发行日期排序冒充拍卖日期排序。
 				var d map[string]json.RawMessage
 				require.NoError(t, json.Unmarshal(raw, &d))
+				requirePublicationJSON(t, raw)
 				var rows []map[string]string
 				require.NoError(t, json.Unmarshal(d["data"], &rows))
 				d["data"], e = json.Marshal(rows[:1])
@@ -47,6 +48,7 @@ func TestUSAuctionsJSONAndDateFilters(t *testing.T) {
 			require.NoError(t, cmd.Execute())
 			var result fiscaldata.AuctionsResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Equal(t, basis+"_date", result.DateBasis)
 			require.Equal(t, 108522561100.0, *result.Observations[0].Amounts.TotalAccepted)
 			require.Nil(t, result.PublishedAt)

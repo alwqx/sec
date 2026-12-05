@@ -45,6 +45,7 @@ func TestGDPCLI(t *testing.T) {
 		if asJSON {
 			var result nbs.GDPResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 7)
 			require.Equal(t, 4.5, *result.Observations[6].YoY)
 			require.Contains(t, out.String(), `"real_base_year": null`)

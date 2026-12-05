@@ -36,6 +36,7 @@ func TestUSTradeCLI(t *testing.T) {
 				if asJSON {
 					var got fred.TradeResult
 					require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+					requirePublicationJSON(t, out.Bytes())
 					require.Len(t, got.Observations, 2)
 					require.Equal(t, component, got.Component)
 					require.Nil(t, got.PublishedAt)

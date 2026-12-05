@@ -31,6 +31,7 @@ func TestUSHousingCLI(t *testing.T) {
 			if asJSON {
 				var result fred.HousingResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				count := 2
 				if component == "all" {
 					count = 4
@@ -83,6 +84,7 @@ func TestUSHousePriceCLI(t *testing.T) {
 		if asJSON {
 			var result fred.HousingResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Equal(t, "quarterly", result.Frequency)
 			require.Len(t, result.Observations, 2)
 			require.Equal(t, 719.87, *result.Observations[0].Value)

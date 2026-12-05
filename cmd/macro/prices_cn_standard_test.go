@@ -75,6 +75,7 @@ func TestCNPricesStandardOutput(t *testing.T) {
 			require.NoError(t, cmd.Execute())
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Series, 4)
 			require.Len(t, result.Observations, 8)
 			values := map[string]float64{}
@@ -109,6 +110,7 @@ func TestCoreCPIStandardKeepsCatalogGap(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Series, 4)
 	require.Len(t, result.Observations, 8)
 	for _, o := range result.Observations {

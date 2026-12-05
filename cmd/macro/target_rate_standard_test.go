@@ -36,6 +36,7 @@ func TestUSTargetRateStandardOutput(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Series, 4)
 	require.Len(t, result.Observations, 8)
 	require.Equal(t, "20200304", result.Observations[0].Period)
@@ -61,6 +62,7 @@ func TestUSTargetRateStandardNoEvents(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Series, 4)
 	require.Empty(t, result.Observations)
 	var original struct {

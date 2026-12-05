@@ -34,6 +34,7 @@ func TestUSRealIncomeCLI(t *testing.T) {
 		if output == "standard" {
 			var got macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, got.Observations, 6)
 			require.Equal(t, "us.real-income.level", got.Series[0].ID)
 			require.Equal(t, "DSPIC96", got.Observations[0].SourceSeriesID)
@@ -50,6 +51,7 @@ func TestUSRealIncomeCLI(t *testing.T) {
 		} else if output == "json" {
 			var got fred.RealIncomeResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &got))
+			requirePublicationJSON(t, out.Bytes())
 			require.Equal(t, "DSPIC96", got.SeriesID)
 			require.Len(t, got.Observations, 2)
 			require.Equal(t, 18410.5, *got.Observations[0].Level)

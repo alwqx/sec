@@ -36,6 +36,7 @@ func TestUSCPICLI(t *testing.T) {
 			if output == "standard" {
 				var result macrodata.Dataset
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				require.Len(t, result.Observations, 48)
 				require.Equal(t, "1982-1984=100", result.Series[0].IndexBase)
 				require.Equal(t, "not-seasonally-adjusted", result.Series[0].SeasonalAdjustment)
@@ -51,6 +52,7 @@ func TestUSCPICLI(t *testing.T) {
 			} else if output == "json" {
 				var result bls.CPIResult
 				require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+				requirePublicationJSON(t, out.Bytes())
 				require.Equal(t, "US", result.Region)
 				require.Equal(t, indicator, result.Indicator)
 				require.Len(t, result.Observations, 12)

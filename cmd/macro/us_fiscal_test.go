@@ -34,6 +34,7 @@ func TestUSFiscalCLI(t *testing.T) {
 		if output == "standard" {
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Series, 8)
 			require.Len(t, result.Observations, 16)
 			require.Equal(t, "USD_million", result.Series[0].Unit)
@@ -52,6 +53,7 @@ func TestUSFiscalCLI(t *testing.T) {
 		} else if output == "json" {
 			var result fred.FiscalResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Observations, 2)
 			require.Equal(t, 26900.34710202, *result.Observations[0].Deficit)
 			require.Nil(t, result.Observations[1].Receipts)

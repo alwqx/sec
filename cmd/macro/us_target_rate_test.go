@@ -37,6 +37,7 @@ func TestUSTargetRateCLI(t *testing.T) {
 		if asJSON {
 			var result federalreserve.TargetRateResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Equal(t, "target-rate", result.Indicator)
 			require.Empty(t, result.Events)
 			require.Equal(t, "2020-03-16", result.Current.EffectiveDate)

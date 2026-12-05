@@ -45,6 +45,7 @@ func TestHousingTradeStandardOutput(t *testing.T) {
 			require.NoError(t, cmd.Execute())
 			var result macrodata.Dataset
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Len(t, result.Series, test.series)
 			require.Len(t, result.Observations, test.observations)
 			require.Equal(t, test.firstID, result.Series[0].ID)
@@ -73,6 +74,7 @@ func TestPayrollsStandardOutput(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Series, 2)
 	require.Len(t, result.Observations, 42)
 	require.Equal(t, "jobs_thousand", result.Series[1].Unit)
@@ -166,6 +168,7 @@ func TestPayrollsReleasesStandardAndTable(t *testing.T) {
 	require.NoError(t, cmd.Execute())
 	var result macrodata.Dataset
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	requirePublicationJSON(t, out.Bytes())
 	require.Len(t, result.Series, 5)
 	require.Len(t, result.Observations, 21*5)
 	byKey := map[string]macrodata.Observation{}

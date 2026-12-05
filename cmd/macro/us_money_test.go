@@ -31,6 +31,7 @@ func TestUSMoneyCLI(t *testing.T) {
 		if asJSON {
 			var result fred.MoneyResult
 			require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+			requirePublicationJSON(t, out.Bytes())
 			require.Equal(t, "M2SL", result.SeriesID)
 			require.Equal(t, "monthly-average", result.PeriodBasis)
 			require.Len(t, result.Observations, 2)
