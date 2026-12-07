@@ -67,6 +67,14 @@ func TestDownloadPublication(t *testing.T) {
 	files, err := os.ReadDir(s.downloadRoot)
 	require.NoError(t, err)
 	require.Len(t, files, 2)
+	// 文件名必须是单个路径分量，不能写出下载目录。
+	for _, name := range []string{"", "../escape.pdf", "sub/report.pdf", `sub\report.pdf`, "..", "a..pdf"} {
+		_, err = s.saveDownload(name, write)
+		require.Error(t, err, name)
+	}
+	files, err = os.ReadDir(s.downloadRoot)
+	require.NoError(t, err)
+	require.Len(t, files, 2)
 }
 
 func TestFinancialExportRawValues(t *testing.T) {

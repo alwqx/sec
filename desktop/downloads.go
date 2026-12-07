@@ -53,6 +53,12 @@ func (s *desktopServer) downloadDirectory() (string, error) {
 
 // saveDownload 先完整写入临时文件，再以独占的文件名发布；重复下载不会覆盖已有文件。
 func (s *desktopServer) saveDownload(filename string, write func(io.Writer) error) (*savedDownload, error) {
+	// 文件名只能是单个路径分量，防止写出下载目录。
+	// 调用方只用证券代码、年度、报告类型和已校验的 PDF 文件名拼出名字，不会出现 ".."；
+	// 保留子串检查是为了让 CodeQL 识别这里的路径清洗（go/path-injection）。
+	if filename == "" || filename != filepath.Base(filename) || strings.ContainsAny(filename, `/\`) || strings.Contains(filename, "..") {
+		return nil, errors.New("无效的下载文件名")
+	}
 	directory, err := s.downloadDirectory()
 	if err != nil {
 		return nil, err
