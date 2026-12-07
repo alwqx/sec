@@ -63,6 +63,8 @@ func periodicReportYear(value, kind string) (int, error) {
 	return year, nil
 }
 
+const annualPDFOrigin = "https://static.cninfo.com.cn/"
+
 var annualPDFPath = regexp.MustCompile(`^/finalpage/[0-9]{4}-[0-9]{2}-[0-9]{2}/[A-Za-z0-9_-]+\.(?i:pdf)$`)
 
 func reportYear(value string) (int, error) {
@@ -210,9 +212,12 @@ func (s *desktopServer) handleAnnualReports(w http.ResponseWriter, r *http.Reque
 }
 
 func copyAnnualPDF(ctx context.Context, raw string, output io.Writer) error {
-	if _, err := validatedPDFURL(raw); err != nil {
+	parsed, err := validatedPDFURL(raw)
+	if err != nil {
 		return err
 	}
+	// 用固定的 HTTPS 源拼接已校验的路径，请求地址的主机部分不来自用户输入。
+	target := annualPDFOrigin + strings.TrimPrefix(parsed.Path, "/")
 	client := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("PDF 重定向次数过多")
@@ -220,7 +225,7 @@ func copyAnnualPDF(ctx context.Context, raw string, output io.Writer) error {
 		_, err := validatedPDFURL(request.URL.String())
 		return err
 	}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return err
 	}

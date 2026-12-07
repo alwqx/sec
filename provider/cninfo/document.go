@@ -42,6 +42,9 @@ var (
 	prospectusLimits   = documentLimits{MaxProspectusBytes, MaxProspectusPages, MaxProspectusRunes}
 )
 
+// documentOrigin 是巨潮 CDN 的固定来源，请求地址只拼接已校验的路径。
+const documentOrigin = "https://static.cninfo.com.cn/"
+
 var (
 	documentPath = regexp.MustCompile(`^/finalpage/(\d{4}-\d{2}-\d{2})/(\d+)\.[pP][dD][fF]$`)
 	ErrDocument  = errors.New("公告 PDF 无法读取")
@@ -74,8 +77,8 @@ func DocumentURL(raw string) (*Document, error) {
 	if _, err := time.Parse("2006-01-02", m[1]); err != nil {
 		return nil, fmt.Errorf("%w：PDF 路径中的日期无效", ErrDocument)
 	}
-	u.Scheme = "https"
-	return &Document{ID: m[2], URL: u.String(), AsOf: m[1]}, nil
+	// 用固定的 HTTPS 源拼接已校验的路径，请求地址的主机部分不来自用户输入。
+	return &Document{ID: m[2], URL: documentOrigin + strings.TrimPrefix(u.Path, "/"), AsOf: m[1]}, nil
 }
 
 // ReadDocument 下载公告 PDF 并按页提取文本。重定向也检查来源，防止服务端请求离开巨潮 CDN。
