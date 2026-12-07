@@ -192,5 +192,5 @@
 
 ## 调研
 
-- [ ] 专业金融数据源（[#73](https://github.com/alwqx/sec/issues/73)）：评估 tickflow.org 等来源的数据范围和使用条件。
-- [ ] 新浪财经接口梳理（[#23](https://github.com/alwqx/sec/issues/23)）、数据输出方案（[#22](https://github.com/alwqx/sec/issues/22)）：2024 年开的，大部分已经实现（新浪接口已在使用，有 Desktop 和终端表格），核对后决定是否关闭。
+- [x] 专业金融数据源（[#73](https://github.com/alwqx/sec/issues/73)）：已实测评估 `tickflow.org` 与 Tushare Pro、EODHD、Finnhub/FMP 等候选源；因免费档限流严、港美股日线成交额为 0 且无港美指数/财报/分红/公告/宏观，并存在原始数据再分发限制，当前不接入，维持现有「一手官方披露 + 免注册公开行情」架构（仅未来规划全市场批量选股或分钟级回测时再评估 BYOK 可选接入），见 [数据源评估文档](docs/data-sources.md#专业金融数据源评估73)。
+- [x] 新浪财经接口梳理（[#23](https://github.com/alwqx/sec/issues/23)）、数据输出方案（[#22](https://github.com/alwqx/sec/issues/22)）及 agent mode 调研（[#99](https://github.com/alwqx/sec/issues/99)）：逐项核对确认新浪行情/搜索/`_i` 股本扩展/分红/复权因子/外汇/期货接口、终端表格与实时刷新、纯 Go K 线图、`--json`/`--standard-json`、`sec mcp`/`sec ask` 与 Desktop 工作台均已落地，无遗留子项，已补齐 [新浪接口文档](docs/sina.md) 与 [核对记录](docs/data-sources.md#历史遗留议题核对222399)。
