@@ -32,6 +32,11 @@ func main() {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
+	// Windows 缺少 WebView2 运行时时 webview 只会打开空白窗口，先检查并提示安装。
+	if !ensureWebViewRuntime() {
+		os.Exit(1)
+	}
+
 	// 监听随机端口；dev 模式固定 3001，便于 Vite 代理。
 	addr := "127.0.0.1:0"
 	if *dev {

@@ -76,12 +76,12 @@ func ValidateURL(raw string) error {
 	return fmt.Errorf("仅支持 SEC 官方 GitHub Release 链接")
 }
 
-// DesktopAsset 只匹配实际发布的 macOS DMG，避免把 CLI 压缩包当作 Desktop 安装包。
+// DesktopAsset 只匹配实际发布的 Desktop 安装包（macOS DMG、Windows ZIP），避免把 CLI 压缩包当作 Desktop 安装包。
 func DesktopAsset(info *Info, goos, arch string) *Asset {
-	if goos != "darwin" || arch != "arm64" && arch != "amd64" {
+	want := desktopAssetName(info.TagName, goos, arch)
+	if want == "" {
 		return nil
 	}
-	want := "sec-" + info.TagName + "-desktop-darwin-" + arch + ".dmg"
 	expected := "https://github.com/alwqx/sec/releases/download/" + url.PathEscape(info.TagName) + "/" + url.PathEscape(want)
 	for _, asset := range info.Assets {
 		if asset.Name == want && asset.BrowserDownloadURL == expected {
@@ -90,4 +90,15 @@ func DesktopAsset(info *Info, goos, arch string) *Asset {
 		}
 	}
 	return nil
+}
+
+// desktopAssetName 返回 Release 中该平台 Desktop 安装包的文件名；未发布的平台返回空字符串。
+func desktopAssetName(tag, goos, arch string) string {
+	switch {
+	case goos == "darwin" && (arch == "arm64" || arch == "amd64"):
+		return "sec-" + tag + "-desktop-darwin-" + arch + ".dmg"
+	case goos == "windows" && arch == "amd64":
+		return "sec-" + tag + "-desktop-windows-amd64.zip"
+	}
+	return ""
 }

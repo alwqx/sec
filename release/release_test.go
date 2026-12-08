@@ -14,6 +14,8 @@ func TestFetchLatestAndDesktopAsset(t *testing.T) {
 		"tag_name": "v0.3.20", "assets": []Asset{
 			{Name: "sec-v0.3.20-darwin-arm64.tar.gz", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/cli.tar.gz"},
 			{Name: "sec-v0.3.20-desktop-darwin-arm64.dmg", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-desktop-darwin-arm64.dmg", Size: 1024},
+			{Name: "sec-v0.3.20-windows-amd64.zip", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-windows-amd64.zip"},
+			{Name: "sec-v0.3.20-desktop-windows-amd64.zip", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-desktop-windows-amd64.zip", Size: 2048},
 		}})
 	info, err := FetchLatest(context.Background())
 	require.NoError(t, err)
@@ -21,6 +23,12 @@ func TestFetchLatestAndDesktopAsset(t *testing.T) {
 	require.NotNil(t, DesktopAsset(info, "darwin", "arm64"))
 	require.Nil(t, DesktopAsset(info, "darwin", "amd64"))
 	require.Nil(t, DesktopAsset(info, "windows", "arm64"))
+	require.Nil(t, DesktopAsset(info, "linux", "amd64"))
+	windows := DesktopAsset(info, "windows", "amd64")
+	require.NotNil(t, windows)
+	require.Equal(t, "sec-v0.3.20-desktop-windows-amd64.zip", windows.Name, "不能把 CLI 压缩包当作 Desktop 安装包")
+	info.Assets[3].BrowserDownloadURL = "https://example.com/install.zip"
+	require.Nil(t, DesktopAsset(info, "windows", "amd64"))
 	info.Assets[1].BrowserDownloadURL = "https://example.com/install.dmg"
 	require.Nil(t, DesktopAsset(info, "darwin", "arm64"))
 }

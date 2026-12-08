@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -243,7 +244,7 @@ func (s *desktopServer) handleAISetKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	before, beforeErr := os.Stat(secret.Path())
+	before, beforeErr := os.ReadFile(secret.Path())
 	s.changeAI(w, r, func(ai *config.AIConfig) (string, error) {
 		clearedEnv, err := ai.SetKey(secret, name, in.Key)
 		switch {
@@ -256,13 +257,14 @@ func (s *desktopServer) handleAISetKey(w http.ResponseWriter, r *http.Request) {
 		if clearedEnv != "" {
 			notices = append(notices, "已不再从环境变量 "+clearedEnv+" 读取 Key。")
 		}
-		// 第一次生成或替换了损坏的密钥时提醒；替换是改名，和原来不是同一个文件。
-		after, err := os.Stat(secret.Path())
+		// 第一次生成或替换了损坏的密钥时提醒。比较文件内容而不是 os.SameFile：
+		// Windows 的 os.Stat 不取文件 ID，SameFile 时才按路径读，前后两次都读到新文件，永远相同。
+		after, err := os.ReadFile(secret.Path())
 		switch {
 		case err != nil:
 		case beforeErr != nil:
 			notices = append(notices, "已生成加密密钥 "+secret.Path()+"，不要和 config.json 一起同步或备份。")
-		case !os.SameFile(before, after):
+		case !bytes.Equal(before, after):
 			// 原来的密钥无法使用（损坏等）被换掉了：用它加密的其他 Key 再也解不开，要说清楚。
 			var lost []string
 			for _, other := range ai.Names() {

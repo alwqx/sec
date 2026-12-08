@@ -73,7 +73,7 @@ func aiFilingRisksRequest(s *desktopServer, body string) *httptest.ResponseRecor
 func TestFilingRisks(t *testing.T) {
 	resetRiskCache(t)
 	defer gock.Off()
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	s := &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 	mockRiskFilings()
 	w := filingRisksRequest(s, desktopFilingURL)
@@ -104,7 +104,7 @@ func TestFilingRisks(t *testing.T) {
 func TestFilingRisksErrors(t *testing.T) {
 	resetRiskCache(t)
 	defer gock.Off()
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	s := &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 	require.Equal(t, http.StatusBadRequest, filingRisksRequest(s, "https://evil.test/a.htm").Code)
 

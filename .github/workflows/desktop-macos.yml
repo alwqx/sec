@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - desktop/main.go
+      - desktop/platform_darwin.go
       - go.mod
       - go.sum
       - .github/workflows/desktop-macos.yml

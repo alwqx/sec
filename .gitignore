@@ -10,6 +10,8 @@
 main
 /sec
 sec-desktop
+# desktop/build-windows.sh 生成的 Windows 资源
+desktop/rsrc_windows_*.syso
 
 # Test binary, built with `go test -c`
 *.test

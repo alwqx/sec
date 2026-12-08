@@ -1,5 +1,17 @@
 ## sec change log
 
+### v0.4.10
+
+1. Ship Windows amd64 Desktop as `sec-<version>-desktop-windows-amd64.zip` in releases, built on `windows-2025` with an app icon, version info and a per-monitor-v2 DPI manifest, and without a console window.
+2. Check for the Microsoft Edge WebView2 runtime before opening the Desktop window on Windows and prompt to install it instead of showing a blank window.
+3. Match the Windows Desktop package in the Desktop update check, keeping CLI archives excluded.
+4. Add the `Desktop Windows` workflow to vet, test and build the cgo Desktop binary on Windows, triggered by any Desktop Go file, `config`, `release`, Windows resources or module changes.
+5. Detect a replaced `secret.key` by comparing its contents instead of `os.SameFile`, so Desktop and `sec config ai set-key` warn about keys that can no longer be decrypted on Windows too.
+6. Isolate the home directory with `USERPROFILE` as well as `HOME` in the Desktop US, filings and filing risk tests so they no longer share the real cache on Windows.
+7. Refuse to start Desktop on Windows when a `WebView2Loader.dll` sits next to the executable and drop the current directory from the DLL search path.
+8. Keep `*.sh` files at LF line endings via `.gitattributes`.
+9. Order Desktop AI conversations by a use counter instead of `time.Now` so the least recently used one is evicted on Windows, where coarse clock ticks made timestamps tie.
+
 ### v0.4.9
 
 1. Add the `ai` section of `~/.sec/config.json` for model profiles shared by the CLI and Desktop.

@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -390,7 +391,7 @@ func newAISetKeyCLI() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			before, beforeErr := os.Stat(secret.Path())
+			before, beforeErr := os.ReadFile(secret.Path())
 			key, err := readKey(cmd, name)
 			if err != nil {
 				return err
@@ -412,8 +413,9 @@ func newAISetKeyCLI() *cobra.Command {
 			if clearedEnv != "" {
 				fmt.Fprintf(out, "已不再从环境变量 %s 读取 Key。\n", clearedEnv)
 			}
-			// 第一次生成或替换了损坏的密钥时提醒；替换是改名，和原来不是同一个文件。
-			if after, err := os.Stat(secret.Path()); err == nil && (beforeErr != nil || !os.SameFile(before, after)) {
+			// 第一次生成或替换了损坏的密钥时提醒。比较文件内容而不是 os.SameFile：
+			// Windows 的 os.Stat 不取文件 ID，SameFile 时才按路径读，前后两次都读到新文件，永远相同。
+			if after, err := os.ReadFile(secret.Path()); err == nil && (beforeErr != nil || !bytes.Equal(before, after)) {
 				fmt.Fprintf(out, "已生成加密密钥 %s，不要和 config.json 一起同步或备份。\n", secret.Path())
 			}
 			return nil

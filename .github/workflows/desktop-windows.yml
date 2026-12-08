@@ -1,0 +1,51 @@
+name: Desktop Windows
+permissions:
+  contents: read
+# Windows 和 Linux 的文件系统、用户目录（USERPROFILE）等行为不同，Linux 上测过的 Desktop Go 代码在 Windows 上仍可能失败，
+# 所以 desktop 下任何 Go 文件（含测试）、Desktop 依赖的平台敏感包（config、release）、Windows 资源与构建脚本、cgo 依赖（go.mod）变化都会触发。
+# 前端在 Sec CI 的 Linux 任务里测试。每周跑一次，及时发现 runner 镜像或依赖的变化；也可以手动触发。
+on:
+  push:
+    paths:
+      - desktop/**/*.go
+      - desktop/build-windows.sh
+      - desktop/winres/**
+      - config/**
+      - release/**
+      - go.mod
+      - go.sum
+      - .gitattributes
+      - .github/workflows/desktop-windows.yml
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+jobs:
+  desktop-windows:
+    name: Desktop Windows
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v6
+
+      - name: Set up Go Env
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet ./desktop
+
+      - name: Test
+        run: go test -v ./desktop
+
+      # 带 webview（cgo，runner 自带 MinGW-w64）和 Windows 资源编译桌面程序，前端用仓库里的占位 dist，发布时才构建真实前端。
+      - name: Build
+        run: bash desktop/build-windows.sh sec-desktop.exe
+
+      # Linux 上的检查不包含 webview 依赖和 Windows 平台代码。
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./desktop
