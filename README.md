@@ -1,388 +1,155 @@
 # SEC
 
-SEC（Security Information Client）提供 CLI 与 Desktop 两种界面，用于查询证券行情、公司资料、财务报表、公告与 SEC 申报、IPO、估值（相对估值与 DCF）、技术分析与回测、宏观数据、汇率、贵金属、大宗商品与美债收益率，并提供基于确定性数据的 AI 问答、解读、摘要及只读 MCP Server／Agent Skill。两端复用数据源与公共业务能力，共享同一份自选证券列表与模型／数据源配置。
+SEC（Security Information Client）是一个查询证券与宏观数据的工具，提供命令行（CLI）和桌面端（Desktop）两种界面：行情与 K 线、公司资料、财务报表、公告与 SEC 申报、IPO、估值、技术分析与回测、中美宏观、汇率、贵金属、大宗商品等。两端共用数据源、自选列表和配置，并提供基于确定性数据的 AI 问答与摘要，以及供外部 AI Agent 调用的只读 MCP Server。
 
-[下载安装](https://github.com/alwqx/sec/releases) · [Desktop 截图](#desktop-截图) · [CLI 命令](#cli-命令) · [开发计划](#开发计划)
+[下载安装](https://github.com/alwqx/sec/releases) · [快速上手](#快速上手) · [命令一览](#命令一览) · [文档](#文档) · [开发计划](TODO.md)
 
-## 功能概览
+## 功能
 
-| 功能                  | Desktop                                                                                                                                                   | CLI                                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 证券搜索与自选        | 名称／代码／拼音搜索，「自选」整页行情与多只勾选对比，自选增删，与 CLI 共享存储                                                                           | `search`、`watch`                                                                                                                                  |
-| 实时与历史行情        | 行情自动刷新，日／周／月 K 线、成交量与成交额，日期范围、快捷区间、复权选择及 MA／BOLL 叠加                                                               | `quote`、`quote-history`、`kline`                                                                                                                  |
-| 公司研究              | 「概览」与「分红」：A 股公司资料、核心指标与分红，港股概览与分红派息，美股概览及按财年分红／回购／拆股调整，公募基金净值、阶段收益与档案                            | `info`（`-d` 查分红）                                                                                                                              |
-| 财务报表              | A 股、港股（东方财富港股 F10 原币报表，含 TTM）与美股 SEC XBRL（US GAAP／IFRS）资产负债表、利润表、现金流量表，报告期筛选，CSV／JSON 导出（美股支持 JSON），及图表分析（桑基图、瀑布图、多维趋势图） | `financials`                                                                                                                                       |
-| 报告原文              | 年报、半年报、一季报、三季报，年份范围查询、单份／多选 PDF 下载及任务进度                                                                                 | `annual-report`（年报）                                                                                                                            |
-| 公告                  | A 股公告中心与个股公告（标题搜索、报告类别与增减持筛选、原文查看、AI 摘要）；港股个股公告（巨潮资讯，标题搜索、原文查看、AI 摘要）；美股为 SEC EDGAR 官方申报（含 8-K／10-K AI 摘要及 10-K 风险因素对比与解读）  | `announcements`、`insider`（增减持公告）、`filings`                                                                                                |
-| IPO                   | 新股上市日期筛选、发行公告日期列表，招股说明书查询、原文查看、单份／多选下载及全文 AI 问答                                                                | `ipo list / calendar / prospectus / download / ask`                                                                                                |
-| 宏观数据              | 「宏观」页按中国／美国与 10 个主题分类浏览全部 61 个指标，查看序列口径、走势、明细、前值与近期变化，并有中美对照与跨资产联合观察视图                                                                        | `macro cn *`、`macro us *`（均支持 `--standard-json`）                                                                                             |
-| 汇率                  | 「汇率」页 6 个栏目：在岸／离岸人民币、美元与港币参考行情、中间价、在岸参考汇率、历史日线、交叉汇率及在岸／离岸报价价差                                   | `fx quote / history / fixing / reference / cross / spread`                                                                                         |
-| 贵金属                | 上海黄金交易所 Au99.99 黄金、Ag99.99 白银日行情与蜡烛图                                                                                                   | `metal`                                                                                                                                            |
-| 大宗商品              | 原油、铜、铁矿石、螺纹钢、豆粕及 WTI、布伦特、COMEX 铜期货行情与日 K 线                                                                                   | `commodity`                                                                                                                                        |
-| 美债                  | 已并入「宏观 → 美国 → 利率与收益率」，展示 11 个期限收益率、收益率曲线、历史趋势与明细                                                                    | `bond`、`bond-history`、`macro us treasury`                                                                                                        |
-| 技术分析              | 日／周／月线双均线、MACD、RSI、布林带，参数可调，买卖信号与明细，沪深 A 股日线回测                                                                        | `strategy`                                                                                                                                         |
-| 估值                  | A 股与美股 PE、PB、PS 历史分位，A 股同行业对比，股息率、PEG、ROE、格雷厄姆数、规则汇总、可调参数 DCF 及流式 AI 解读                                       | `valuation`                                                                                                                                        |
-| AI 问答与 Agent 接入  | 「AI 问答」对话面板（调用只读数据工具并支持最近 5 轮追问），以及估值流式解读、巨潮公告与美股 8-K／10-K 摘要、10-K 风险因素对比解读、招股书问答            | `ask`、`mcp`、`valuation --explain`、`announcements --summary`、`filings --summary / --risks [--explain]`、`ipo ask`、[`skills/sec/SKILL.md`](skills/sec/SKILL.md) |
-| 设置、版本与更新      | 外观、刷新间隔与下载目录，SEC 联系邮箱与 AI 模型加密配置（`secret.key`、连接测试、思考开关），版本、构建时间、提交号、检查更新和 Release 下载入口         | `config`、`config ai`、`--version`、`upgrade`                                                                                                      |
+| 功能 | 说明 | CLI |
+| --- | --- | --- |
+| 搜索与自选 | 代码／名称／拼音搜索（含指数），自选行情与对比，CLI 与 Desktop 共享自选 | `search`、`watch` |
+| 行情与 K 线 | 实时与历史行情，日／周／月 K 线，不复权、前复权、等比前复权，MA／BOLL 叠加 | `quote`、`quote-history`、`kline` |
+| 公司研究 | 公司资料、核心指标、分红（美股含回购与拆股调整）、基金净值与档案 | `info`（`-d` 查分红） |
+| 财务报表 | 资产负债表、利润表、现金流量表，CSV／JSON 导出；Desktop 有桑基图、瀑布图、趋势图 | `financials`、`annual-report` |
+| 公告与申报 | 巨潮公告（A 股、港股）、增减持公告、美股 SEC EDGAR 申报及 10-K 风险因素对比 | `announcements`、`insider`、`filings` |
+| IPO | 新股上市、发行公告日期、招股说明书查询与下载 | `ipo` |
+| 估值 | PE／PB／PS 历史分位、股息率、PEG、格雷厄姆数、同行业对比（A 股）、DCF | `valuation` |
+| 技术分析 | 双均线、MACD、RSI、布林带信号，沪深 A 股日线回测 | `strategy` |
+| 宏观 | 中国 25 个、美国 36 个官方指标，统一 JSON 导出，前值与近期变化，中美对照，跨资产对齐 | `macro` |
+| 汇率 | 人民币（在岸／离岸）、美元、港币行情、中间价、参考汇率、交叉汇率与价差 | `fx` |
+| 商品与利率 | 上金所黄金白银、国内外期货、美债收益率 | `metal`、`commodity`、`bond` |
+| AI | 数据问答、估值解读、公告／8-K／10-K 摘要、风险因素变化解读、招股书问答；数字只来自 sec 的确定性计算 | `ask`、`--explain`、`--summary`、`ipo ask` |
+| Agent 接入 | 只读 MCP Server 与 Agent Skill，供 Claude Code、Cursor、Codex 等调用 | `mcp`、[`skills/sec`](skills/sec/SKILL.md) |
+| 设置与更新 | SEC 联系邮箱、AI 模型配置（Key 加密存储）、版本与升级 | `config`、`upgrade`、`--version` |
 
-市场覆盖按功能区分：搜索与实时行情支持沪深北 A 股、港股、美股和公募基金（场内 ETF／LOF 为交易所行情，场外基金为单位净值）；证券历史 K 线与技术分析支持沪深证券、港股和美股（回测面向沪深 A 股个股日线）；公司基本资料与概览（`sec info` 与 Desktop「研究 → 概览」）支持沪深北 A 股、港股（东方财富资料与估值、新浪价格与市值）、美股（SEC EDGAR 公司资料与新浪行情）和公募基金（净值、阶段收益与基金档案）；分红支持沪深北 A 股、港股（东方财富分红派息）和美股；财务报表与图表分析支持沪深北 A 股及美股（SEC EDGAR XBRL 财务数据，涵盖 US GAAP 与 IFRS 年报，`sec info -d` 与 Desktop「分红」提供按财年分红、回购及拆股调整）；估值支持沪深北 A 股和美股本土上市公司（SEC XBRL 计算，含股息率）；个股公告支持沪深北 A 股（巨潮资讯）和美股（SEC EDGAR 官方申报）。宏观覆盖中国 25 个、美国 36 个共 61 个官方指标；汇率覆盖人民币、美元与港币多源口径；贵金属为上海黄金交易所 Au99.99、Ag99.99 日行情；大宗商品为新浪期货的国内主力连续合约和国际期货。
+### 市场覆盖
+
+| 能力 | 沪深北 A 股 | 港股 | 美股 | 公募基金 |
+| --- | --- | --- | --- | --- |
+| 搜索、实时行情 | ✓ | ✓（含恒生等指数） | ✓（含 OTC） | ✓（场内为交易所行情，场外为净值） |
+| 历史行情、K 线、技术分析 | 沪深 | ✓ | ✓ | 场内 |
+| 公司资料、分红 | ✓ | ✓ | ✓（SEC EDGAR） | 净值与档案 |
+| 财务报表 | ✓ | ✓（原币，含 TTM） | ✓（SEC XBRL，US GAAP／IFRS） | — |
+| 估值 | ✓ | ✓（PE、PB、股息率） | ✓（美国本土公司） | — |
+| 公告 | ✓（巨潮） | ✓（巨潮） | ✓（SEC EDGAR） | — |
+
+回测只支持沪深 A 股个股日线；财报图表分析支持 A 股和美股；外国公司的美股估值暂不支持。
 
 ## 安装
 
-### Desktop（macOS Apple Silicon）
+**CLI**：从 [Releases](https://github.com/alwqx/sec/releases) 下载对应平台的压缩包（Linux／macOS 支持 amd64、arm64，Windows 支持 amd64），解压后将 `sec` 所在目录加入 `PATH`。已安装的 CLI 可用 `sec upgrade` 升级。
 
-1. 打开 [Releases](https://github.com/alwqx/sec/releases)，下载 `sec-<版本>-desktop-darwin-arm64.dmg`，例如 `sec-v0.3.16-desktop-darwin-arm64.dmg`（以实际发布资源为准）。
-2. 打开 DMG，将应用拖入 `Applications`，启动 SEC。
-3. 在「研究」中搜索证券并加入自选，在「自选」中查看全部自选的行情；在「设置」中调整外观、行情刷新间隔、下载目录、SEC 联系邮箱与 AI 模型配置。
+**Desktop**：目前只提供 macOS Apple Silicon 安装包。下载 `sec-<版本>-desktop-darwin-arm64.dmg`，打开后将应用拖入 `Applications`。安装包为 ad-hoc 签名、未经 Apple 公证，系统拦截时见 [Desktop 文档](docs/desktop.md#发布macos)。
 
-当前 Release 仅提供 Apple Silicon 的 Desktop 安装包，Intel Mac 与 Windows Desktop 安装包尚未提供。macOS 安装包采用 ad-hoc 签名，尚未完成 Developer ID 签名与 Apple 公证；系统拦截时的说明见 [Desktop 构建与发布文档](docs/desktop.md#发布macos)。
-
-Desktop 支持浅色、深色及跟随系统外观。导出文件与 PDF 默认保存到 `~/Downloads`，可在设置中修改；同名文件自动追加编号，避免覆盖。检查更新后通过官方 Release 下载并手动安装新版。
-
-### CLI
-
-从 [Releases](https://github.com/alwqx/sec/releases) 下载对应平台的 CLI 压缩包并解压：Linux／macOS 支持 amd64、arm64，Windows 支持 amd64。将 `sec`（Windows 为 `sec.exe`）所在目录加入 `PATH`。
+## 快速上手
 
 ```shell
-sec --version
-sec --help
 sec search 招商银行
-sec quote SH600036
-```
+sec quote SH600036,HK00700,'$AAPL'
+sec kline SH600036 -f ratio --ma 5,20,60
+sec info HK00700 -d
+sec financials '$AAPL' --type income --period annual
+sec valuation SH600036
 
-CLI 命令名和可执行文件名保持小写 `sec`。
-
-## Desktop 截图
-
-以下截图使用早期演示数据生成（证券列表、行情和报表数值不代表实时数据；部分新增导航与栏目的截图待在 macOS 环境更新）。当前左侧全局导航包含「自选 / 研究 / AI 问答 / IPO / 公告中心 / 宏观 / 汇率 / 贵金属 / 大宗商品 / 设置」10 个页面，支持一键折叠侧栏。
-
-### 自选与研究
-
-「自选」整页显示全部自选证券的行情，可勾选多只对比；「研究」中证券列表与研究区并列展示，个股研究包含「概览 / 行情 / 财报 / 分红 / 公告 / 技术分析 / 估值」7 个栏目，默认打开「概览」（支持 A 股、港股概览、美股概览与公募基金概览）。「行情」支持日／周／月 K 线、日期范围、快捷区间、复权选择、MA／BOLL 叠加、成交量副图和逐日量额查看。
-
-![SEC Desktop 浅色主题：自选证券、核心指标与历史 K 线](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-quote.3rc18xtfai.webp)
-
-### 财报研究
-
-「财报」分为「财务报表」「图表分析」与「定期报告」（美股为「财务报表」与「图表分析」）：切换资产负债表、利润表、现金流量表与报告期，支持 CSV／JSON 导出（美股支持 SEC XBRL 的 US GAAP／IFRS 报表及 JSON 导出）；「图表分析」展示利润构成桑基图、利润和现金瀑布图及多维趋势图；「定期报告」提供 A 股年报、半年报、一季报、三季报原文查询与单份／多选 PDF 下载。
-
-![SEC Desktop 财报页：报告期筛选、财务数据与导出入口](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-financials.4g5asyp8t7.webp)
-
-### IPO
-
-分为「新股上市」「发行公告日期」与「招股说明书」三个栏目：「新股上市」按上市日期筛选，并可进入证券研究或带入代码查询招股说明书；「发行公告日期」按披露日期查看巨潮 IPO 相关公告；「招股说明书」支持披露日期筛选、原文查看、单份／多选下载，并对招股说明书／招股意向书全文提供附 PDF 页码引用的 AI 问答框。
-
-![SEC Desktop IPO 页：新股上市日期筛选与招股书入口](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-ipo.9rk7doetna.webp)
-
-### 贵金属行情与美债收益率
-
-「贵金属」展示上海黄金交易所 Au99.99 黄金与 Ag99.99 白银日行情、快捷区间与蜡烛图；「美债收益率」现位于「宏观 → 美国 → 利率与收益率」，展示 11 个期限收益率、可切换日期的收益率曲线与历史折线。
-
-![SEC Desktop 黄金行情：最新日行情、日期筛选与蜡烛图](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-metal.39lzkd3udz.webp)
-
-![SEC Desktop 美债收益率：各期限收益率与收益率曲线](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-bond.1vzggbssd1.webp)
-
-## CLI 与 Desktop 共享自选
-
-CLI `sec watch` 与 Desktop「我的自选」统一使用 `~/.sec/watchlist.json`。两端通过公共 `watchlist` 包执行查询、添加、删除，按证券标识（含市场前缀、不区分大小写）去重，新增最多 500 只。Desktop 偏好仍保存在 `~/.sec/desktop/workspace.json`，保存偏好不会替换自选列表。
-
-首次使用新版 CLI 或 Desktop 时，自动合并原 CLI 列表与 Desktop 自选，保留证券类型、交易所和已有添加时间；有旧数据的源文件先生成同目录 `*.pre-shared-*.bak` 备份，再写入带版本的共享文档并移除 Desktop 旧自选字段。迁移失败时返回错误，不用空列表覆盖损坏数据。两端应使用支持共享格式的新版程序；旧版 CLI 不支持新的版本化文档。
-
-跨进程文件锁与同目录临时文件原子替换保护增删操作。Desktop 打开「自选」或「研究」、窗口重新获得焦点或点击「刷新自选」时读取最新共享列表。迁移时不截断超过 500 只的历史列表，此时可删除但不能继续新增。
-
-## CLI 命令
-
-命令按功能的分类及其在 Desktop 中的位置见 [命令与 Desktop 功能对照](docs/commands.md)。
-
-AI 问答、估值解读、公告／申报摘要与招股书问答由 CLI 与 Desktop 共用：使用前先通过 `sec config ai`（或 Desktop「设置 → AI 模型」）配置并启用模型，API Key 支持环境变量或基于 `~/.sec/secret.key` 的 AES-256-GCM 加密存储；各 AI 命令均支持 `--ai <配置名>` 临时切换配置与 `--json` 结构化输出，包含自然语言数据问答（`sec ask`）、估值流式解读（`sec valuation <代码> --explain`）、巨潮公告摘要（`sec announcements <代码> --summary <本页序号或 PDF 链接>`，附 PDF 页码，扫描件暂不支持）、美股 8-K／10-K 摘要与相邻两年 10-K 风险因素对比解读（`sec filings [代码] --summary / --risks [--explain]`）以及招股书全文问答（`sec ipo ask <代码或 PDF 链接> <问题>`，附 PDF 页码）。外部 AI Agent 可通过只读 MCP Server（`sec mcp`，见 [MCP 文档](docs/mcp.md)）或 Agent Skill（[`skills/sec/SKILL.md`](skills/sec/SKILL.md)，见 [Agent Skill 文档](docs/agent-skill.md)）接入，整体设计见 [AI/LLM 接入设计](docs/ai.md)。
-
-| 命令                                                                   | 用途                                                                                                                                             |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `search`                                                               | 按代码、名称或拼音搜索证券                                                                                                                       |
-| `quote`、`quote-history`                                               | 单只／多只证券实时行情、历史行情（支持 `--freq day\|week\|month`）                                                                               |
-| `kline`                                                                | 终端蜡烛图，支持日／周／月频、复权及 MA、布林带叠加                                                                                              |
-| `info`                                                                 | 公司资料、核心指标与分红（`-d`），支持 A 股、港股、美股（SEC EDGAR）与公募基金                                                                   |
-| `watch`、`watch add`、`watch remove`                                   | 自选行情总览及增删（与 Desktop 共享 `~/.sec/watchlist.json`）                                                                                    |
-| `financials`                                                           | A 股、港股（原币报表，含 TTM）与美股（SEC XBRL，支持 US GAAP／IFRS）三类财务报表查询及 CSV／JSON 导出（港股、美股导出 JSON）                                                     |
-| `annual-report`                                                        | 按单年或年份范围下载 A 股年报 PDF                                                                                                                |
-| `announcements`、`insider`                                             | 巨潮公司公告（`--summary` 生成附页码 AI 摘要）、增减持公告                                                                                       |
-| `filings`                                                              | 美股 SEC 申报（10-K、10-Q、8-K、20-F 等）：`-o` 下载主文件，`--summary` 生成 8-K／10-K AI 摘要，`--risks [--explain]` 对比 10-K 风险因素并解读   |
-| `config`、`config ai`                                                  | CLI 与 Desktop 共用配置（如 SEC 联系邮箱）；`config ai` 管理多模型配置、连接测试（`test`）及基于 `~/.sec/secret.key` 的加密 Key 存储（`set-key`） |
-| `ipo list / calendar / prospectus / download / ask`                    | 新股列表、IPO 发行公告日历、招股书查询与下载、招股书 PDF AI 问答（附页码引用）                                                                   |
-| `ask`                                                                  | 调用只读数据工具回答证券与宏观问题，支持 `--code` 指定证券上下文、`--ai` 选择模型配置                                                            |
-| `mcp`                                                                  | 通过 stdio 运行只读 MCP Server，供 Claude Code、Cursor、Codex 等外部 Agent 调用数据工具，见 [MCP 文档](docs/mcp.md)                              |
-| `metal`                                                                | 黄金、白银日行情，`--inst` 选品种、`-b/-e` 查区间                                                                                                |
-| `commodity`                                                            | 大宗商品期货行情，`--inst` 加 `-b/-e` 查日行情                                                                                                   |
-| `fx quote`、`fx history`                                               | 在岸／离岸人民币、美元及港币参考行情、来源独立的新浪／FRED／HKMA 日线，见 [汇率文档](docs/forex.md)                                                    |
-| `fx fixing`、`fx reference`                                            | 人民币中间价、在岸固定时点参考汇率，保留各自价格和时间口径                                                                                       |
-| `fx cross`、`fx spread`                                                | 按同源同口径计算交叉汇率、在岸／离岸报价价差，保留公式、输入及时间对齐状态                                                                       |
-| `bond`、`bond-history`                                                 | 美债收益率与历史                                                                                                                                 |
-| `macro cn cpi`、`macro cn core-cpi`、`macro cn ppi`                    | 国家统计局月度价格指数，见 [NBS 文档](docs/nbs.md)                                                                                               |
-| `macro cn pmi`                                                         | 国家统计局制造业 PMI 及生产、订单、出口订单、就业分项                                                                                            |
-| `macro cn nonmanufacturing-pmi` / `macro cn npmi`                      | 非制造业、服务业、建筑业商务活动指数；`--details` 展示九个全国分项                                                                               |
-| `macro cn industrial` / `macro cn ip`                                  | 规模以上工业增加值单月同比、累计同比及可检索的季调环比                                                                                           |
-| `macro cn retail`                                                      | 社会消费品零售总额当月金额、同比、累计金额及累计同比                                                                                             |
-| `macro cn investment`                                                  | 固定资产投资总量及制造业、基建、房地产分项的累计口径，见 [投资文档](docs/cn-investment.md)                                                       |
-| `macro cn property`                                                    | 新建商品房销售面积、销售额及房屋新开工面积，见 [房地产文档](docs/cn-property.md)                                                                 |
-| `macro cn enterprise`                                                  | 规模以上工业企业利润、总存货/产成品存货及应收账款，区分累计流量与期末余额，见 [工业企业文档](docs/cn-enterprise.md)                              |
-| `macro cn household`                                                   | 全国居民人均累计收入、消费支出及官方实际同比，见 [居民收支文档](docs/cn-household.md)                                                            |
-| `macro cn deposits`                                                    | 住户人民币存款余额、严格基期计算同比和报告新增额，见 [居民存款文档](docs/cn-deposits.md)                                                         |
-| `macro cn fiscal`                                                      | 全国一般公共预算、政府性基金累计收支及官方同比，见 [中国财政文档](docs/cn-fiscal.md)                                                             |
-| `macro cn trade`                                                       | 海关货物进出口人民币/美元月度总量；支持 `--partners-currency cny` 查询人民币伙伴月值及累计值，见 [货物贸易文档](docs/cn-trade.md)                |
-| `macro cn services-trade`                                              | 服务贸易人民币/美元月度进出口与官方差额，保留历史缺口，见 [服务贸易文档](docs/cn-services-trade.md)                                              |
-| `macro cn unemployment`                                                | 全国城镇调查失业率；`--age-groups` 展示年龄分组并标记口径变化                                                                                    |
-| `macro cn financing` / `macro cn afre`                                 | 人民银行社融存量、同比、月度/累计增量；`--details` 展示融资结构，见 [PBC 文档](docs/pbc.md)                                                      |
-| `macro cn loans`                                                       | 金融机构人民币贷款余额、同比和新增；`--details` 展示住户／企事业单位期限结构，近似计算值带 `≈`                                                   |
-| `macro cn money`                                                       | 人民银行 M1、M2 余额及同比；标注 2025 年 M1 口径修订                                                                                             |
-| `macro cn reverse-repo`                                                | 七天逆回购政策利率调整公告，含公布/生效日期及前后值；覆盖自 2024-07-22 起                                                                        |
-| `macro cn reverse-repo-history`                                        | 固定利率机制切换前七天逆回购逐笔中标利率，2015-01-22 至 2024-07-19；与政策调整事件序列分开                                                       |
-| `macro cn lpr`                                                         | 1 年期、5 年期以上 LPR 月度报价、实际报价日、公布时间及基点变化；覆盖自 2019-08 起                                                               |
-| `macro cn rrr`                                                         | 人民币存款准备金率调整，内置 2006 年起可逐条核验历史并增量检查新公告；区分全面/定向及分批生效                                                    |
-| `macro cn treasury`                                                    | 中债国债到期收益率曲线，含 3 个月、6 个月及 1、2、5、10 年期；直接查询指定日期范围，见 [中债文档](docs/chinabond.md)                             |
-| `macro cn gdp`                                                         | 国家统计局季度实际 GDP 同比、累计同比、季调环比及分段基期的不变价金额，见 [NBS 文档](docs/nbs.md#实际-gdp)                                       |
-| `macro us treasury`                                                    | 美债收益率全部期限，见 [美债文档](docs/bond.md#macro-us-treasury)                                                                                |
-| `macro us cpi`、`macro us core-cpi`                                    | BLS 美国 CPI/核心 CPI 季调与非季调指数、非季调同比及季调环比；保留缺口与脚注，见 [BLS 文档](docs/bls.md)                                         |
-| `macro us pce`、`macro us core-pce`                                    | BEA 经 FRED 转接的 PCE/核心 PCE 季调链式价格指数、同比与月环比；区别于消费支出金额和实际消费量，见 [FRED 文档](docs/fred.md)                     |
-| `macro us payrolls`                                                    | BLS 季调非农工资岗位总数、月度变化及本机观测版本，见 [BLS 文档](docs/bls.md)                                                                     |
-| `macro us earnings`、`macro us weekly-hours`                           | BLS 私人非农全部雇员季调平均时薪、平均每周工时、月度变化和同比；保留基期与脚注，见 [BLS 文档](docs/bls.md#平均时薪与每周工时)                    |
-| `macro us unemployment`、`macro us participation`                      | BLS CPS 季调失业率、劳动参与率及百分点变化；保留缺口和修订脚注，见 [BLS 文档](docs/bls.md#失业率与劳动参与率)                                    |
-| `macro us initial-claims`、`macro us continued-claims`                 | 劳工部 ETA 经 FRED 转接的季调初请/续请数量、周变化及四周计算均值；按各自周六所属周对齐，见 [FRED 文档](docs/fred.md#初请与续请失业金)            |
-| `macro us real-pce`                                                    | BEA 经 FRED 转接的实际消费总量、商品及服务分项；保留季调折年水平与未年化增速，见 [FRED 文档](docs/fred.md#实际个人消费支出)                      |
-| `macro us real-income`                                                 | BEA 经 FRED 转接的实际可支配个人收入总量、同比与月环比；保留 2017 年链式美元季调折年水平，见 [实际收入文档](docs/real-income.md)                 |
-| `macro us industrial-production`、`macro us capacity-utilization`      | 美联储经 FRED 转接的工业生产指数与产能利用率；`--sector total\|manufacturing` 选择总量或 NAICS 制造业，见 [工业生产文档](docs/us-production.md)  |
-| `macro us effr`                                                        | 纽约联储有效联邦基金利率、所属日期及前一可用观测值的基点变化，见 [纽约联储文档](docs/nyfed.md)                                                   |
-| `macro us target-rate`                                                 | 联邦基金目标利率区间及调整历史；区分政策公布与生效信息，见 [美联储政策利率文档](docs/federalreserve.md)                                          |
-| `macro us gdp`                                                         | 美国实际 GDP 季度水平、同比及环比年化增速；`--vintages` 查询 BEA 官方初值与修订增速档案，见 [美国 GDP 文档](docs/us-gdp.md)                      |
-| `macro us money`、`macro us m2`                                        | 美国 M2 月度季调余额、同比与月环比，见 [美国货币供应文档](docs/us-money.md)                                                                      |
-| `macro us trade`、`macro us real-trade`                                | 月度名义贸易与季度实际贸易，出口、进口及官方差额；支持商品/服务分项，见 [美国进出口文档](docs/us-trade.md)                                       |
-| `macro us housing-starts`、`macro us equipment-investment`             | 住宅开工、建筑许可及季度设备投资，分别保留频率、单位和季调折年口径，见 [美国投资文档](docs/us-investment.md)                                     |
-| `macro us bank-credit`、`macro us lending-standards`、`macro us debt-service` | 月平均银行信贷、季度贷款标准及家庭偿债负担，区分百分比和百分点变化，见 [美国信用文档](docs/us-credit.md)                                         |
-| `macro us fiscal`                                                      | 联邦月度收入、支出、官方盈余/赤字及计算财年累计，见 [美国财政文档](docs/us-fiscal.md)                                                            |
-| `macro us debt`                                                        | 财政部每日可流通／非流通国债记账发行、赎回及计算净额，保留调整与累计值，见 [美国国债交易文档](docs/us-debt.md)                                   |
-| `macro us debt-cash`                                                   | 国债官方现金发行、现金赎回、计算净现金流及 IIIB 调整溯源，见 [债务现金流文档](docs/us-debt-cash.md)                                              |
-| `macro us auctions`                                                    | 国债逐券发行日期、拍卖面值与分配、SOMA 及再发行事件，见 [美国拍卖文档](docs/us-auctions.md)                                                      |
-| `macro us corporate-profits`、`macro us business-inventories`、`macro us new-orders` | 企业税前利润、商业库存及制造业新订单，分开保留季度流量、月末余额和月度流量，见 [美国企业文档](docs/us-enterprise.md)                             |
-| `macro us housing`、`macro us house-price`                             | 新房与成屋销售、FHFA 季度房价指数，保留各自历史覆盖和统计口径，见 [美国房地产文档](docs/us-housing.md)                                           |
-| `macro cn <指标> --standard-json`、`macro us <指标> --standard-json`   | 全部 61 个中美宏观指标统一 JSON 导出：序列定义、频率、季调与价格口径、官方／计算来源、缺失状态和原 provider 结果，见 [统一导出文档](docs/macro-standard.md) |
-| `macro compare`                                                        | 中美宏观指标并排对照（GDP、工业、CPI、就业、消费、M2、政策利率、10 年期国债），每组附口径差异说明；口径不同的配对只并排展示，不计算中美差值、不比较高低，见 [统一导出文档](docs/macro-standard.md#中美对照compare) |
-| `macro cross-asset`                                                    | 跨资产联合观察：宏观按公布时点（而不是所属期）对齐到股票、纽约 12:00 汇率、上海金交所黄金、美债收益率的交易日，处理时区与 A 股／港股／美股交易日历，公布日未知的观测不参与对齐，宏观值标明不是 point-in-time 版本，见 [跨资产文档](docs/cross-asset.md) |
-| `macro cn overview`、`macro us overview`                               | 按 10 个主题分类汇总各指标最新值、前值和近期变化（月度 3 期、季度 1 期、周度 13 周、日度约 3 个月、事件最近两次），累计口径、跨断点、基期缺失时说明不计算原因；指标命令加 `--standard-json --summary` 输出同一 `summary` 块，见 [统一导出文档](docs/macro-standard.md#前值与近期变化摘要summary) |
-| `strategy ma / macd / rsi / boll`                                      | 技术指标与信号，支持 `--freq day\|week\|month`，`--backtest` 执行沪深 A 股日线回测                                                               |
-| `valuation`                                                            | A 股与美股估值指标、历史分位与可调参数 DCF 分析，`--explain` 生成流式 AI 解读                                                                    |
-| `upgrade`、`--version`                                                 | CLI 升级与版本信息                                                                                                                               |
-
-只读数据命令都支持 `--json`，全部 `macro cn` 与 `macro us` 指标命令均支持统一口径导出 `--standard-json`，K 线、历史行情和技术分析支持 `--freq day|week|month`，约定见 [命令对照文档](docs/commands.md#脚本调用) 与 [统一导出文档](docs/macro-standard.md)。
-
-使用 `sec <命令> --help` 查看参数，IPO、宏观、汇率、AI 配置等子命令使用 `sec <命令> <子命令> --help`。
-
-```shell
-# 自选与 Desktop 共享
 sec watch add SH600036 SZ002475
 sec watch
 
-# 财报查询与导出（支持 A 股与美股）
-sec financials SH600036 --type balance --period annual --output balance.csv
-sec annual-report SH600036 --start-year 2023 --end-year 2025 --output-dir ./reports
-
-# 美股 SEC 申报与 10-K 风险因素对比
 sec filings AAPL --form 10-K -n 5
-sec filings AAPL --form 10-K --risks 1 --explain
-
-# 新股上市日期范围、招股书查询与 AI 问答
-sec ipo list --since 2026-01-01 --until 2026-06-30
-sec ipo prospectus 300750
-sec ipo ask 300750 "主营业务是什么"
-
-# 技术分析、估值解读、AI 问答与 MCP Server
-sec strategy macd SH600036
+sec ipo list --since 2026-01-01
 sec strategy ma SH600036 -b 20210101 -e 20251231 --backtest
-sec valuation SH600036 --explain
+
+sec macro cn overview
+sec macro us cpi --standard-json
+sec macro compare
+sec fx quote
+```
+
+只读数据命令都支持 `--json`；宏观指标命令支持统一口径的 `--standard-json`。各命令的参数用 `sec <命令> --help` 查看，脚本调用约定见 [命令文档](docs/commands.md#脚本调用) 与 [JSON 输出约定](docs/json.md)。
+
+### AI 功能
+
+先配置并启用模型（CLI `sec config ai`，或 Desktop「设置 → AI 模型」），支持 Anthropic 与 OpenAI 兼容接口（DeepSeek、通义、智谱、本地 Ollama 等）。API Key 可来自环境变量，或用 `~/.sec/secret.key` 以 AES-256-GCM 加密保存在 `~/.sec/config.json`。
+
+```shell
+sec config ai add ds --provider deepseek --model deepseek-chat
+sec config ai set-key ds   # 隐藏输入，Key 不出现在命令行参数里
+sec config ai test
+sec config ai enable
+
 sec ask "招商银行最近 5 年的营业收入和净利润"
-sec mcp
+sec valuation SH600036 --explain
+sec announcements SH600036 --summary 1
+sec filings AAPL --form 10-K --risks 1 --explain
+sec ipo ask 300750 "主营业务是什么"
 ```
 
-以下命令输出为历史示例。
+AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会和工具结果核对，不给投资建议。外部 Agent 接入：`claude mcp add sec -- sec mcp`，见 [MCP 文档](docs/mcp.md) 与 [Agent Skill 文档](docs/agent-skill.md)。
 
-### 搜索证券
+## 命令一览
 
-```shell
-$ sec search lxzk
-证券代码 	证券名称 	证券类型 	交易所
-SH688047	龙芯中科	stock   	sh
-SZ300112	万讯自控	stock   	sz
-HK02186 	绿叶制药	stock   	hk
-```
+| 类别 | 命令 |
+| --- | --- |
+| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`financials`、`annual-report`、`valuation`、`strategy ma／macd／rsi／boll` |
+| 自选 | `watch`、`watch add`、`watch remove` |
+| 公告与 IPO | `announcements`、`insider`、`filings`、`ipo list／calendar／prospectus／download／ask` |
+| 宏观 | `macro cn <指标>`、`macro us <指标>`、`macro cn／us overview`、`macro compare`、`macro cross-asset` |
+| 汇率 | `fx quote／history／fixing／reference／cross／spread` |
+| 商品与美债 | `metal`、`commodity`、`bond`、`bond-history` |
+| AI 与 Agent | `ask`、`mcp` |
+| 配置与版本 | `config`、`config ai`、`upgrade`、`--version` |
 
-### 查看 K 线
+每个命令的数据来源、口径和 Desktop 对应位置见 [命令与 Desktop 功能对照](docs/commands.md)，宏观指标清单见 [宏观指标一览](docs/macro-coverage.md)。
 
-```shell
-sec kline SH688047 --begin 20260301
-```
+## Desktop
 
-![](https://github.com/alwqx/picx-images-hosting/raw/master/blog/2026/sec-kline.8vnjmsfq85.webp)
+左侧导航有「自选 / 研究 / AI 问答 / IPO / 公告中心 / 宏观 / 汇率 / 贵金属 / 大宗商品 / 设置」10 个页面。「研究」中个股分为「概览 / 行情 / 财报 / 分红 / 公告 / 技术分析 / 估值」7 个栏目，A 股、港股、美股均已覆盖。支持浅色、深色与跟随系统外观；导出文件默认保存到 `~/Downloads`，可在设置中修改。
 
-### 查看美债 10 年收益率
+以下截图使用早期演示数据，部分新页面尚未更新截图。
 
-```shell
-$ sec bond
-  日期       | 1 个月 | 3 个月 | 6 个月 | 5 年   | 10 年  | 前值  | 变动 (BP)
-  2026-05-18 | 3.69% | 3.68% | 3.77% | 4.27% | 4.61% | 4.59% | +2.0
+![自选与行情](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-quote.3rc18xtfai.webp)
 
-$ sec bond-history
-  日期       | 1 个月 | 3 个月 | 6 个月 | 5 年   | 10 年  | 变动 (BP)
-  2026-04-20 | 3.69% | 3.71% | 3.72% | 3.86% | 4.26% | +0.0
-  2026-04-21 | 3.67% | 3.69% | 3.73% | 3.91% | 4.30% | +4.0
-  2026-04-22 | 3.68% | 3.69% | 3.72% | 3.91% | 4.30% | +0.0
-  2026-04-23 | 3.69% | 3.69% | 3.72% | 3.96% | 4.34% | +4.0
-  2026-04-24 | 3.69% | 3.69% | 3.71% | 3.92% | 4.31% | -3.0
-  2026-04-27 | 3.70% | 3.68% | 3.72% | 3.94% | 4.35% | +4.0
-  2026-04-28 | 3.68% | 3.68% | 3.72% | 3.97% | 4.36% | +1.0
-  2026-04-29 | 3.68% | 3.68% | 3.73% | 4.05% | 4.42% | +6.0
-  2026-04-30 | 3.72% | 3.68% | 3.71% | 4.02% | 4.40% | -2.0
-  2026-05-01 | 3.71% | 3.68% | 3.71% | 4.02% | 4.39% | -1.0
-  2026-05-04 | 3.71% | 3.70% | 3.76% | 4.08% | 4.45% | +6.0
-  2026-05-05 | 3.70% | 3.69% | 3.75% | 4.08% | 4.43% | -2.0
-  2026-05-06 | 3.70% | 3.69% | 3.74% | 3.99% | 4.36% | -7.0
-  2026-05-07 | 3.72% | 3.69% | 3.74% | 4.04% | 4.41% | +5.0
-  2026-05-08 | 3.71% | 3.69% | 3.74% | 4.02% | 4.38% | -3.0
-  2026-05-11 | 3.71% | 3.70% | 3.77% | 4.07% | 4.42% | +4.0
-  2026-05-12 | 3.71% | 3.70% | 3.77% | 4.12% | 4.46% | +4.0
-  2026-05-13 | 3.71% | 3.69% | 3.77% | 4.12% | 4.46% | +0.0
-  2026-05-14 | 3.72% | 3.69% | 3.76% | 4.13% | 4.47% | +1.0
-  2026-05-15 | 3.71% | 3.69% | 3.77% | 4.26% | 4.59% | +12.0
-  2026-05-18 | 3.69% | 3.68% | 3.77% | 4.27% | 4.61% | +2.0
-```
+![财报](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-financials.4g5asyp8t7.webp)
 
-### 查看贵金属价格走势
+![IPO](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-ipo.9rk7doetna.webp)
 
-```shell
-$ sec metal
-  日期       | 品种             | 收盘              | 开盘 | 最高   | 最低 | 单位
-  2026-11-03 | Au99.99 黄金现货 | 840.01 3.93 0.47% | 836  | 849.99 | 834  | 元/克
+![黄金行情](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-metal.39lzkd3udz.webp)
 
-$ sec metal -i ag999 -b 20261028
-  日期       | 品种             | 收盘              | 开盘  | 最高  | 最低  | 单位
-  2026-10-28 | Ag99.99 白银现货 | 13075 255 1.99%   | 13075 | 13075 | 13075 | 元/千克
-  2026-10-29 | Ag99.99 白银现货 | 12730 -345 -2.64% | 12730 | 12730 | 12730 | 元/千克
-  2026-10-30 | Ag99.99 白银现货 | 12244 -486 -3.82% | 12335 | 12335 | 12150 | 元/千克
-  2026-11-02 | Ag99.99 白银现货 | 11876 -368 -3.01% | 11866 | 11955 | 11866 | 元/千克
-  2026-11-03 | Ag99.99 白银现货 | 11747 -129 -1.09% | 11747 | 11747 | 11747 | 元/千克
-```
+![美债收益率](https://raw.githubusercontent.com/alwqx/picx-images-hosting/refs/heads/master/blog/2026/sec-desktop-bond.1vzggbssd1.webp)
 
-### 查看大宗商品行情
+CLI 终端 K 线（`sec kline`）：
 
-```shell
-$ sec commodity
-  代码  | 品种       | 最新    | 涨跌     | 涨跌幅 | 开盘   | 最高   | 最低   | 昨结算 | 单位    | 时间
-  sc    | 原油       | 698.2   | -47.00   | -6.31% | 717.6  | 719.7  | 677.3  | 745.2  | 元/桶   | 2026-11-03 15:00:00
-  cu    | 铜         | 106090  | -1490.00 | -1.39% | 107810 | 108470 | 106090 | 107580 | 元/吨   | 2026-11-03 15:00:00
-  i     | 铁矿石     | 671     | -5.00    | -0.74% | 673    | 675.5  | 668    | 676    | 元/吨   | 2026-11-03 15:04:56
-  rb    | 螺纹钢     | 2991    | -28.00   | -0.93% | 3005   | 3019   | 2990   | 3019   | 元/吨   | 2026-11-03 15:00:00
-  m     | 豆粕       | 3147    | -40.00   | -1.26% | 3198   | 3204   | 3138   | 3187   | 元/吨   | 2026-11-03 15:04:56
-  cl    | WTI 原油   | 98.485  | +2.03    | +2.10% | 96.3   | 98.69  | 96.12  | 96.46  | 美元/桶 | 2026-11-03 19:34:10
-  brent | 布伦特原油 | 106.494 | +1.72    | +1.65% | 104.45 | 107.24 | 104.27 | 104.77 | 美元/桶 | 2026-11-03 19:34:14
-  hg    | COMEX 铜   | 635.582 | -21.17   | -3.22% | 653.75 | 655.25 | 631.8  | 656.75 | 美分/磅 | 2026-11-03 19:34:03
+![CLI K 线](https://github.com/alwqx/picx-images-hosting/raw/master/blog/2026/sec-kline.8vnjmsfq85.webp)
 
-国内为主力连续合约，换月时价格会跳空；涨跌相对昨日结算价。行情来自新浪期货，有延迟，不构成投资建议。
+## 本地数据
 
-$ sec commodity -i cu -b 20261030
-铜（cu，上海期货交易所），单位 元/吨
+| 路径 | 内容 |
+| --- | --- |
+| `~/.sec/config.json` | CLI 与 Desktop 共用配置：SEC 联系邮箱、AI 模型配置 |
+| `~/.sec/secret.key` | AI API Key 的加密密钥，不要和 `config.json` 一起同步 |
+| `~/.sec/watchlist.json` | CLI 与 Desktop 共享的自选列表（最多 500 只，带文件锁） |
+| `~/.sec/cache/` | 证券列表、宏观历史、SEC 数据等缓存 |
+| `~/.sec/desktop/` | Desktop 界面偏好 |
 
-  日期       | 收盘   | 涨跌     | 涨跌幅 | 开盘   | 最高   | 最低   | 结算   | 成交量
-  2026-10-30 | 108050 | -980.00  | -0.90% | 108160 | 108650 | 107870 | 108190 | 89853
-  2026-11-02 | 107810 | -380.00  | -0.35% | 107720 | 108010 | 107160 | 107580 | 104635
-  2026-11-03 | 106090 | -1490.00 | -1.39% | 107810 | 108470 | 106090 | 107230 | 126807
+## 文档
 
-涨跌相对前一日结算价；主力连续合约换月时价格会跳空。
-```
-
-### 查看证券基本信息
-
-```shell
-$ sec info lxjm -d
-证券代码	SZ002475
-简称历史	立讯精密
-公司名称	立讯精密工业股份有限公司
-上市日期	2010-09-15
-发行价格	28.80
-行业分类	消费电子
-主营业务	公司专注于连接器的研发、生产和销售，产品主要应用于 3C（电脑、通讯、消费电子）、汽车和通讯设备等领域。
-办公地址	广东省东莞市清溪镇北环路 313 号
-公司网址	http://www.luxshare-ict.com
-当前价格	35.77
-市净率 PB	3.60
-市盈率 TTM	85.22
-总市值  	2593.82 亿
-流通市值	2589.12 亿
-
-公告日期   	分红送配           	除权除息日 	股权登记日
-2025-04-26	10 派 2.00 元        	--        	--
-2024-07-05	10 派 2.99 元        	2024-07-11	2024-07-10
-2023-06-09	10 派 1.30 元        	2023-06-15	2023-06-14
-2022-07-07	10 派 1.10 元        	2022-07-13	2022-07-12
-2021-06-30	10 派 1.10 元        	2021-07-08	2021-07-07
-2020-06-10	10 转 3.00 股派 1.20 元	2020-06-17	2020-06-16
-2019-06-28	10 转 3.00 股派 0.50 元	2019-07-05	2019-07-04
-2018-07-10	10 转 3.00 股派 0.60 元	2018-07-17	2018-07-16
-2017-06-28	10 转 5.00 股派 0.80 元	2017-07-06	2017-07-05
-2016-06-03	10 转 5.00 股派 0.90 元	2016-06-13	2016-06-08
-2015-06-12	10 转 5.00 股派 0.80 元	2015-06-19	2015-06-18
-2014-05-15	10 转 4.00 股派 0.70 元	2014-05-21	2014-05-20
-2013-06-15	10 转 5.00 股派 1.00 元	2013-06-21	2013-06-20
-2012-06-02	10 转 4.00 股派 2.00 元	2012-06-08	2012-06-07
-2011-05-20	10 转 5.00 股派 3.00 元	2011-05-26	2011-05-25
-```
-
-### 查看行情信息
-
-```shell
-$ sec quote lxzk
-时间                	当前价格   	昨收  	今开 	最高   	最低  	成交量   	成交额 	名称     	证券代码
-2024-09-30 15:00:01	119.62 20%	99.68	106 	119.62	104.5	825.67 万	9.38 亿	龙芯中科	SH688047
-$ sec quote lxzk,lxjm,SH600036
-时间                	当前价格   	昨收  	今开  	最高   	最低  	成交量   	成交额  	名称     	证券代码
-2024-09-30 15:00:00	43.46 7.4%	40.48	42   	43.95 	41.01	1.60 亿  	68.42 亿	立讯精密	SZ002475
-2024-09-30 15:00:01	119.62 20%	99.68	106  	119.62	104.5	825.67 万	9.38 亿 	龙芯中科	SH688047
-2024-09-30 15:00:00	37.61 5.6%	35.63	36.35	38    	35.92	2.56 亿  	94.43 亿	招商银行	SH600036
-```
-
-### 查看行情历史
-
-```shell
-$ sec quote-history lxjm --begin 20250601 --end 20250630
-日期       | 名称     | 收盘               | 开盘  | 最高  | 最低  | 成交额  | 成交量   | 振幅 | 换手率 | 证券代码
-2025-06-03 | 立讯精密 | 30.32 -0.08 -0.26% | 30.19 | 30.46 | 30.12 | 17.89 亿 | 59.00 万  | 1.12 | 0.82   | SZ002475
-2025-06-04 | 立讯精密 | 30.8 0.48 1.6%     | 30.38 | 30.98 | 30.3  | 25.79 亿 | 83.92 万  | 2.24 | 1.16   | SZ002475
-2025-06-05 | 立讯精密 | 31.63 0.83 2.7%    | 30.85 | 31.86 | 30.83 | 44.55 亿 | 142.09 万 | 3.34 | 1.96   | SZ002475
-2025-06-06 | 立讯精密 | 31.32 -0.31 -0.98% | 31.41 | 31.55 | 31.17 | 26.73 亿 | 85.34 万  | 1.2  | 1.18   | SZ002475
-2025-06-09 | 立讯精密 | 31.93 0.61 1.9%    | 31.7  | 32.08 | 31.53 | 30.58 亿 | 96.01 万  | 1.76 | 1.33   | SZ002475
-2025-06-10 | 立讯精密 | 31.78 -0.15 -0.47% | 31.79 | 32.2  | 31.35 | 38.11 亿 | 119.82 万 | 2.66 | 1.66   | SZ002475
-2025-06-11 | 立讯精密 | 31.97 0.19 0.6%    | 31.9  | 32.54 | 31.8  | 31.79 亿 | 98.95 万  | 2.33 | 1.37   | SZ002475
-2025-06-12 | 立讯精密 | 31.84 -0.13 -0.41% | 31.65 | 32.16 | 31.55 | 22.92 亿 | 71.83 万  | 1.91 | 0.99   | SZ002475
-2025-06-13 | 立讯精密 | 31.25 -0.59 -1.9%  | 31.6  | 31.98 | 31.2  | 25.17 亿 | 80.06 万  | 2.45 | 1.11   | SZ002475
-2025-06-16 | 立讯精密 | 31.91 0.66 2.1%    | 31.05 | 32.05 | 31.02 | 30.52 亿 | 96.10 万  | 3.3  | 1.33   | SZ002475
-2025-06-17 | 立讯精密 | 32.67 0.76 2.4%    | 31.91 | 32.8  | 31.83 | 49.98 亿 | 153.61 万 | 3.04 | 2.12   | SZ002475
-2025-06-18 | 立讯精密 | 32.94 0.27 0.83%   | 32.41 | 33.05 | 32.4  | 38.87 亿 | 118.32 万 | 1.99 | 1.64   | SZ002475
-2025-06-19 | 立讯精密 | 32.72 -0.22 -0.67% | 32.96 | 33.34 | 32.62 | 34.97 亿 | 106.17 万 | 2.19 | 1.47   | SZ002475
-2025-06-20 | 立讯精密 | 33.21 0.49 1.5%    | 32.65 | 33.49 | 32.59 | 39.50 亿 | 119.14 万 | 2.75 | 1.65   | SZ002475
-2025-06-23 | 立讯精密 | 33.19 -0.02 -0.06% | 32.99 | 33.77 | 32.88 | 31.22 亿 | 93.65 万  | 2.68 | 1.29   | SZ002475
-2025-06-24 | 立讯精密 | 33.23 0.04 0.12%   | 33.3  | 33.56 | 33.01 | 33.37 亿 | 100.54 万 | 1.66 | 1.39   | SZ002475
-2025-06-25 | 立讯精密 | 33.24 0.01 0.03%   | 33.26 | 33.28 | 32.77 | 34.61 亿 | 104.90 万 | 1.53 | 1.45   | SZ002475
-2025-06-26 | 立讯精密 | 32.97 -0.27 -0.81% | 33.24 | 33.55 | 32.95 | 27.86 亿 | 83.77 万  | 1.81 | 1.16   | SZ002475
-2025-06-27 | 立讯精密 | 33.87 0.9 2.7%     | 32.98 | 34.1  | 32.69 | 52.18 亿 | 154.94 万 | 4.28 | 2.14   | SZ002475
-2025-06-30 | 立讯精密 | 34.69 0.82 2.4%    | 33.95 | 34.78 | 33.95 | 43.77 亿 | 126.69 万 | 2.45 | 1.75   | SZ002475
-```
+- 使用：[命令与 Desktop 对照](docs/commands.md) · [JSON 输出约定](docs/json.md) · [复权口径](docs/adjust.md) · [K 线](docs/kline.md) · [行情](docs/quote.md) · [自选](docs/watch.md) · [升级](docs/upgrade.md)
+- 研究：[财报](docs/balance-sheet.md) · [估值](docs/valuation.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
+- 宏观与市场：[宏观指标一览](docs/macro-coverage.md) · [统一导出](docs/macro-standard.md) · [跨资产对齐](docs/cross-asset.md) · [汇率](docs/forex.md) · [美债](docs/bond.md) · [数据源](docs/data-sources.md)
+- AI：[AI/LLM 设计](docs/ai.md) · [MCP Server](docs/mcp.md) · [Agent Skill](docs/agent-skill.md)
+- 开发：[Desktop 构建与发布](docs/desktop.md) · [AGENTS.md](AGENTS.md) · [变更日志](CHANGELOG.md)
 
 ## 本地开发
 
-CLI 使用 Go 1.26.11 或更新版本：
+需要 Go 1.26.11 或更新版本：
 
 ```shell
 go build -o sec .
-go test -v ./...
+go test ./...
+scripts/ci-local.sh   # 推送前在本地运行 CI 检查
 ```
 
-macOS Desktop 还需要 Node.js（Release 使用 Node 24）、npm 与 Xcode Command Line Tools，先构建前端，再编译桌面端：
+macOS Desktop 另需 Node.js 24、npm 与 Xcode Command Line Tools：
 
 ```shell
 npm ci --prefix desktop/ui
@@ -391,13 +158,9 @@ go build -o sec-desktop ./desktop
 ./sec-desktop
 ```
 
-开发联调、应用打包与架构说明见 [Desktop 文档](docs/desktop.md)。
-
 ## 开发计划
 
-CLI 与 Desktop 已完成核心功能集对齐：Desktop 提供「自选、研究、AI 问答、IPO、公告中心、宏观、汇率、贵金属、大宗商品、设置」10 个全局页面；个股研究覆盖「概览、行情、财报、分红、公告、技术分析、估值」7 个栏目，支持沪深北 A 股全栏目、港股概览、公告、分红与行情／技术分析、美股公司概览／SEC XBRL 财报与图表分析／按财年分红／SEC 申报／估值、公募基金净值与概览，以及中美全部 61 个宏观指标（含美债收益率）、6 类汇率口径、贵金属与大宗商品日线、沪深 A 股日线回测，并与 CLI 共用 AI 问答、估值流式解读、公告与美股 8-K／10-K 摘要、10-K 风险因素对比解读、招股书问答及加密模型配置。
-
-后续宏观历史补采与数据口径治理、等比复权选项扩展、港股财报／公告／估值数据源调研、外国公司估值及工程改进事项见 [TODO.md](TODO.md)。
+未完成事项（宏观历史版本与补采、汇率口径、外国公司估值、Desktop 依赖升级等）见 [TODO.md](TODO.md)。
 
 ## 致谢
 

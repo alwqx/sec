@@ -60,7 +60,7 @@ sec quote-history 600036 --freq week --json
 | `info`                            | 公司资料、核心指标与分红                     | 研究 → 概览、分红         | 已有                                                                           |
 | `financials`                      | 资产负债表、利润表、现金流量表；港股来自东方财富港股 F10，美股来自 SEC XBRL | 研究 → 财报               | 已有；图表分析（桑基图、瀑布图、趋势）只在 Desktop，支持 A 股和美股            |
 | `annual-report`                   | 年报 PDF 下载                                | 研究 → 财报               | 已有，Desktop 另含半年报和季报                                                 |
-| `valuation`                       | 估值指标、历史分位、同行业对比、股息率与 DCF | 研究 → 估值               | 已有；沪深北 A 股和美股（SEC XBRL，无同行业对比）                             |
+| `valuation`                       | 估值指标、历史分位、同行业对比、股息率与 DCF | 研究 → 估值               | 已有；沪深北 A 股、港股（PE、PB、股息率历史分位）和美股（SEC XBRL），港股和美股无同行业对比 |
 | `strategy ma / macd / rsi / boll` | 技术分析信号（计算）                         | 研究 → 技术分析           | 已有；默认前复权，`sec strategy` 不复权（`--backtest` 时等比前复权）；两端都可回测 |
 
 ## 公告与 IPO

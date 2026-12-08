@@ -59,7 +59,7 @@
 
 先分别补齐 CN、US 数据体系；中美指标对比放到采集工作完成后最后实施。
 
-- [ ] CN、US 分别展示历史趋势、前值及近三个月变化。
+- [x] CN、US 分别展示历史趋势、前值及近三个月变化：`sec macro cn overview`、`sec macro us overview`、`--standard-json --summary`，Desktop 宏观页显示前值与近期变化。
 - [x] 中美宏观指标并排对照，保留口径差异说明：`sec macro compare`、MCP `compare_cn_us_macro`、Desktop 宏观页「中美对照」。
 - [x] 跨资产分析：连接宏观、汇率、股票、黄金及利率数据：`sec macro cross-asset`、MCP `align_cross_asset`、Desktop 宏观页「跨资产」，宏观按公布时点对齐交易日（见 `docs/cross-asset.md`）。
 

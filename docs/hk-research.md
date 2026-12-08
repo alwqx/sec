@@ -1,6 +1,6 @@
 # 港股财报、分红、公告与估值：数据源调研
 
-Desktop 研究页的财报、分红、公告、估值 4 个栏目和 CLI 的 `sec financials`、`sec announce`、`sec valuation` 目前只支持沪深北 A 股（`desktop/ui/src/App.tsx:264`）。这里记录 2026-12-01 对公开接口的核对结果、字段口径和实现计划，进度见 [TODO](../TODO.md#港股)。
+港股的财报、分红、公告、估值 4 个栏目已在 CLI（`sec financials`、`sec info -d`、`sec announcements`、`sec valuation`）、MCP 和 Desktop 研究页上线。本文记录 2026-12-01 对公开接口的核对结果、字段口径和实现过程，状态见 [TODO](../TODO.md#港股)。
 
 结论：4 个栏目都能用**无需登录、无需付费**的公开接口实现，公告用巨潮资讯，财报和分红用东方财富港股 F10，估值没有现成的历史序列，用财报、日线和现有汇率接口自己计算。
 
