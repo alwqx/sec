@@ -1,9 +1,9 @@
-// Package industry 提供 sec industry 命令：查看 A 股行业分类（申万 2021、中证、证监会），按行业列出成分股，
-// 按日期查询证券当时所属的行业。
+// Package industry 提供 sec industry 命令：查看 A 股及可转债/可交换债的行业分类（申万 2021、中证、证监会），
+// 按行业列出成分股（可选包含可转债/可交换债），按日期查询证券当时所属的行业。
 //
 //	sec industry list     — 某套口径的行业列表
-//	sec industry members  — 行业在某天的成分股
-//	sec industry show     — 证券在某天所属的行业（三套口径）
+//	sec industry members  — 行业在某天的成分股（--include-cb 包含可转债/可交换债）
+//	sec industry show     — 证券（A 股、可转债、可交换债）在某天所属的行业（三套口径）
 package industry
 
 import (
@@ -19,6 +19,7 @@ import (
 	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/provider/cninfo"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
@@ -31,9 +32,10 @@ var NewStore = classify.NewStore
 func NewIndustryCLI() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "industry",
-		Short: "A 股行业分类：申万 2021、中证、证监会，支持按日期查询",
-		Long: "A 股行业分类。申万 2021 来自申万宏源研究官网，带完整的历史调整记录；中证、证监会来自中证指数官网，" +
-			"官网只有当前结果，历史从本机第一次获取开始积累。数据保存在 ~/.sec/classify/。",
+		Short: "A 股与可转债行业分类：申万 2021、中证、证监会，支持按日期查询",
+		Long: "A 股与可转债/可交换债行业分类。申万 2021 来自申万宏源研究官网，带完整的历史调整记录；中证、证监会来自中证指数官网，" +
+			"官网只有当前结果，历史从本机第一次获取开始积累；可转债与可交换债列表来自东方财富数据中心，按对应正股（标的股票）在查询日的归属确定行业。" +
+			"数据保存在 ~/.sec/classify/。",
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
@@ -56,20 +58,36 @@ func addCommonFlags(cmd *cobra.Command, withScheme bool) {
 
 type storeKey struct{}
 
-// loadDataset 读取一套口径。同一条命令共用一个 Store，--refresh 时每套口径只取一次数
+// loadStore 获取本命令共用的 Store，--refresh 时每套口径与可转债列表只取一次数
 // （中证一次取数同时更新中证和证监会，show 先后读两套口径不会重复取数）。
-func loadDataset(cmd *cobra.Command, scheme classify.Scheme) (*classify.Dataset, error) {
+func loadStore(cmd *cobra.Command) (*classify.Store, error) {
 	ctx := cmd.Context()
-	store, ok := ctx.Value(storeKey{}).(*classify.Store)
-	if !ok {
-		refresh, _ := cmd.Flags().GetBool("refresh")
-		var err error
-		if store, err = NewStore(refresh); err != nil {
-			return nil, err
-		}
-		cmd.SetContext(context.WithValue(ctx, storeKey{}, store))
+	if store, ok := ctx.Value(storeKey{}).(*classify.Store); ok {
+		return store, nil
+	}
+	refresh, _ := cmd.Flags().GetBool("refresh")
+	store, err := NewStore(refresh)
+	if err != nil {
+		return nil, err
+	}
+	cmd.SetContext(context.WithValue(ctx, storeKey{}, store))
+	return store, nil
+}
+
+func loadDataset(cmd *cobra.Command, scheme classify.Scheme) (*classify.Dataset, error) {
+	store, err := loadStore(cmd)
+	if err != nil {
+		return nil, err
 	}
 	return store.Load(cmd.Context(), scheme)
+}
+
+func loadCBonds(cmd *cobra.Command) (*classify.CBondList, error) {
+	store, err := loadStore(cmd)
+	if err != nil {
+		return nil, err
+	}
+	return store.LoadCBonds(cmd.Context())
 }
 
 func schemeFlag(cmd *cobra.Command) (classify.Scheme, error) {
@@ -164,11 +182,13 @@ func runList(cmd *cobra.Command, _ []string) error {
 func newMembersCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "members <行业代码或名称>",
-		Short: "列出行业在某天的成分股（含下级行业）",
+		Short: "列出行业在某天的成分股（含下级行业，可选包含可转债）",
 		Long: "列出行业在某天的成分股，包含全部下级行业。行业可以是代码，也可以是名称（多个级别重名时取级别高的）。\n" +
 			"申万的归属记录没有退市日期：查询今天时，用中证指数官网的当前证券列表排除已不在市的股票（--all 保留）；" +
-			"查询过去的日期时不排除，结果里可能有当时已经退市的股票。",
+			"查询过去的日期时不排除，结果里可能有当时已经退市的股票。\n" +
+			"加 --include-cb 时一并列出正股（标的股票）属于该行业的可转债与可交换债，默认只保留在查询日处于上市存续期的债券（--all 保留全部）。",
 		Example: `  sec industry members 半导体
+  sec industry members 半导体 --include-cb
   sec industry members 270100 --date 20221231
   sec industry members 银行 -s csi --json`,
 		Args: cobra.ExactArgs(1),
@@ -176,14 +196,22 @@ func newMembersCmd() *cobra.Command {
 	}
 	addCommonFlags(cmd, true)
 	cmd.Flags().String("date", "", "查询日期（YYYYMMDD），默认今天")
-	cmd.Flags().Bool("all", false, "申万查询今天时也保留不在中证当前证券列表里的股票")
+	cmd.Flags().Bool("all", false, "申万查询今天时也保留不在中证当前证券列表里的股票；配合 --include-cb 时也保留非存续期转债")
+	cmd.Flags().Bool("include-cb", false, "包含对应正股属于该行业的可转债和可交换债")
 	return cmd
 }
 
 type memberRow struct {
 	classify.Member
 	IndustryName string `json:"industry_name"`
-	// Listed 只在用中证当前证券列表核对过时输出：false 表示不在列表里（多半已退市）。
+	// Type 仅在 --include-cb 时输出："stock"（股票）、"cb"（可转债）、"eb"（可交换债）。
+	Type           string `json:"type,omitempty"`
+	Private        bool   `json:"private,omitempty"`
+	Underlying     string `json:"underlying,omitempty"`
+	UnderlyingName string `json:"underlying_name,omitempty"`
+	ListingDate    string `json:"listing_date,omitempty"`
+	DelistDate     string `json:"delist_date,omitempty"`
+	// Listed 在核对过在市状态时输出：股票用中证当前证券列表，转债按上市/退市/到期日期判断。
 	Listed *bool `json:"listed,omitempty"`
 }
 
@@ -195,9 +223,11 @@ type membersOutput struct {
 	Industry classify.Industry   `json:"industry"`
 	Path     []classify.Industry `json:"path"`
 	// Excluded 是因为不在中证当前证券列表里而没有列出的股票数。
-	Excluded int         `json:"excluded"`
-	Note     string      `json:"note,omitempty"`
-	Results  []memberRow `json:"results"`
+	Excluded  int         `json:"excluded"`
+	IncludeCB bool        `json:"include_cb,omitempty"`
+	BondCount *int        `json:"bond_count,omitempty"`
+	Note      string      `json:"note,omitempty"`
+	Results   []memberRow `json:"results"`
 
 	csiDate string // 用来排除退市股票的中证快照日期，只用于文本输出
 }
@@ -225,12 +255,13 @@ func runMembers(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	result := membersOutput{Scheme: scheme, Version: d.Version, Date: date, DataDate: d.DataDate, Industry: industry, Path: d.Path(industry.Code), Results: []memberRow{}}
+	all, _ := cmd.Flags().GetBool("all")
+	includeCB, _ := cmd.Flags().GetBool("include-cb")
 
 	// 申万没有简称和退市日期，用中证快照补简称；查询今天时用它判断是否仍在市。
 	names := d.Names
 	var listed map[string]bool
 	if scheme == classify.SW2021 {
-		all, _ := cmd.Flags().GetBool("all")
 		csi, err := loadDataset(cmd, classify.CSI)
 		if csi == nil {
 			csi = &classify.Dataset{}
@@ -272,6 +303,49 @@ func runMembers(cmd *cobra.Command, args []string) error {
 	fillNames(cmd.Context(), result.Results)
 	for i := range result.Results {
 		result.Results[i].IndustryName = industryName(d, result.Results[i].Code)
+		if includeCB {
+			result.Results[i].Type = "stock"
+		}
+	}
+
+	if includeCB {
+		cbonds, err := loadCBonds(cmd)
+		if err != nil {
+			return err
+		}
+		retained := make([]classify.Member, len(result.Results))
+		for i, row := range result.Results {
+			retained[i] = row.Member
+		}
+		bondMembers := classify.CBondMembers(cbonds, retained, date, all)
+		result.IncludeCB = true
+		count := len(bondMembers)
+		result.BondCount = &count
+		for _, bm := range bondMembers {
+			b := bm.Bond
+			rowType := "cb"
+			if b.Exchangeable {
+				rowType = "eb"
+			}
+			active := bm.Active
+			result.Results = append(result.Results, memberRow{
+				Member: classify.Member{
+					Security:  b.Code,
+					ExCode:    b.ExCode,
+					Name:      b.Name,
+					Code:      bm.IndustryCode,
+					StartDate: bm.StartDate,
+				},
+				IndustryName:   industryName(d, bm.IndustryCode),
+				Type:           rowType,
+				Private:        b.Private,
+				Underlying:     classify.UnderlyingExCode(b),
+				UnderlyingName: b.StockName,
+				ListingDate:    b.ListingDate,
+				DelistDate:     b.DelistDate,
+				Listed:         &active,
+			})
+		}
 	}
 
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
@@ -333,14 +407,54 @@ func currentSecurities(d *classify.Dataset) map[string]bool {
 	return out
 }
 
+func memberTypeLabel(m memberRow) string {
+	switch m.Type {
+	case "cb":
+		if m.Private {
+			return "私募可转债"
+		}
+		return "可转债"
+	case "eb":
+		if m.Private {
+			return "私募可交换债"
+		}
+		return "可交换债"
+	default:
+		return "股票"
+	}
+}
+
 func printMembers(out io.Writer, r membersOutput) {
-	fmt.Fprintf(out, "%s行业 %s（%s，%d 级）%s 成分股 %d 只\n", r.Scheme.Label(), pathText(r.Path), r.Industry.Code, r.Industry.Level, r.Date, len(r.Results))
+	if r.IncludeCB {
+		bonds := 0
+		if r.BondCount != nil {
+			bonds = *r.BondCount
+		}
+		stocks := len(r.Results) - bonds
+		fmt.Fprintf(out, "%s行业 %s（%s，%d 级）%s 成分 %d 只（股票 %d 只，可转债/可交换债 %d 只）\n",
+			r.Scheme.Label(), pathText(r.Path), r.Industry.Code, r.Industry.Level, r.Date, len(r.Results), stocks, bonds)
+	} else {
+		fmt.Fprintf(out, "%s行业 %s（%s，%d 级）%s 成分股 %d 只\n", r.Scheme.Label(), pathText(r.Path), r.Industry.Code, r.Industry.Level, r.Date, len(r.Results))
+	}
 	if r.Excluded > 0 {
 		fmt.Fprintf(out, "另有 %d 只不在 %s 的中证证券列表里（多半已退市），没有列出，--all 显示\n", r.Excluded, r.csiDate)
 	} else if r.Note != "" && r.csiDate == "" {
 		fmt.Fprintln(out, r.Note)
 	}
 	rows := make([][]string, 0, len(r.Results))
+	if r.IncludeCB {
+		for _, m := range r.Results {
+			underlying := strings.TrimSpace(m.Underlying + " " + m.UnderlyingName)
+			if underlying == "" {
+				underlying = "-"
+			}
+			rows = append(rows, []string{m.ExCode, m.Name, memberTypeLabel(m), m.IndustryName, underlying, m.StartDate})
+		}
+		table := termtable.New(out, []string{"代码", "名称", "类型", "所属行业", "正股", "计入日期"}, termtable.LeftHeader, termtable.Compact)
+		table.AppendBulk(rows)
+		table.Render()
+		return
+	}
 	for _, m := range r.Results {
 		rows = append(rows, []string{m.ExCode, m.Name, m.IndustryName, m.StartDate})
 	}
@@ -354,9 +468,11 @@ func printMembers(out io.Writer, r membersOutput) {
 func newShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <证券代码或名称>",
-		Short: "查看 A 股在某天所属的行业（申万 2021、中证、证监会）",
+		Short: "查看 A 股或可转债/可交换债在某天所属的行业（申万 2021、中证、证监会）",
 		Example: `  sec industry show 600584
   sec industry show 长电科技 --date 20221231
+  sec industry show 132026
+  sec industry show 110059 --date 20240102
   sec industry show SZ000001 -s sw --json`,
 		Args: cobra.ExactArgs(1),
 		RunE: runShow,
@@ -375,29 +491,76 @@ type showItem struct {
 	Note string `json:"note,omitempty"`
 }
 
+// bondMeta 是 sec industry show 查询可转债或可交换债时附带的正股和存续期信息。
+type bondMeta struct {
+	BondType     string `json:"bond_type,omitempty"`
+	Exchangeable bool   `json:"exchangeable"`
+	Private      bool   `json:"private,omitempty"`
+	Status       string `json:"status"`
+	ListingDate  string `json:"listing_date,omitempty"`
+	DelistDate   string `json:"delist_date,omitempty"`
+	ExpireDate   string `json:"expire_date,omitempty"`
+	Expired      bool   `json:"expired,omitempty"`
+	StockCode    string `json:"stock_code,omitempty"`
+	StockExCode  string `json:"stock_ex_code,omitempty"`
+	StockName    string `json:"stock_name,omitempty"`
+}
+
 type showOutput struct {
 	Security string     `json:"security"`
 	ExCode   string     `json:"ex_code"`
 	Name     string     `json:"name"`
 	Date     string     `json:"date"`
+	Bond     *bondMeta  `json:"bond,omitempty"`
 	Results  []showItem `json:"results"`
 }
 
-// resolveAShare 把代码或名称解析成 6 位 A 股代码和简称。代码直接用，名称用新浪搜索。
-func resolveAShare(ctx context.Context, text string) (string, string, error) {
+type resolvedTarget struct {
+	code string
+	name string
+	bond *eastmoney.ConvertibleBond
+}
+
+// resolveShowTarget 把代码或名称解析成 A 股股票或可转债/可交换债。
+func resolveShowTarget(cmd *cobra.Command, text string) (resolvedTarget, error) {
+	if classify.IsBondCode(text) {
+		cbonds, err := loadCBonds(cmd)
+		if err != nil {
+			return resolvedTarget{}, err
+		}
+		bond, ok := cbonds.Find(text)
+		if !ok {
+			return resolvedTarget{}, fmt.Errorf("未找到可转债或可交换债: %s", text)
+		}
+		return resolvedTarget{code: bond.Code, name: bond.Name, bond: &bond}, nil
+	}
 	if code, ok := classify.NormalizeSecurity(text); ok {
-		return code, "", nil
+		return resolvedTarget{code: code}, nil
 	}
-	secs, err := sina.Resolve(ctx, text)
-	if err != nil {
-		return "", "", fmt.Errorf("搜索证券失败: %w", err)
-	}
-	for _, sec := range secs {
-		if code, ok := classify.NormalizeSecurity(sec.ExCode); ok && sec.SecurityType == types.SecurityTypeStock {
-			return code, sec.Name, nil
+	secs, sinaErr := sina.Resolve(cmd.Context(), text)
+	if sinaErr == nil {
+		for _, sec := range secs {
+			if code, ok := classify.NormalizeSecurity(sec.ExCode); ok && sec.SecurityType == types.SecurityTypeStock && !classify.IsBondCode(code) {
+				return resolvedTarget{code: code, name: sec.Name}, nil
+			}
 		}
 	}
-	return "", "", fmt.Errorf("未找到 A 股: %s", text)
+	cbonds, cbErr := loadCBonds(cmd)
+	if cbErr == nil {
+		if bond, ok := cbonds.Find(text); ok {
+			return resolvedTarget{code: bond.Code, name: bond.Name, bond: &bond}, nil
+		}
+	}
+	if sinaErr != nil && cbErr != nil {
+		return resolvedTarget{}, fmt.Errorf("搜索证券失败: %w（同时获取可转债列表失败: %v）", sinaErr, cbErr)
+	}
+	if sinaErr != nil {
+		return resolvedTarget{}, fmt.Errorf("搜索证券失败: %w", sinaErr)
+	}
+	if cbErr != nil {
+		return resolvedTarget{}, fmt.Errorf("未找到 A 股 %q，且获取可转债列表失败: %w", text, cbErr)
+	}
+	return resolvedTarget{}, fmt.Errorf("未找到 A 股或可转债: %s", text)
 }
 
 func runShow(cmd *cobra.Command, args []string) error {
@@ -414,14 +577,42 @@ func runShow(cmd *cobra.Command, args []string) error {
 		}
 		schemes = []classify.Scheme{scheme}
 	}
-	code, name, err := resolveAShare(cmd.Context(), args[0])
+	target, err := resolveShowTarget(cmd, args[0])
 	if err != nil {
 		return err
 	}
-	result := showOutput{Security: code, ExCode: classify.ExCode(code), Name: name, Date: date, Results: []showItem{}}
+	result := showOutput{Security: target.code, ExCode: classify.ExCode(target.code), Name: target.name, Date: date, Results: []showItem{}}
+	if target.bond != nil {
+		b := *target.bond
+		result.ExCode = b.ExCode
+		result.Bond = &bondMeta{
+			BondType:     b.BondType,
+			Exchangeable: b.Exchangeable,
+			Private:      b.Private,
+			Status:       b.StatusOn(date),
+			ListingDate:  b.ListingDate,
+			DelistDate:   b.DelistDate,
+			ExpireDate:   b.ExpireDate,
+			Expired:      b.Expired,
+			StockCode:    b.StockCode,
+			StockExCode:  classify.UnderlyingExCode(b),
+			StockName:    b.StockName,
+		}
+	}
+
+	var underlyingErr error
+	if target.bond != nil {
+		_, underlyingErr = classify.UnderlyingAShareCode(*target.bond)
+	}
+
 	failed := 0
 	for _, scheme := range schemes {
 		item := showItem{Scheme: scheme, Label: scheme.Label()}
+		if underlyingErr != nil {
+			item.Note = underlyingErr.Error()
+			result.Results = append(result.Results, item)
+			continue
+		}
 		d, err := loadDataset(cmd, scheme)
 		if err != nil {
 			item.Note = "获取行业数据失败：" + err.Error()
@@ -429,7 +620,12 @@ func runShow(cmd *cobra.Command, args []string) error {
 			result.Results = append(result.Results, item)
 			continue
 		}
-		a, err := d.Lookup(code, date)
+		var a classify.Assignment
+		if target.bond != nil {
+			a, err = d.LookupCBond(*target.bond, date)
+		} else {
+			a, err = d.Lookup(target.code, date)
+		}
 		switch {
 		case err == nil:
 			item.Assignment = &a
@@ -439,10 +635,11 @@ func runShow(cmd *cobra.Command, args []string) error {
 			if a.UnknownCode {
 				item.Note = "代码不在行业代码表里（代码表和归属文件可能不同步），没有名称"
 			}
-			if result.Name == "" {
+			if result.Name == "" && target.bond == nil {
 				result.Name = a.Name
 			}
-		case errors.Is(err, classify.ErrNotFound), errors.Is(err, classify.ErrBeforeSince):
+		case errors.Is(err, classify.ErrNotFound), errors.Is(err, classify.ErrBeforeSince),
+			errors.Is(err, classify.ErrNoUnderlying), errors.Is(err, classify.ErrNonAShareUnderlying):
 			item.Note = err.Error()
 		default:
 			return err
@@ -452,16 +649,22 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if failed == len(schemes) {
 		return errors.New(result.Results[0].Note)
 	}
-	if result.Name == "" {
+	if result.Name == "" && target.bond == nil {
 		if names, err := StockNames(cmd.Context()); err == nil {
-			result.Name = names[code]
+			result.Name = names[target.code]
 		}
 	}
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 		return utils.PrintJSON(cmd.OutOrStdout(), result)
 	}
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "%s %s  %s\n", result.ExCode, result.Name, result.Date)
+	if target.bond != nil {
+		b := *target.bond
+		fmt.Fprintf(out, "%s %s（%s，%s）  %s\n", result.ExCode, result.Name, b.TypeLabel(), result.Bond.Status, result.Date)
+		printShowBondHeader(out, b)
+	} else {
+		fmt.Fprintf(out, "%s %s  %s\n", result.ExCode, result.Name, result.Date)
+	}
 	rows := make([][]string, 0, len(result.Results))
 	for _, item := range result.Results {
 		if item.Assignment == nil {
@@ -484,6 +687,28 @@ func runShow(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func printShowBondHeader(out io.Writer, b eastmoney.ConvertibleBond) {
+	role := "正股"
+	if b.Exchangeable {
+		role = "标的股票"
+	}
+	parts := []string{}
+	stock := classify.UnderlyingDisplay(b)
+	if stock == "" {
+		stock = "-（缺少正股代码）"
+	}
+	parts = append(parts, role+"："+stock)
+	if b.ListingDate != "" {
+		parts = append(parts, "上市："+b.ListingDate)
+	}
+	if b.DelistDate != "" {
+		parts = append(parts, "退市："+b.DelistDate)
+	} else if b.Expired && b.ExpireDate != "" {
+		parts = append(parts, "到期："+b.ExpireDate)
+	}
+	fmt.Fprintln(out, strings.Join(parts, "  "))
+}
+
 // infoFetchTimeout 是 sec info 更新申万数据的最长时间：行业只是附加信息，网络慢时用本地旧数据，不拖住整个命令。
 // 申万两个文件正常几秒下载完。
 const infoFetchTimeout = 10 * time.Second
@@ -503,6 +728,53 @@ func SWAssignment(ctx context.Context, exCode string) (*classify.Assignment, err
 		return nil, err
 	}
 	a, err := d.Lookup(exCode, utils.ShanghaiToday().Format(time.DateOnly))
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// LookupCBond 在可转债与可交换债列表里查找证券，供 sec info 使用。未找到时返回 nil, nil。
+func LookupCBond(ctx context.Context, query string, explicitMarketOnly bool) (*eastmoney.ConvertibleBond, error) {
+	store, err := NewStore(false)
+	if err != nil {
+		return nil, err
+	}
+	store.FetchTimeout = infoFetchTimeout
+	list, err := store.LoadCBonds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		bond eastmoney.ConvertibleBond
+		ok   bool
+	)
+	if explicitMarketOnly {
+		bond, ok = list.FindByExCode(query)
+	} else {
+		bond, ok = list.Find(query)
+	}
+	if !ok {
+		return nil, nil
+	}
+	return &bond, nil
+}
+
+// CBondSWAssignment 返回可转债/可交换债对应正股今天的申万 2021 行业，供 sec info 使用。
+func CBondSWAssignment(ctx context.Context, bond eastmoney.ConvertibleBond) (*classify.Assignment, error) {
+	if _, err := classify.UnderlyingAShareCode(bond); err != nil {
+		return nil, err
+	}
+	store, err := NewStore(false)
+	if err != nil {
+		return nil, err
+	}
+	store.FetchTimeout = infoFetchTimeout
+	d, err := store.Load(ctx, classify.SW2021)
+	if err != nil {
+		return nil, err
+	}
+	a, err := d.LookupCBond(bond, utils.ShanghaiToday().Format(time.DateOnly))
 	if err != nil {
 		return nil, err
 	}

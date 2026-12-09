@@ -30,9 +30,10 @@
 | `search` | `results` | 每项 `code`、`ex_code`、`exchange`、`name`、`security_type`（`stock`、`fund` 或 `index`） |
 | `quote` | `results`、`notes` | 每项一只证券的行情，搜到同一只证券的关键字合并为一项，说明在 `notes`（没有时是空数组）；`nav` 为 `true` 时价格是基金单位净值，`time` 为空，开高低、`volume`、`amount` 为 `null` |
 | `info`（A 股、港股） | `ex_code`、`name`、`history_name`、`listing_date` 等公司字段 | 一个对象，不在 `results` 里；`description` 是公司简介，目前只有港股有；`sw_industry` 是 A 股今天的申万 2021 行业（`levels` 从一级到三级），港股或查询失败时为 `null`，失败原因在 `sw_industry_note` |
+| `info`（可转债、可交换债） | `ex_code`、`code`、`name`、`exchangeable`、`status`、`listing_date`、`delist_date`、`stock_ex_code`、`stock_name`、`sw_industry` 等 | 一个对象；`sw_industry` 为正股（可交换债为标的股票）今天的申万 2021 行业，无法查到时为 `null`，原因在 `sw_industry_note` |
 | `industry list` | `scheme`、`version`、`source`、`data_date`、`since`、`results` | 每项 `code`、`name`、`level`、`parent_code` |
-| `industry members` | `scheme`、`date`、`industry`、`path`、`excluded`、`note`、`results` | 每项 `security`、`ex_code`、`name`、`code`、`industry_name`、`start_date`；申万查询今天时，快照之前就有记录的股票有 `listed` |
-| `industry show` | `security`、`ex_code`、`name`、`date`、`results` | 每项一套口径：`assignment` 没有归属时为 `null`，原因在 `note`；`assignment.legacy` 是申万旧版代码，`assignment.unknown_code` 是代码表里没有的代码 |
+| `industry members` | `scheme`、`date`、`industry`、`path`、`excluded`、`include_cb`、`bond_count`、`note`、`results` | 每项 `security`、`ex_code`、`name`、`code`、`industry_name`、`start_date`；申万查询今天时，快照之前就有记录的股票有 `listed`；加 `--include-cb` 时额外输出 `type`（`stock`/`cb`/`eb`）、`private`、`underlying`、`underlying_name`、`listing_date`、`delist_date` |
+| `industry show` | `security`、`ex_code`、`name`、`date`、`bond`、`results` | 查可转债/可交换债时带 `bond`（类型、状态、上市/退市日期、正股）；`results` 每项一套口径：`assignment` 没有归属时为 `null`，原因在 `note`；`assignment.legacy` 是申万旧版代码，`assignment.unknown_code` 是代码表里没有的代码 |
 | `info`（基金） | `ex_code`、`name`、`full_name`、`type`、`nav`、`returns` 等 | 一个对象，见[基础信息文档](basic.md#基金)；货币基金的 `nav` 等为 `null`，用 `yield_10k`、`yield_7d` |
 | `info`（美股） | `ex_code`、`ticker`、`company`、`quote` | `company` 或 `quote` 取不到时为 `null` |
 | `kline`、`quote-history` | `ex_code`、`name`、`freq`、`fq`、`source_note`、`results` | `results` 每项一根 K 线 |

@@ -2,10 +2,14 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
 
+	"github.com/alwqx/sec/classify"
+	"github.com/alwqx/sec/cmd/industry"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
@@ -90,6 +94,19 @@ func TestSearchJSON(t *testing.T) {
 
 // 找不到证券或上游失败时 stdout 为空，退出码由错误决定。
 func TestJSONErrorsLeaveStdoutEmpty(t *testing.T) {
+	// 隔离可转债本地存储，避免测试访问宿主机 ~/.sec/classify 或发起未 mock 的东财请求。
+	oldStore := industry.NewStore
+	t.Cleanup(func() { industry.NewStore = oldStore })
+	cbDir := t.TempDir()
+	industry.NewStore = func(refresh bool) (*classify.Store, error) {
+		return &classify.Store{
+			Dir: cbDir, Refresh: refresh,
+			FetchCBonds: func(context.Context) ([]eastmoney.ConvertibleBond, error) {
+				return []eastmoney.ConvertibleBond{{Code: "113050", ExCode: "SH113050", Name: "南银转债"}}, nil
+			},
+		}, nil
+	}
+
 	for _, args := range [][]string{
 		{"info", "x", "--json"}, {"quote-history", "x", "--json"}, {"kline", "x", "--json"}, {"financials", "x", "--json"},
 		{"valuation", "x", "--json"}, {"insider", "x", "--json"}, {"announcements", "x", "--json"},

@@ -10,9 +10,11 @@ import (
 
 	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/provider/csindex"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/swsresearch"
 	"github.com/alwqx/sec/utils"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/h2non/gock.v1"
 )
 
 func day(text string) time.Time {
@@ -21,8 +23,10 @@ func day(text string) time.Time {
 }
 
 type fakeUpstream struct {
-	csiErr   error
-	csiCalls int
+	csiErr     error
+	csiCalls   int
+	cbondErr   error
+	cbondCalls int
 }
 
 // useFakeStore 让命令读写临时目录，并用固定数据代替官网。
@@ -61,6 +65,39 @@ func useFakeStore(t *testing.T, up *fakeUpstream) {
 						Csrc1stCode: "C", Csrc1stName: "制造业", Csrc2ndCode: "39", Csrc2ndName: "计算机、通信和其他电子设备制造业"}
 				}
 				return []csindex.Classification{row("600584", "长电科技"), row("688981", "中芯国际")}, nil
+			},
+			FetchCBonds: func(context.Context) ([]eastmoney.ConvertibleBond, error) {
+				up.cbondCalls++
+				if up.cbondErr != nil {
+					return nil, up.cbondErr
+				}
+				return []eastmoney.ConvertibleBond{
+					{
+						Code: "113600", ExCode: "SH113600", Name: "长电转债", BondType: "可转债-普通可转债",
+						StockCode: "600584", StockExCode: "SH600584", StockName: "长电科技",
+						ListingDate: "2023-06-01",
+					},
+					{
+						Code: "110059", ExCode: "SH110059", Name: "长电旧债", BondType: "可转债-普通可转债",
+						StockCode: "600584", StockExCode: "SH600584", StockName: "长电科技",
+						ListingDate: "2020-01-01", DelistDate: "2024-01-01", Expired: true,
+					},
+					{
+						Code: "132026", ExCode: "SH132026", Name: "中芯EB", BondType: "可交换债券-普通可交换债",
+						Exchangeable: true, Issuer: "某股东集团",
+						StockCode: "688981", StockExCode: "", StockName: "中芯国际", // StockExCode 为空时退回 StockCode
+						ListingDate: "2022-08-01",
+					},
+					{
+						Code: "125302", ExCode: "SZ125302", Name: "无正股转债", BondType: "可转债-普通可转债",
+						ListingDate: "2019-01-01", DelistDate: "2023-01-01", Expired: true,
+					},
+					{
+						Code: "404001", ExCode: "NQ404001", Name: "退市转债NQ", BondType: "可转债-普通可转债",
+						StockCode: "400194", StockExCode: "NQ400194", StockName: "R退股1",
+						ListingDate: "2023-09-18", DelistDate: "2024-08-20", Expired: true,
+					},
+				}, nil
 			},
 		}, nil
 	}
@@ -284,4 +321,116 @@ func TestShowUnknownCode(t *testing.T) {
 	out, err := run(t, "show", "600000", "-s", "sw")
 	require.NoError(t, err)
 	require.Contains(t, out, "未知代码")
+}
+
+func TestShowCBond(t *testing.T) {
+	defer gock.Off()
+	up := &fakeUpstream{}
+	useFakeStore(t, up)
+
+	// 1. 在市可交换债：按标的股票查询三套口径。
+	data := runJSON(t, "show", "132026")
+	require.Equal(t, "SH132026", data["ex_code"])
+	require.Equal(t, "中芯EB", data["name"])
+	bond := data["bond"].(map[string]any)
+	require.Equal(t, true, bond["exchangeable"])
+	require.Equal(t, "在市", bond["status"])
+	require.Equal(t, "SH688981", bond["stock_ex_code"])
+	results := data["results"].([]any)
+	require.Equal(t, "270101", results[0].(map[string]any)["assignment"].(map[string]any)["code"])
+	require.Equal(t, "45301030", results[1].(map[string]any)["assignment"].(map[string]any)["code"])
+
+	out, err := run(t, "show", "132026", "-s", "sw")
+	require.NoError(t, err)
+	require.Contains(t, out, "中芯EB（可交换债，在市）")
+	require.Contains(t, out, "标的股票：SH688981 中芯国际")
+	require.Contains(t, out, "电子 > 半导体 > 分立器件")
+
+	// 2. 已退市转债：查今天显示已退市，仍返回正股当前行业；查历史日期按当时正股行业与存续状态返回。
+	data = runJSON(t, "show", "110059", "-s", "sw")
+	require.Equal(t, "已退市", data["bond"].(map[string]any)["status"])
+	require.Equal(t, "270101", data["results"].([]any)[0].(map[string]any)["assignment"].(map[string]any)["code"])
+
+	data = runJSON(t, "show", "110059", "--date", "20221231", "-s", "sw")
+	require.Equal(t, "在市", data["bond"].(map[string]any)["status"])
+	require.Equal(t, "270102", data["results"].([]any)[0].(map[string]any)["assignment"].(map[string]any)["code"], "2022-12-31 时正股在半导体材料")
+
+	// 3. 按简称查询（新浪搜索无 A 股结果时回退到可转债列表）。
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Reply(200).BodyString(`var suggestvalue="";`)
+	data = runJSON(t, "show", "中芯EB", "-s", "sw")
+	require.Equal(t, "SH132026", data["ex_code"])
+
+	// 4. 缺少正股代码或非 A 股正股时，不拉取行业数据并明确说明原因。
+	csiBefore := up.csiCalls
+	data = runJSON(t, "show", "125302")
+	item := data["results"].([]any)[0].(map[string]any)
+	require.Nil(t, item["assignment"])
+	require.Contains(t, item["note"], "缺少正股代码")
+	require.Equal(t, csiBefore, up.csiCalls, "缺少正股代码时不必拉取中证数据")
+
+	data = runJSON(t, "show", "404001")
+	item = data["results"].([]any)[0].(map[string]any)
+	require.Nil(t, item["assignment"])
+	require.Contains(t, item["note"], "不是沪深北 A 股")
+
+	// 5. 不存在的可转债代码报错。
+	_, err = run(t, "show", "119999")
+	require.ErrorContains(t, err, "未找到可转债或可交换债")
+
+	// 6. 按简称查询时若可转债列表加载失败，不静默吞错。
+	useFakeStore(t, &fakeUpstream{cbondErr: errors.New("东财不可达")})
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Reply(200).BodyString(`var suggestvalue="";`)
+	_, err = run(t, "show", "南银转债")
+	require.ErrorContains(t, err, "获取可转债列表失败")
+	require.ErrorContains(t, err, "东财不可达")
+}
+
+func TestMembersIncludeCB(t *testing.T) {
+	useFakeStore(t, &fakeUpstream{})
+
+	// 不加 --include-cb 时输出不含可转债，也不带 include_cb/bond_count。
+	plain := runJSON(t, "members", "半导体")
+	require.Nil(t, plain["include_cb"])
+	require.Nil(t, plain["bond_count"])
+	require.Len(t, plain["results"], 3)
+
+	// 加 --include-cb：包含在市的长电转债和可交换债中芯EB，不含已退市的长电旧债。
+	data := runJSON(t, "members", "半导体", "--include-cb")
+	require.Equal(t, true, data["include_cb"])
+	require.Equal(t, 2.0, data["bond_count"])
+	results := data["results"].([]any)
+	require.Len(t, results, 5, "3 只股票 + 2 只在市转债/可交换债")
+	require.Equal(t, "stock", results[0].(map[string]any)["type"])
+	cb := results[3].(map[string]any)
+	require.Equal(t, "SH113600", cb["ex_code"])
+	require.Equal(t, "cb", cb["type"])
+	require.Equal(t, "SH600584", cb["underlying"])
+	require.Equal(t, true, cb["listed"])
+	eb := results[4].(map[string]any)
+	require.Equal(t, "SH132026", eb["ex_code"])
+	require.Equal(t, "eb", eb["type"])
+	require.Equal(t, "SH688981", eb["underlying"])
+
+	// --include-cb --all：同时保留已退市的长电旧债，且 listed 为 false。
+	allData := runJSON(t, "members", "半导体", "--include-cb", "--all")
+	require.Equal(t, 3.0, allData["bond_count"])
+	allResults := allData["results"].([]any)
+	delistedBond := allResults[4].(map[string]any)
+	require.Equal(t, "SH110059", delistedBond["ex_code"])
+	require.Equal(t, false, delistedBond["listed"])
+
+	// 按历史日期查询：2022-12-31 时 600584 在半导体材料，只有长电旧债在市（长电转债尚未上市）。
+	hist := runJSON(t, "members", "半导体材料", "--date", "20221231", "--include-cb")
+	require.Equal(t, 1.0, hist["bond_count"])
+	histResults := hist["results"].([]any)
+	require.Len(t, histResults, 2, "600584 + SH110059")
+	require.Equal(t, "SH110059", histResults[1].(map[string]any)["ex_code"])
+
+	// 文本输出带类型列和正股列。
+	out, err := run(t, "members", "半导体", "--include-cb")
+	require.NoError(t, err)
+	require.Contains(t, out, "股票 3 只，可转债/可交换债 2 只")
+	require.Contains(t, out, "可转债")
+	require.Contains(t, out, "可交换债")
+	require.Contains(t, out, "SH688981 中芯国际")
 }
