@@ -7,6 +7,7 @@
 //     end_date 为空表示至今仍有效。
 //
 // 目前的口径：申万 2021（sw2021，三级）、中证行业（csi，四级）、证监会行业（csrc，门类和大类）。
+// 跨市场比较用 GICS 一级（gics.go）：美股 SIC、港股东方财富所属行业和申万、中证一级经静态映射表换算。
 // 回测和历史聚类要按当时的归属取数（Lookup、Members 的 date 参数），不能用最新分类回填历史。
 package classify
 
@@ -39,6 +40,12 @@ func (s Scheme) Label() string {
 		return "中证"
 	case CSRC:
 		return "证监会"
+	case GICS:
+		return "GICS一级"
+	case SIC:
+		return "SIC"
+	case HK:
+		return "东财港股行业"
 	}
 	return string(s)
 }
@@ -52,8 +59,10 @@ func ParseScheme(text string) (Scheme, error) {
 		return CSI, nil
 	case "csrc", "证监会":
 		return CSRC, nil
+	case "gics":
+		return GICS, nil
 	}
-	return "", fmt.Errorf("不支持的分类口径 %q，可选 sw、csi、csrc", text)
+	return "", fmt.Errorf("不支持的分类口径 %q，可选 sw、csi、csrc、gics", text)
 }
 
 // Industry 是分类表的一行。ParentCode 为空表示一级行业。

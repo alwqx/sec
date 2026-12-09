@@ -5,13 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/provider/csindex"
 	"github.com/alwqx/sec/provider/eastmoney"
+	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/provider/swsresearch"
+	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
@@ -27,14 +30,40 @@ type fakeUpstream struct {
 	csiCalls   int
 	cbondErr   error
 	cbondCalls int
+	usCalls    int
 }
 
 // useFakeStore 让命令读写临时目录，并用固定数据代替官网。
 func useFakeStore(t *testing.T, up *fakeUpstream) {
 	t.Helper()
 	dir := t.TempDir()
-	oldStore, oldNames := NewStore, StockNames
-	t.Cleanup(func() { NewStore, StockNames = oldStore, oldNames })
+	oldStore, oldNames, oldUS, oldResolve := NewStore, StockNames, NewUSFetcher, Resolve
+	t.Cleanup(func() { NewStore, StockNames, NewUSFetcher, Resolve = oldStore, oldNames, oldUS, oldResolve })
+	NewUSFetcher = func(context.Context) classify.USFetcher {
+		return func(_ context.Context, ticker string) (classify.USCompany, error) {
+			up.usCalls++
+			switch ticker {
+			case "AAPL":
+				return classify.USCompany{CIK: 320193, Name: "Apple Inc.", SIC: "3571", SICDescription: "Electronic Computers"}, nil
+			case "MSFT":
+				return classify.USCompany{CIK: 789019, Name: "MICROSOFT CORP", SIC: "7372", SICDescription: "Services-Prepackaged Software"}, nil
+			case "SPAC":
+				return classify.USCompany{CIK: 1, Name: "Blank Check Corp", SIC: "6770", SICDescription: "Blank Checks"}, nil
+			}
+			return classify.USCompany{}, fmt.Errorf("%w：%s", classify.ErrUSNotFound, ticker)
+		}
+	}
+	Resolve = func(_ context.Context, key string) ([]*sina.BasicSecurity, error) {
+		switch key {
+		case "AAPL", "苹果":
+			return []*sina.BasicSecurity{{ExCode: "$aapl", Name: "苹果", SecurityType: types.SecurityTypeStock}}, nil
+		case "SPAC":
+			return []*sina.BasicSecurity{{ExCode: "$spac", Name: "", SecurityType: types.SecurityTypeStock}}, nil
+		case "腾讯控股":
+			return []*sina.BasicSecurity{{ExCode: "hk00700", Name: "腾讯控股", SecurityType: types.SecurityTypeStock}}, nil
+		}
+		return nil, nil
+	}
 	NewStore = func(refresh bool) (*classify.Store, error) {
 		return &classify.Store{
 			Dir: dir, Refresh: refresh,
@@ -65,6 +94,13 @@ func useFakeStore(t *testing.T, up *fakeUpstream) {
 						Csrc1stCode: "C", Csrc1stName: "制造业", Csrc2ndCode: "39", Csrc2ndName: "计算机、通信和其他电子设备制造业"}
 				}
 				return []csindex.Classification{row("600584", "长电科技"), row("688981", "中芯国际")}, nil
+			},
+			FetchHK: func(context.Context) ([]eastmoney.HKIndustry, error) {
+				return []eastmoney.HKIndustry{
+					{Code: "00700", Name: "腾讯控股", Industry: "软件服务"},
+					{Code: "00981", Name: "中芯国际", Industry: "半导体"},
+					{Code: "00005", Name: "汇丰控股", Industry: "银行"},
+				}, nil
 			},
 			FetchCBonds: func(context.Context) ([]eastmoney.ConvertibleBond, error) {
 				up.cbondCalls++
@@ -143,8 +179,11 @@ func TestList(t *testing.T) {
 	require.Contains(t, out, "电子 > 半导体")
 	_, err = run(t, "list", "-l", "4")
 	require.ErrorContains(t, err, "只有 3 级")
-	_, err = run(t, "list", "-s", "gics")
+	_, err = run(t, "list", "-s", "xyz")
 	require.ErrorContains(t, err, "不支持的分类口径")
+	data = runJSON(t, "list", "-s", "gics")
+	require.Len(t, data["results"], 11)
+	require.Equal(t, "Energy", data["results"].([]any)[0].(map[string]any)["en_name"])
 }
 
 func TestMembersToday(t *testing.T) {
@@ -217,7 +256,11 @@ func TestShow(t *testing.T) {
 	data := runJSON(t, "show", "SH600584")
 	require.Equal(t, "长电科技", data["name"])
 	results := data["results"].([]any)
-	require.Len(t, results, 3)
+	require.Len(t, results, 4)
+	gics := results[3].(map[string]any)
+	require.Equal(t, "gics", gics["scheme"])
+	require.Equal(t, "45", gics["assignment"].(map[string]any)["code"])
+	require.Equal(t, "sw2021", gics["gics"].(map[string]any)["from"])
 	sw := results[0].(map[string]any)["assignment"].(map[string]any)
 	require.Equal(t, "270101", sw["code"])
 	require.Equal(t, "2023-01-01", sw["start_date"])
@@ -433,4 +476,144 @@ func TestMembersIncludeCB(t *testing.T) {
 	require.Contains(t, out, "可转债")
 	require.Contains(t, out, "可交换债")
 	require.Contains(t, out, "SH688981 中芯国际")
+}
+
+func TestShowForeign(t *testing.T) {
+	up := &fakeUpstream{}
+	useFakeStore(t, up)
+	data := runJSON(t, "show", "AAPL")
+	require.Equal(t, "us", data["market"])
+	require.Equal(t, "AAPL", data["ex_code"])
+	require.Equal(t, "苹果", data["name"])
+	require.Equal(t, "3571", data["sic"])
+	gics := data["gics"].(map[string]any)
+	require.Equal(t, "45", gics["sector"].(map[string]any)["code"])
+	require.Equal(t, "sic", gics["from"])
+
+	// 第二次读缓存，不再访问 SEC。
+	out, err := run(t, "show", "苹果")
+	require.NoError(t, err)
+	require.Equal(t, 1, up.usCalls)
+	require.Contains(t, out, "3571 Electronic Computers")
+	require.Contains(t, out, "45 信息技术（Information Technology）")
+
+	// 空白支票公司没有对应的板块。
+	data = runJSON(t, "show", "SPAC")
+	require.Nil(t, data["gics"])
+	require.Contains(t, data["note"], "没有对应的 GICS 一级板块")
+	require.Equal(t, "Blank Check Corp", data["name"])
+
+	data = runJSON(t, "show", "700")
+	require.Equal(t, "hk", data["market"])
+	require.Equal(t, "HK00700", data["ex_code"])
+	require.Equal(t, "软件服务", data["industry"])
+	require.Equal(t, "45", data["gics"].(map[string]any)["sector"].(map[string]any)["code"])
+	data = runJSON(t, "show", "腾讯控股")
+	require.Equal(t, "HK00700", data["ex_code"])
+	_, err = run(t, "show", "09999")
+	require.ErrorContains(t, err, "没有 HK09999 的所属行业")
+
+	// A 股只查 GICS 时只输出 GICS 一级这一项。
+	data = runJSON(t, "show", "600584", "-s", "gics")
+	results := data["results"].([]any)
+	require.Len(t, results, 1)
+	require.Equal(t, "45", results[0].(map[string]any)["assignment"].(map[string]any)["code"])
+}
+
+func TestMembersGICS(t *testing.T) {
+	up := &fakeUpstream{}
+	useFakeStore(t, up)
+	// 还没有美股缓存时提示怎么补上。
+	out, err := run(t, "members", "信息技术", "-s", "gics", "--market", "us")
+	require.NoError(t, err)
+	require.Contains(t, out, "本地还没有美股 SIC 缓存，没有列出美股：用 --us")
+
+	data := runJSON(t, "members", "信息技术", "-s", "gics", "--us", "AAPL,MSFT,NOPE")
+	require.Equal(t, "45", data["sector"].(map[string]any)["code"])
+	counts := data["counts"].(map[string]any)
+	require.Equal(t, 3.0, counts["a"], "600584、688981 和今天进入申万的新股，600171 已退市被排除")
+	require.Equal(t, 2.0, counts["hk"], "腾讯（软件服务）、中芯（半导体）")
+	require.Equal(t, 2.0, counts["us"])
+	results := data["results"].([]any)
+	require.Len(t, results, 7)
+	first := results[0].(map[string]any)
+	require.Equal(t, "a", first["market"])
+	require.Equal(t, "SH600584", first["ex_code"])
+	require.Contains(t, first["source"], "申万2021 电子 > 半导体")
+	last := results[6].(map[string]any)
+	require.Equal(t, "MSFT", last["ex_code"])
+	require.Equal(t, "7372", last["source_code"])
+	require.Contains(t, data["notes"], "美股 NOPE 查询 SIC 失败：SEC EDGAR 没有这个股票代码：NOPE")
+
+	// 查不到的代码不算进缓存的股票列表，也不再提示失败。
+	data = runJSON(t, "members", "45", "-s", "gics", "--market", "us")
+	require.NotContains(t, fmt.Sprint(data["notes"]), "NOPE")
+
+	// 美股范围是本地缓存：不加 --us 也能列出，且不再访问 SEC。
+	calls := up.usCalls
+	data = runJSON(t, "members", "45", "-s", "gics", "--market", "us")
+	require.Equal(t, 2.0, data["counts"].(map[string]any)["us"])
+	require.Equal(t, calls, up.usCalls)
+
+	// 中证口径、其他板块、文本输出。
+	data = runJSON(t, "members", "Information Technology", "-s", "gics", "--market", "a", "--a-scheme", "csi")
+	require.Equal(t, 2.0, data["counts"].(map[string]any)["a"])
+	data = runJSON(t, "members", "金融", "-s", "gics", "--market", "hk,us")
+	require.Equal(t, 1.0, data["counts"].(map[string]any)["hk"])
+	require.Equal(t, 0.0, data["counts"].(map[string]any)["us"])
+	out, err = run(t, "members", "信息技术", "-s", "gics")
+	require.NoError(t, err)
+	require.Contains(t, out, "GICS 一级 45 信息技术（Information Technology）")
+	require.Contains(t, out, "腾讯控股")
+	require.Contains(t, out, "Apple Inc.")
+
+	_, err = run(t, "members", "信息技术", "-s", "gics", "--market", "jp")
+	require.ErrorContains(t, err, "--market 只支持")
+	_, err = run(t, "members", "信息技术", "-s", "gics", "--a-scheme", "csrc")
+	require.ErrorContains(t, err, "--a-scheme 只支持")
+	_, err = run(t, "members", "科技", "-s", "gics")
+	require.ErrorContains(t, err, "GICS 一级里没有")
+}
+
+func TestClassifyCrossBorderETF(t *testing.T) {
+	up := &fakeUpstream{}
+	useFakeStore(t, up)
+	oldHoldings := FetchFundHoldings
+	t.Cleanup(func() { FetchFundHoldings = oldHoldings })
+	FetchFundHoldings = func(_ context.Context, code string) (*eastmoney.FundHoldingsReport, error) {
+		return &eastmoney.FundHoldingsReport{Code: code, ReportDate: "2026-06-30", Full: true, Holdings: []eastmoney.FundHolding{
+			{Code: "AAPL", Name: "苹果", Weight: 40}, {Code: "MSFT", Name: "微软", Weight: 30},
+			{Code: "00005", Name: "汇丰控股", Weight: 20}, {Code: "NOPE", Name: "查不到", Weight: 10},
+		}}, nil
+	}
+	res := ClassifyETF(context.Background(), classify.ETFInput{Code: "513100", Name: "纳指ETF", Type: "指数型-海外股票", Tracking: "纳斯达克100指数", Listed: true})
+	require.NotNil(t, res)
+	require.Equal(t, classify.ETFCategoryCrossBorder, res.Category)
+	exp := res.Exposure
+	require.NotNil(t, exp)
+	require.Equal(t, classify.GICS, exp.Scheme)
+	require.Equal(t, "信息技术", exp.PrimaryL1)
+	require.Equal(t, 90.0, exp.CoveredWeight)
+	require.Equal(t, 1, exp.UnmatchedCount)
+	require.Contains(t, exp.Note, "1 只美股持仓（占净值 10.00%）在 SEC EDGAR 查不到 SIC")
+	require.Equal(t, "金融", exp.Level1[1].Name)
+
+	// 查不到的代码已负缓存，第二次不再访问 SEC。
+	calls := up.usCalls
+	res = ClassifyETF(context.Background(), classify.ETFInput{Code: "513100", Name: "纳指ETF", Type: "指数型-海外股票", Tracking: "纳斯达克100指数", Listed: true})
+	require.Equal(t, calls, up.usCalls)
+	require.Contains(t, res.Exposure.Note, "查不到 SIC")
+
+	// 超时没来得及查询的持仓写明占净值的比例。
+	oldBudget := usLookupBudget
+	t.Cleanup(func() { usLookupBudget = oldBudget })
+	usLookupBudget = 0
+	FetchFundHoldings = func(_ context.Context, code string) (*eastmoney.FundHoldingsReport, error) {
+		return &eastmoney.FundHoldingsReport{Code: code, ReportDate: "2026-06-30", Full: true, Holdings: []eastmoney.FundHolding{
+			{Code: "AAPL", Name: "苹果", Weight: 40}, {Code: "AMZN", Name: "亚马逊", Weight: 15}, {Code: "TSLA", Name: "特斯拉", Weight: 5},
+		}}, nil
+	}
+	res = ClassifyETF(context.Background(), classify.ETFInput{Code: "513100", Name: "纳指ETF", Type: "指数型-海外股票", Tracking: "纳斯达克100指数", Listed: true})
+	require.Contains(t, res.Exposure.Note, "2 只美股持仓（占净值 20.00%）在 0s 内没来得及查询 SIC")
+	require.Contains(t, res.Exposure.Note, "头部板块可能偏高")
 }

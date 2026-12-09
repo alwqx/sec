@@ -62,7 +62,7 @@ sec quote-history 600036 --freq week --json
 | `annual-report`                   | 年报 PDF 下载                                | 研究 → 财报               | 已有，Desktop 另含半年报和季报                                                 |
 | `valuation`                       | 估值指标、历史分位、同行业对比、股息率与 DCF | 研究 → 估值               | 已有；沪深北 A 股、港股（PE、PB、股息率历史分位）和美股（SEC XBRL），港股和美股无同行业对比 |
 | `strategy ma / macd / rsi / boll` | 技术分析信号（计算）                         | 研究 → 技术分析           | 已有；默认前复权，`sec strategy` 不复权（`--backtest` 时等比前复权）；两端都可回测 |
-| `industry list / members / show`  | A 股与可转债/可交换债行业分类（申万 2021、中证、证监会），按日期查询归属和成分（`--include-cb` 包含转债），见[行业分类](industry.md) | 研究 → 概览 | 规划；CLI 已有，`info` 显示申万一级至三级行业 |
+| `industry list / members / show`  | A 股与可转债/可交换债行业分类（申万 2021、中证、证监会），按日期查询归属和成分（`--include-cb` 包含转债）；`-s gics` 按 GICS 一级把 A 股、港股、美股一起比较，见[行业分类](industry.md) | 研究 → 概览 | 规划；CLI 已有，`info` 显示申万一级至三级行业和 GICS 一级 |
 
 ## 公告与 IPO
 

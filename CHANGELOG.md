@@ -36,6 +36,14 @@
 32. Fetch disclosed ETF stock holdings from East Money (`fundf10.eastmoney.com/FundArchivesDatas.aspx?type=jjcc`), preferring full semi-annual/annual holdings when available and falling back to latest quarterly top-10 holdings for newly listed funds.
 33. Classify exchange-traded ETFs in `classify` into seven categories (`broad`, `industry`, `theme`, `cross_border`, `bond`, `commodity`, `money`) via rules plus a small manual override table, compute holdings-weighted Shenwan 2021 level-1 and level-2 exposure vectors (labeling the primary industry when normalized weight exceeds 50%, otherwise multi-industry, with report period and weight coverage), and fall back to tracking-index inference when holdings are unavailable.
 34. Show ETF category labels, primary industry, and top Shenwan level-1/level-2 industry exposures in `sec info` for ETFs (with full exposure vectors under `etf` in `--json`), while tagging cross-border ETFs without A-share industry exposure.
+35. Add a self-maintained static mapping in `classify` from SEC SIC codes to the 11 GICS sectors (4-digit exceptions over defaults for all 83 SIC major groups, including semiconductor equipment 3559 and laboratory analytical instruments 3826), returning `ErrUnmappedSIC` for public administration, nonclassifiable codes and blank-check companies; no MSCI/S&P constituent data is used.
+36. Map Shenwan 2021 level-1 industries (with level-2/3 exceptions such as communication equipment, paper and supermarkets) and CSI level-1 industries to GICS sectors.
+37. Map the 31 East Money Hong Kong `BELONG_INDUSTRY` values to GICS sectors, fetching all Hong Kong industries in bulk from `RPT_HKF10_INFO_ORGPROFILE` into `~/.sec/classify/hk.json` with a 7-day refresh.
+38. Cache US SIC codes looked up from SEC EDGAR in `~/.sec/classify/us_sic.json` (90-day refresh, merged under a file lock), with ordered lookups that stop at a deadline and fall back to stale entries; tickers EDGAR does not know are cached as not found for 7 days so they no longer eat into the lookup budget.
+39. Support US and Hong Kong stocks in `sec industry show` (SIC or Hong Kong industry plus GICS sector), add a GICS row for A shares, and add `-s gics` to `sec industry list` and `sec industry members` to list A shares, Hong Kong stocks and cached US stocks by GICS sector with `--market`, `--a-scheme` and `--us`.
+40. Show the GICS sector in `sec info` for A shares, Hong Kong and US stocks and add `gics` to their JSON output.
+41. Compute holdings-weighted GICS sector exposure for cross-border ETFs in `sec info`, mapping US, Hong Kong and A-share holdings separately and spending at most 30 seconds on uncached SEC lookups; the note states the net-asset weight of holdings that were skipped or not found.
+42. Document the GICS mappings, their limits, the cross-market data sources and an assessment of US valuation peers in `docs/industry.md` and `docs/data-sources.md`.
 
 ### v0.4.9
 

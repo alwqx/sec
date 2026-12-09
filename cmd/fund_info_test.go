@@ -106,6 +106,26 @@ func TestPrintFundInfoETF(t *testing.T) {
 	})
 	require.Contains(t, out.String(), "ETF类型\t跨境")
 	require.Contains(t, out.String(), "行业暴露\t跨境 ETF 暂不计算 A 股行业暴露")
+
+	// 跨境 ETF 的 GICS 一级暴露
+	out.Reset()
+	printFundInfo(&out, &fund.Info{
+		ExCode: "OF513100", Name: "纳指ETF国泰",
+		ETF: &classify.ETFClassification{
+			Category:      classify.ETFCategoryCrossBorder,
+			CategoryLabel: "跨境",
+			Exposure: &classify.ETFIndustryExposure{
+				Scheme: classify.GICS, Source: classify.ETFExposureHoldings, ReportDate: "2026-06-30", ReportScope: classify.ETFReportScopeFull,
+				TotalWeight: 99.5, CoveredWeight: 97.2, UnmatchedCount: 2, PrimaryL1: "信息技术",
+				Level1: []classify.IndustryExposure{{Code: "45", Name: "信息技术", Weight: 62.1}, {Code: "25", Name: "可选消费", Weight: 15.3}},
+				Note:   "2 只持仓股票未查到行业（占净值 2.30%）",
+			},
+		},
+	})
+	require.Contains(t, out.String(), "主行业\t信息技术（持仓加权，2026-06-30 全部持仓，覆盖权重 97.20%/披露 99.50%，2 只未匹配）")
+	require.Contains(t, out.String(), "GICS一级暴露\t信息技术 62.1%  可选消费 15.3%")
+	require.Contains(t, out.String(), "暴露说明\t2 只持仓股票未查到行业")
+	require.NotContains(t, out.String(), "申万一级暴露")
 }
 
 func TestFundInfoHandlerETFJSON(t *testing.T) {

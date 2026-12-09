@@ -41,6 +41,9 @@ type Store struct {
 	FetchSW     func(ctx context.Context) ([]swsresearch.Industry, []swsresearch.Assignment, error)
 	FetchCSI    func(ctx context.Context) ([]csindex.Classification, error)
 	FetchCBonds func(ctx context.Context) ([]eastmoney.ConvertibleBond, error)
+	FetchHK     func(ctx context.Context) ([]eastmoney.HKIndustry, error)
+	// FetchUS 按股票代码查询美股 SIC（SEC EDGAR），为 nil 时只用本地缓存。需要 SEC 联系邮箱，由命令层设置。
+	FetchUS USFetcher
 	// FetchTimeout 大于 0 时限制从上游取数的时间，超时后和其他失败一样退回本地旧数据。
 	// 行业只是附加信息的命令（sec info）用它避免网络慢时拖住整个命令。
 	FetchTimeout time.Duration
@@ -50,6 +53,7 @@ type Store struct {
 	// 同一条命令先后读两套口径时不会重复取数。
 	refreshed       map[Scheme]bool
 	refreshedCBonds bool
+	refreshedHK     bool
 }
 
 // DefaultDir 返回 ~/.sec/classify，不存在时创建。

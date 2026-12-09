@@ -75,6 +75,9 @@
 | 证监会行业分类标准本身 | 证监会《上市公司行业统计分类与代码》（JR/T 0020-2024） | — | 行业标准，公开发布 | 标准文本可以引用；具体公司的归属结果来自中证官网，按中证的条款处理 |
 | 可转债与可交换债列表及正股映射 | 东方财富数据中心 `datacenter-web.eastmoney.com`（`RPT_BOND_BS_INFO`、`RPT_BOND_CB_CLAUSE`） | 公开数据接口分页查询，免注册 | 与现有东方财富 K 线、财报一致，无再分发授权 | **不能**。由用户本机实时拉取并缓存在 `~/.sec/classify/cbonds.json` |
 | 基金股票持仓明细（ETF 行业暴露） | 天天基金 `fundf10.eastmoney.com`（`FundArchivesDatas.aspx?type=jjcc`） | 公开网页数据接口，免注册（需带 `Referer`） | 与现有天天基金档案 `jbgk_*.html` 一致，无再分发授权 | **不能**。仅在用户查询 ETF 时本机实时请求，不随仓库分发 |
+| 美股 SIC 代码 | SEC EDGAR `data.sec.gov/submissions/CIK##########.json` 的 `sic`、`sicDescription` | 公开 API，User-Agent 写明联系邮箱，每秒不超过 10 个请求 | 美国政府公开数据，SEC 只要求遵守访问频率和身份声明 | 数据本身可以使用；仍按需在本机查询，缓存在 `~/.sec/classify/us_sic.json`，不随仓库分发 |
+| 港股所属行业 | 东方财富数据中心 `RPT_HKF10_INFO_ORGPROFILE` 的 `BELONG_INDUSTRY` | 公开数据接口分页查询（约 14 页），免注册 | 与现有东方财富港股 F10 一致，无再分发授权 | **不能**。本机拉取并缓存在 `~/.sec/classify/hk.json` |
+| SIC / 申万 / 中证 / 港股行业 → GICS 一级的映射表 | 本项目自己维护（`classify/gics.go`） | — | 只用 GICS 公开的 11 个板块名称和代码作为标签，不使用 MSCI、标普的 GICS 成分或归属数据 | **可以**，映射表是本项目的代码 |
 
 依据和取舍：
 

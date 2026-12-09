@@ -747,7 +747,8 @@ func (c ETFCategory) NeedsAShareExposure() bool {
 	return c == ETFCategoryBroad || c == ETFCategoryIndustry || c == ETFCategoryTheme
 }
 
-// ClassifyETF 组合类型标签、持仓加权行业暴露和指数推断兜底，生成完整的 ETF 分类结果。
+// ClassifyETF 组合类型标签、持仓加权行业暴露和指数推断兜底，生成完整的 ETF 分类结果。跨境 ETF 只打标签，
+// 它的 GICS 一级暴露由 ClassifyCrossBorderETF 计算。
 func ClassifyETF(in ETFInput, report *eastmoney.FundHoldingsReport, sw *Dataset, holdingsErr, swErr error) *ETFClassification {
 	cat, source := ClassifyETFCategory(in)
 	res := &ETFClassification{
@@ -756,7 +757,7 @@ func ClassifyETF(in ETFInput, report *eastmoney.FundHoldingsReport, sw *Dataset,
 		CategorySource: source,
 	}
 	if cat == ETFCategoryCrossBorder {
-		res.ExposureNote = "跨境 ETF 暂不计算 A 股行业暴露"
+		res.ExposureNote = "跨境 ETF 不计算申万行业暴露（按持仓计算 GICS 一级暴露）"
 		return res
 	}
 	if !cat.NeedsAShareExposure() {
@@ -807,4 +808,156 @@ func fallbackReason(report *eastmoney.FundHoldingsReport, holdingsErr, swErr err
 
 func round2(v float64) float64 {
 	return math.Round(v*100) / 100
+}
+
+// 持仓证券的市场，用于跨境 ETF 按市场选择映射口径。
+const (
+	HoldingMarketA  = "a"  // 6 位数字：沪深北 A 股
+	HoldingMarketHK = "hk" // 1–5 位数字：港股
+	HoldingMarketUS = "us" // 字母开头：美股代码
+)
+
+// HoldingMarket 按天天基金持仓表里的证券代码判断市场，认不出时返回空字符串。
+func HoldingMarket(code string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return ""
+	}
+	if _, ok := NormalizeSecurity(code); ok && len(code) == 6 {
+		return HoldingMarketA
+	}
+	if _, ok := NormalizeHKCode(code); ok {
+		return HoldingMarketHK
+	}
+	if code[0] >= 'A' && code[0] <= 'Z' {
+		for _, r := range code {
+			if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '/') {
+				return ""
+			}
+		}
+		return HoldingMarketUS
+	}
+	return ""
+}
+
+// GICSHoldingSources 是跨境 ETF 计算 GICS 一级暴露时按市场使用的行业数据，任一项为 nil 时该市场的持仓记为未匹配。
+type GICSHoldingSources struct {
+	SW   *Dataset             // A 股：申万 2021 → GICS
+	HK   *HKIndustryList      // 港股：东方财富所属行业 → GICS
+	US   map[string]USCompany // 美股：SEC SIC → GICS，键是大写股票代码
+	Date string               // A 股按这一天的申万归属（报告期截止日）
+}
+
+// Lookup 返回按市场把持仓映射到 GICS 一级的 IndustryLookup（只有一级，二级为空）。
+func (src GICSHoldingSources) Lookup() IndustryLookup {
+	return func(code string) (Industry, Industry, bool) {
+		m, ok := src.Map(code)
+		if !ok {
+			return Industry{}, Industry{}, false
+		}
+		return m.Sector.Industry(), Industry{}, true
+	}
+}
+
+// Map 把一只持仓映射到 GICS 一级。
+func (src GICSHoldingSources) Map(code string) (GICSMapping, bool) {
+	switch HoldingMarket(code) {
+	case HoldingMarketA:
+		if src.SW == nil {
+			return GICSMapping{}, false
+		}
+		date := src.Date
+		if date == "" {
+			date = utils.ShanghaiToday().Format(time.DateOnly)
+		}
+		a, err := src.SW.Lookup(code, date)
+		if err != nil {
+			return GICSMapping{}, false
+		}
+		return AssignmentToGICS(a)
+	case HoldingMarketHK:
+		item, ok := src.HK.Lookup(code)
+		if !ok {
+			return GICSMapping{}, false
+		}
+		return HKToGICS(item.Industry)
+	case HoldingMarketUS:
+		company, ok := src.US[strings.ToUpper(strings.TrimSpace(code))]
+		if !ok {
+			return GICSMapping{}, false
+		}
+		m, err := SICMapping(company.SIC, company.SICDescription)
+		return m, err == nil
+	}
+	return GICSMapping{}, false
+}
+
+// ClassifyCrossBorderETF 用持仓加权计算跨境 ETF 的 GICS 一级暴露，复用 AggregateETFExposure 的汇总规则
+// （按覆盖权重归一化，最大板块超过 50% 时标为该板块，否则“多行业”）。note 追加在暴露结果的说明里（如未来得及查询的持仓）。
+// 非跨境 ETF 返回 nil。
+func ClassifyCrossBorderETF(in ETFInput, report *eastmoney.FundHoldingsReport, holdingsErr error, src GICSHoldingSources, note string) *ETFClassification {
+	cat, source := ClassifyETFCategory(in)
+	if cat != ETFCategoryCrossBorder {
+		return nil
+	}
+	res := &ETFClassification{Category: cat, CategoryLabel: cat.Label(), CategorySource: source}
+	switch {
+	case holdingsErr != nil:
+		res.ExposureNote = "持仓获取失败，无法计算 GICS 一级暴露"
+		return res
+	case report == nil || len(report.Holdings) == 0:
+		res.ExposureNote = "未获取到股票持仓明细（可能通过联接或其他基金间接持有），无法计算 GICS 一级暴露"
+		return res
+	}
+	holdings := make([]ETFHolding, 0, len(report.Holdings))
+	for _, h := range report.Holdings {
+		holdings = append(holdings, ETFHolding{Code: h.Code, Name: h.Name, Weight: h.Weight})
+	}
+	scope := ETFReportScopeTop10
+	if report.Full {
+		scope = ETFReportScopeFull
+	}
+	if src.Date == "" {
+		src.Date = report.ReportDate
+	}
+	exp := AggregateETFExposure(GICS, holdings, report.ReportDate, scope, src.Lookup())
+	if exp == nil {
+		res.ExposureNote = "持仓股票均未匹配到 GICS 一级板块"
+		if note != "" {
+			res.ExposureNote += "（" + note + "）"
+		}
+		return res
+	}
+	exp.Note = strings.Join(nonEmpty(exp.Note, note), "；")
+	res.Exposure = exp
+	return res
+}
+
+// CrossBorderHoldingCodes 返回持仓里按权重从大到小排列的美股代码，用于按优先级查询 SIC。
+func CrossBorderHoldingCodes(report *eastmoney.FundHoldingsReport, market string) []string {
+	if report == nil {
+		return nil
+	}
+	items := make([]eastmoney.FundHolding, 0, len(report.Holdings))
+	for _, h := range report.Holdings {
+		if h.Weight > 0 && HoldingMarket(h.Code) == market {
+			items = append(items, h)
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Weight > items[j].Weight })
+	out := make([]string, 0, len(items))
+	for _, h := range items {
+		out = append(out, strings.ToUpper(strings.TrimSpace(h.Code)))
+	}
+	return out
+}
+
+func nonEmpty(items ...string) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

@@ -226,8 +226,20 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// GICS 一级：A 股由申万映射，港股由东方财富所属行业映射，都不需要额外请求。
+	var gics *classify.GICSMapping
+	if swIndustry != nil {
+		if m, ok := classify.AssignmentToGICS(*swIndustry); ok {
+			gics = &m
+		}
+	} else if types.IsHCode(sec.ExCode) {
+		if m, ok := classify.HKToGICS(profile.Category); ok {
+			gics = &m
+		}
+	}
+
 	if asJSON {
-		return printInfoJSON(cmd, sec.ExCode, profile, opts, swIndustry, swNote)
+		return printInfoJSON(cmd, sec.ExCode, profile, opts, swIndustry, swNote, gics)
 	}
 
 	fmt.Fprintf(cmd.OutOrStdout(), "证券代码\t%s\n简称历史\t%s\n公司名称\t%s\n上市日期\t%s\n发行价格\t%s\n行业分类\t%s\n主营业务\t%s\n办公地址\t%s\n公司网址\t%s\n当前价格\t%s\n市净率PB\t%s\n市盈率TTM\t%s\n总市值  \t%s\n流通市值\t%s\n",
@@ -243,6 +255,9 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "申万一级\t%s\n申万二级\t%s\n申万三级\t%s\n", swIndustry.Level(1), swIndustry.Level(2), swIndustry.Level(3))
 	} else if swNote != "" {
 		fmt.Fprintln(cmd.ErrOrStderr(), swNote)
+	}
+	if gics != nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "GICS一级\t%s\n", industry.GICSText(gics))
 	}
 
 	// 新浪的分红页只有 A 股，港股的分配改用东方财富港股 F10。
@@ -290,6 +305,8 @@ type infoRow struct {
 	// SWIndustry 是今天的申万 2021 行业，只有 A 股有；港股或查询失败时是 null，失败原因在 SWIndustryNote。
 	SWIndustry     *classify.Assignment `json:"sw_industry"`
 	SWIndustryNote string               `json:"sw_industry_note,omitempty"`
+	// GICS 是由申万一级（A 股）或东方财富所属行业（港股）映射的 GICS 一级，映射不到时是 null。
+	GICS *classify.GICSMapping `json:"gics"`
 	// Dividends 只有 -d 时输出，没有分红时是空数组：A 股是新浪的 []sina.Dividend，港股是东方财富的 []*eastmoney.HKDividend。
 	Dividends any `json:"dividends,omitempty"`
 }
@@ -301,13 +318,13 @@ func nonZero(value float64) *float64 {
 	return &value
 }
 
-func printInfoJSON(cmd *cobra.Command, exCode string, profile *sina.CorpProfile, opts *types.InfoOptions, swIndustry *classify.Assignment, swNote string) error {
+func printInfoJSON(cmd *cobra.Command, exCode string, profile *sina.CorpProfile, opts *types.InfoOptions, swIndustry *classify.Assignment, swNote string, gics *classify.GICSMapping) error {
 	row := infoRow{
 		ExCode: exCode, Name: profile.Name, HistoryName: profile.HistoryName, ListingDate: profile.ListingDate, ListingPrice: nonZero(profile.ListingPrice),
 		Category: profile.Category, MainBusiness: profile.MainBusiness, Description: profile.Description, BusinessAddress: profile.BusinessAddress, RegisterAddress: profile.RegisterAddress, WebSite: profile.WebSite,
 		Price: nonZero(profile.Current), PriceIsYClose: profile.PriceIsYClose, PB: nonZero(profile.PB), PETTM: nonZero(profile.PeTTM),
 		MarketCap: nonZero(profile.MarketCap), TradedMarketCap: nonZero(profile.TradedMarketCap),
-		SWIndustry: swIndustry, SWIndustryNote: swNote,
+		SWIndustry: swIndustry, SWIndustryNote: swNote, GICS: gics,
 	}
 	if opts.Dividend && types.IsHCode(exCode) {
 		dividends, err := hkDividends(cmd.Context(), opts.Code)
