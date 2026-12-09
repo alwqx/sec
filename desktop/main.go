@@ -4,8 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alwqx/sec/provider/metal"
+	"github.com/alwqx/sec/desktop/app"
 	"github.com/webview/webview_go"
 )
 
@@ -49,17 +47,16 @@ func main() {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 
-	// 上海黄金交易所的频率限制很低，切换贵金属品种和区间时复用 10 分钟内的数据。
-	metal.CacheTTL = 10 * time.Minute
-	backend := &desktopServer{token: newToken(), dev: *dev}
-	srv := &http.Server{Handler: backend.publicHandler()}
+	backend := app.New(app.Options{Dev: *dev})
+	srv := &http.Server{Handler: backend.Handler()}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("http server", "error", err)
 		}
 	}()
 
-	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	// 窗口在进程内打开启动链接，凭据不经过命令行或其他进程。
+	url := backend.LaunchURL(fmt.Sprintf("http://127.0.0.1:%d/", port))
 	if *dev {
 		url = "http://localhost:5173/"
 	}
@@ -69,13 +66,13 @@ func main() {
 	defer w.Destroy()
 	w.SetTitle("SEC · 研究工作台")
 	w.SetSize(1180, 780, webview.HintNone)
-	if err := w.Bind("secOpenDisclosure", openDisclosure); err != nil {
+	if err := w.Bind("secOpenDisclosure", app.OpenDisclosure); err != nil {
 		slog.Error("绑定原文浏览器入口失败", "error", err)
 	}
-	if err := w.Bind("secOpenDownloadFolder", backend.openDownloadFolder); err != nil {
+	if err := w.Bind("secOpenDownloadFolder", backend.OpenDownloadFolder); err != nil {
 		slog.Error("绑定下载目录入口失败", "error", err)
 	}
-	if err := w.Bind("secOpenRelease", openRelease); err != nil {
+	if err := w.Bind("secOpenRelease", app.OpenRelease); err != nil {
 		slog.Error("绑定 Release 入口失败", "error", err)
 	}
 	w.Navigate(url)
@@ -92,13 +89,4 @@ func main() {
 	}()
 
 	w.Run()
-}
-
-// newToken 生成随机鉴权 token。
-func newToken() string {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b)
 }

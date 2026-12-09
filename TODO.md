@@ -68,7 +68,7 @@
 数据优先使用 SEC EDGAR 官方接口，见 [命令文档](docs/commands.md) 和 [估值文档](docs/valuation.md)。
 
 - [x] 美股营业收入取错科目：蔚来（`$NIO`）FY2021—FY2023 的 `Revenues` 只是关联方收入，按优先级被选中，营业收入只有 0.58 亿到 1.67 亿人民币。和「营业成本 + 毛利」对不上的收入科目在这家公司的所有期间都排到后面（`edgar.Facts.revenueConcepts`）。
-- [x] 共用 SEC companyfacts 缓存：Desktop 的 `cachedUSFacts`（`desktop/us.go`，10 分钟）挪到 `provider/edgar`，让 `sec mcp` 的 `get_financials` 和以后的 `get_valuation` 共用；现在 `sec mcp` 每次调用都重新下载几 MB 的 companyfacts。
+- [x] 共用 SEC companyfacts 缓存：Desktop 的 `cachedUSFacts`（`desktop/app/us.go`，10 分钟）挪到 `provider/edgar`，让 `sec mcp` 的 `get_financials` 和以后的 `get_valuation` 共用；现在 `sec mcp` 每次调用都重新下载几 MB 的 companyfacts。
 - [x] Desktop 美股栏目的错误重试：财报、财报图表、分红接口对没有 XBRL 数据的公司返回 404，但前端 `ResourceState` 对所有错误都显示"重新加载"按钮，`api.ts` 的 `request()` 也不保留 HTTP 状态码，重试永远不会成功。请求失败时保留状态码，404 不显示重试按钮。
 - [x] Desktop 美股接口超时：`serveUS` 的 30 秒超时被当成上游失败（502），提示里是原始的 `context deadline exceeded`，可以改成专门的超时提示。
 - [ ] （暂缓）外国公司估值，包括 IFRS 公司（台积电、诺和诺德、SAP）和以外币列报的 US GAAP 公司（阿里巴巴、ASML）。评估结论是投入大、结果难保证准确，重心先放在美国本土上市公司的估值；目前外国公司估值报"暂不支持"（`valuation.ErrForeign`）。现有做法用 ADS 价格乘 SEC 封面的普通股数，ADS 比例不是 1 时市值出错（网易 1 ADS = 5 股，估出 3871 亿美元，新浪是 774 亿；阿里巴巴封面股数疑似少一位）。调研记录：
@@ -165,7 +165,7 @@
   - [x] 美股 8-K 事项摘要：按 Item 切分，附带 EX-99 附件。拆成以下几个 PR：
     - [x] `provider/edgar.Read8K`、`llm.FilingSummarizer` 和 CLI `sec filings --summary <序号或链接>`，与公告摘要共用分块、并发和截断建议（`llm/summary.go`）。
     - [x] Desktop 申报列表行内「摘要」按钮和 `POST /api/v1/ai/filings/summary`。
-    - [x] 重构：Desktop 估值解读接口（`desktop/ai_valuation.go`）仍有一份读取模型配置的代码（配置错误分支、`aiSecret`、`llm.Open`），改用公告和申报摘要共用的 `openAIModel`。 已完成，三个 AI 接口都用 `openAIModel`。
+    - [x] 重构：Desktop 估值解读接口（`desktop/app/ai_valuation.go`）仍有一份读取模型配置的代码（配置错误分支、`aiSecret`、`llm.Open`），改用公告和申报摘要共用的 `openAIModel`。 已完成，三个 AI 接口都用 `openAIModel`。
     - [x] 数字核对把「目标价值」（8-K Item 5.02 股权奖励的 target value）误报为建议用语「目标价」，`llm.Verify` 的建议用语要排除这种复合词。 已完成：`adviceCompounds` 列出意思不同的复合词（目标价值、建仓期），只有来源里有对应原文（如 target value）时才不算建议用语。
     - [x] 重构：`cmd/filings`、`cmd/announcements` 和 `cmd/valuation` 的 `openSummarizer`/`openExplainer` 几乎一样（配置错误分支、`DefaultAISecret`、`llm.Open`、缓存目录），抽成共用函数。
     - [x] 重构：`cmd/filings` 和 `cmd/announcements` 的 `printSummary` 重复了 10 分钟超时、隐藏模型接口错误正文（防止回显 Key）和核对、说明、免责声明的输出，抽成共用函数，隐藏错误正文的规则只留一份。和上一项一起做。 已完成：共用部分在 `cmd/internal/aicli`；能给用户看的错误部分由 `llm.PublicError` 统一生成（厂商、HTTP 状态码或流内错误、错误类型代码），CLI 和 Desktop 都用它。估值解读原来没有隐藏错误正文，流式回复里的模型错误也一样，现在都不显示正文。

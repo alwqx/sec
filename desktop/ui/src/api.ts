@@ -63,6 +63,13 @@ export function saveWorkspace(state: WorkspaceState): Promise<WorkspaceState> {
   })
 }
 
+// saveSidebar 只保存左侧菜单是否隐藏，后端读改写，不会用本页的旧设置覆盖其他窗口或标签页的修改。
+export function saveSidebar(hidden: boolean): Promise<WorkspaceState> {
+  return request('/api/v1/workspace/sidebar', undefined, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hidden }),
+  })
+}
+
 export function ipo(page: number, since: string, until: string, signal?: AbortSignal): Promise<PageResult<IPOListing>> {
   return request(`/api/v1/ipo?${new URLSearchParams({ page: String(page), since, until })}`, signal)
 }

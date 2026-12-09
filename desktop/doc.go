@@ -1,7 +1,6 @@
-// Package main 实现 sec 桌面版（Desktop）。
+// Package main 是 sec 桌面版（Desktop）的入口。
 //
-// 桌面版复用 provider/ 数据层，通过本地 HTTP JSON API 向 WebView 内嵌的 React
-// 前端提供数据。除本文件外，其余源文件均带 //go:build windows || darwin 构建
-// 标签：在 Linux 上本包退化为仅含文档的空包，避免 CI 因「build constraints
-// exclude all Go files」失败。
+// 窗口用系统 WebView（macOS WKWebView / Windows WebView2）加载 desktop/app 提供的本地 HTTP
+// 服务；接口和前端都在 desktop/app 与 desktop/ui，和 sec web 共用。main.go 带
+// //go:build windows || darwin 构建标签，其他平台由 main_other.go 提示不支持。
 package main

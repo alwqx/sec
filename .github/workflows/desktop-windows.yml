@@ -37,10 +37,10 @@ jobs:
           cache: true
 
       - name: Vet
-        run: go vet ./desktop
+        run: go vet ./desktop/...
 
       - name: Test
-        run: go test -v ./desktop
+        run: go test -v ./desktop/...
 
       # 带 webview（cgo，runner 自带 MinGW-w64）和 Windows 资源编译桌面程序，前端用仓库里的占位 dist，发布时才构建真实前端。
       - name: Build
@@ -48,4 +48,4 @@ jobs:
 
       # Linux 上的检查不包含 webview 依赖和 Windows 平台代码。
       - name: Vulnerability check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./desktop
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./desktop/...

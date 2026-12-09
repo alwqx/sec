@@ -57,6 +57,7 @@ Layered design, one package per concern:
 - **`render/`** — Pure terminal candlestick chart (`candlestick.go`): ANSI-colored OHLCV with volume subgraph, half-block resolution, optional overlay lines.
 - **`types/`** — Shared domain types: `SecurityType`, exchange constants (sse/szse/bse/hk/ny/nasdaq), `InfoOptions`.
 - **`utils/`** — Shared: `MakeRequest` (HTTP + User-Agent + timeout), `ParseBeginEnd` (--begin/--end flags), `SecDir` (~/.sec/...), `HumanByte`/`HumanNum`, time layouts, `WriteJson`.
+- **`desktop/`** — Desktop entry (`desktop/main.go`, system WebView). The workbench backend (HTTP JSON API, auth, SPA) lives in `desktop/app` and the embedded React build in `desktop/ui`; both are shared with `sec web` (`cmd/web`), so Desktop and the browser workbench stay identical.
 - **`version/`** — Build-time linker-injected `Version`, `BuildTime`, `GitCommit`. `Version` also feeds the HTTP User-Agent via `utils.UserAgent()`.
 
 ## Key Conventions

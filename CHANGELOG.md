@@ -11,6 +11,15 @@
 7. Refuse to start Desktop on Windows when a `WebView2Loader.dll` sits next to the executable and drop the current directory from the DLL search path.
 8. Keep `*.sh` files at LF line endings via `.gitattributes`.
 9. Order Desktop AI conversations by a use counter instead of `time.Now` so the least recently used one is evicted on Windows, where coarse clock ticks made timestamps tie.
+10. Add `sec web` to serve the Desktop research workbench in the browser on `127.0.0.1` (default port 8686), with the same pages, API, auth and local data as Desktop.
+11. Move the Desktop backend into the importable `desktop/app` package and the embedded frontend into `desktop/ui`, shared by Desktop and `sec web`.
+12. Name the auth cookie `sec_token_<port>` so several `sec web` instances or other local services on other ports do not overwrite it.
+13. Report `mode` (`desktop` or `web`) from `/api/v1/version`; the web workbench points updates to `sec upgrade` instead of a Desktop installer.
+14. Build the frontend before the CLI release builds so release binaries embed the web workbench.
+15. Hand out the workbench token only through single-use launch links, so other local processes and accounts can no longer get it by opening the page; `sec web` opens the browser through a 0600 redirect file and keeps its token in `~/.sec/web/token` for a 30-day cookie.
+16. Save the sidebar state through `PUT /api/v1/workspace/sidebar` so toggling it in one tab no longer overwrites settings saved in another.
+17. Run the macOS Desktop workflow's vet, tests and govulncheck on `./desktop/...` now that the backend tests live in `desktop/app`.
+18. Mark the workbench token cookie `Secure` when it is served over HTTPS; loopback HTTP keeps it unset because Safari and WKWebView reject `Secure` cookies there.
 
 ### v0.4.9
 

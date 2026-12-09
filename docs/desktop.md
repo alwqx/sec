@@ -71,20 +71,22 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 ```
 desktop/
   doc.go          # package main 文档；无构建标签
-  main.go         # 入口：监听端口 → 启动 server → 创建 WebView → Run（windows||darwin）
+  main.go         # 入口：监听端口 → app.New 启动 server → 创建 WebView → Run（windows||darwin）
   main_other.go   # 非 Windows/macOS 占位入口，保证 Linux CI 下 go test ./... 覆盖 desktop 包
   platform_windows.go / platform_darwin.go  # 启动前检查 WebView 运行时（Windows 检查 WebView2，macOS 直接通过）
   webview2.go     # WebView2 运行时版本判断（无构建标签，Linux CI 可测）
   build-windows.sh  # 生成 Windows 图标、版本信息与清单资源并编译 sec-desktop.exe
   winres/winres.json  # Windows 资源定义（go-winres）
-  server.go       # HTTP API + SPA 静态服务 + token 鉴权 + CORS
-  embed.go        # //go:embed ui/dist
-  server_test.go  # API handler 单测，gock mock sina
-  ui/          # React 前端源码（Vite，非 Go 包）
-    dist/      # 构建产物（index.html、assets/ gitignore；placeholder.txt 占位入库，保证 go:embed 始终成功）
+  app/            # 工作台后端（package app，无构建标签）：HTTP API + SPA 静态服务 + token 鉴权 + CORS，Desktop 与 sec web 共用
+    app.go        # 对外入口：New、Handler、OpenDisclosure 等
+    server.go     # 路由、Host 校验、鉴权
+    *_test.go     # API handler 单测，gock mock 上游
+  ui/             # React 前端源码（Vite）
+    embed.go      # package ui：//go:embed dist，Desktop 与 sec web 共用
+    dist/         # 构建产物（index.html、assets/ gitignore；placeholder.txt 占位入库，保证 go:embed 始终成功）
 ```
 
-CLI 的根 `main.go` 保持不变；桌面版是独立二进制：`go build ./desktop`。
+桌面版是独立二进制：`go build ./desktop`。CLI 的 `sec web` 用同一个 `desktop/app` 在浏览器中提供工作台，见 [sec web](web.md)。
 
 ## API 设计
 
@@ -97,8 +99,9 @@ CLI 的根 `main.go` 保持不变；桌面版是独立二进制：`go build ./de
 
 ## 鉴权
 
-- 启动时用 `crypto/rand` 生成随机 token；server 在返回页面时通过 `Set-Cookie: token=...; HttpOnly` 下发。
+- 启动时用 `crypto/rand` 生成随机 token 和一次性启动凭据，WebView 在进程内打开 `/?launch=<凭据>`；凭据有效时 server 通过 `Set-Cookie: sec_token_<端口>=...; HttpOnly; SameSite=Strict` 下发 token 并重定向去掉参数，凭据随即作废。没有凭据也没有有效 cookie 时首页和静态资源返回 403，本机其他程序访问端口拿不到 token。cookie 名带端口：浏览器的 cookie 不区分端口，同时运行的多个 `sec web` 或本机其他服务不会互相覆盖。`sec web` 的做法相同，见 [sec web](web.md#安全)。
 - `/api/*` 校验 cookie 与 token 一致，否则返回 403，防止本机其他程序（如网页）跨站调用。
+- 左侧菜单的隐藏状态用 `PUT /api/v1/workspace/sidebar` 单独保存，后端读改写，开着多个标签页时不会用旧副本覆盖其他设置。
 - 所有请求校验 `Host` 必须是 `127.0.0.1` 或 `localhost`，否则返回 403，页面也不下发 cookie，防止 DNS 重绑定。dev 模式也校验。
 - 页面内容渲染出错时只影响所在区域，显示提示和重试按钮，侧栏和其他页面不受影响；侧栏等应用外壳出错时显示整个应用的提示和重试按钮。
 - dev 模式跳过鉴权并打开 CORS，便于前端连 Vite dev server。
@@ -343,7 +346,7 @@ macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Window
 | GET | `/api/v1/us/financials/charts?code=$AAPL&freq=annual` | 美股财报的图表数据，格式和 `/api/v1/financials/charts` 相同（`financials.Analysis`），另有 `source`（`sec`）、`currency_name` 和每期的 `label`（财年标注）；freq 为 annual、quarter 或 halfyear（只用于在 6-K 里提交中报的 IFRS 公司，半年度另有 `half_year`；Desktop 图表页面暂时只有年度、季度切换，半年度只在财务报表里切换）；SEC 没有这家公司或没有利润表时 404，US GAAP 公司或没有完整中报的 IFRS 公司查半年度也是 404 |
 | GET | `/api/v1/us/financials?code=$AAPL&statement=income&period=annual` | 美股财报的一张报表：`ticker`、`name`、`cik`、`report`（`standard` 会计准则 US GAAP 或 IFRS，`currency`、`currency_name` 列报币种，`lines` 行定义，`periods` 报告期的 `values` 和推算行 `derived`）；statement 为 income、balance、cashflow，period 为 annual、quarter 或 halfyear；IFRS 公司没有季度报表，季度返回空的报告期；halfyear 返回 6-K 中报整理的 H1、H2（报表的 `half_year` 为 true），没有完整中报的公司和 US GAAP 公司返回空的报告期；SEC 没有这家公司或没有 XBRL 数据时 404 |
 
-美股 SEC 接口（公司资料、财报、财报图表、分红、SEC 申报）共用 `desktop/us.go` 的 `serveUS`（公司资料和行情都失败时用自己的 502 提示）；估值接口同时支持 A 股和美股，超时（美股 40 秒）和错误映射（无数据 404、外国公司 422）不同，不用它。`serveUS` 先校验 `$` 代码（400），再设 30 秒超时、用共享配置的联系邮箱访问 SEC，错误统一映射为 400（其他参数无效，说明参数名）、404（SEC 没有这家公司或没有 XBRL 数据，或数据不足以整理并说明原因）、502（上游失败，日志带请求路径）。新增接口统一沿用 token cookie 鉴权。上游失败返回 502；公司资料为空返回 404；参数无效返回 400；列表为空返回 `{"results":[]}`（附带各接口其他元数据）。写入设置额外限制请求体大小、内容类型、同源与有效证券/偏好字段。
+美股 SEC 接口（公司资料、财报、财报图表、分红、SEC 申报）共用 `desktop/app/us.go` 的 `serveUS`（公司资料和行情都失败时用自己的 502 提示）；估值接口同时支持 A 股和美股，超时（美股 40 秒）和错误映射（无数据 404、外国公司 422）不同，不用它。`serveUS` 先校验 `$` 代码（400），再设 30 秒超时、用共享配置的联系邮箱访问 SEC，错误统一映射为 400（其他参数无效，说明参数名）、404（SEC 没有这家公司或没有 XBRL 数据，或数据不足以整理并说明原因）、502（上游失败，日志带请求路径）。新增接口统一沿用 token cookie 鉴权。上游失败返回 502；公司资料为空返回 404；参数无效返回 400；列表为空返回 `{"results":[]}`（附带各接口其他元数据）。写入设置额外限制请求体大小、内容类型、同源与有效证券/偏好字段。
 
 ## 前端
 

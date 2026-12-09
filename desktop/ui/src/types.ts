@@ -409,6 +409,8 @@ export interface AIProfileInput {
   thinking: string // off 关闭思考，空为厂商默认
 }
 export interface VersionDetails {
+  // desktop：Desktop 窗口；web：sec web 在浏览器中提供。旧版后端没有此字段，按 desktop 处理。
+  mode?: 'desktop' | 'web'
   version: string
   build_time: string
   git_commit: string

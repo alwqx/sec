@@ -100,6 +100,7 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 | 汇率 | `fx quote／history／fixing／reference／cross／spread` |
 | 商品与美债 | `metal`、`commodity`、`bond`、`bond-history` |
 | AI 与 Agent | `ask`、`mcp` |
+| 网页界面 | `web`（在浏览器中使用和 Desktop 一样的工作台） |
 | 配置与版本 | `config`、`config ai`、`upgrade`、`--version` |
 
 每个命令的数据来源、口径和 Desktop 对应位置见 [命令与 Desktop 功能对照](docs/commands.md)，宏观指标清单见 [宏观指标一览](docs/macro-coverage.md)。
@@ -107,6 +108,8 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 ## Desktop
 
 左侧导航有「自选 / 研究 / AI 问答 / IPO / 公告中心 / 宏观 / 汇率 / 贵金属 / 大宗商品 / 设置」10 个页面。「研究」中个股分为「概览 / 行情 / 财报 / 分红 / 公告 / 技术分析 / 估值」7 个栏目，A 股、港股、美股均已覆盖。支持浅色、深色与跟随系统外观；导出文件默认保存到 `~/Downloads`，可在设置中修改。
+
+不想安装 Desktop，或在 Linux 上，可以运行 `sec web`：在本机 `127.0.0.1:8686` 起服务并用浏览器打开同样的工作台，见 [sec web](docs/web.md)。
 
 以下截图使用早期演示数据，部分新页面尚未更新截图。
 
