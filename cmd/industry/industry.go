@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alwqx/sec/classify"
@@ -758,6 +759,54 @@ func LookupCBond(ctx context.Context, query string, explicitMarketOnly bool) (*e
 		return nil, nil
 	}
 	return &bond, nil
+}
+
+// FetchFundHoldings 查询基金最新可用的股票持仓明细，测试时替换。
+var FetchFundHoldings = eastmoney.GetFundHoldings
+
+// ClassifyETF 为场内 ETF 打上类型标签并计算 A 股股票型 ETF 的行业暴露，供 sec info 使用。
+// 非 ETF 返回 nil。持仓与申万行业并行拉取并受 infoFetchTimeout 限制，失败时自动退回跟踪指数推断。
+func ClassifyETF(ctx context.Context, in classify.ETFInput) *classify.ETFClassification {
+	if !classify.IsETF(in) {
+		return nil
+	}
+	cat, _ := classify.ClassifyETFCategory(in)
+	if !cat.NeedsAShareExposure() {
+		return classify.ClassifyETF(in, nil, nil, nil, nil)
+	}
+
+	var (
+		wg          sync.WaitGroup
+		report      *eastmoney.FundHoldingsReport
+		holdingsErr error
+		sw          *classify.Dataset
+		swErr       error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		fetchCtx, cancel := context.WithTimeout(ctx, infoFetchTimeout)
+		defer cancel()
+		report, holdingsErr = FetchFundHoldings(fetchCtx, in.Code)
+		if holdingsErr != nil {
+			slog.DebugContext(ctx, "查询 ETF 持仓明细失败", "code", in.Code, "error", holdingsErr)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		store, err := NewStore(false)
+		if err != nil {
+			swErr = err
+			return
+		}
+		store.FetchTimeout = infoFetchTimeout
+		sw, swErr = store.Load(ctx, classify.SW2021)
+		if swErr != nil {
+			slog.DebugContext(ctx, "查询申万行业数据失败", "code", in.Code, "error", swErr)
+		}
+	}()
+	wg.Wait()
+	return classify.ClassifyETF(in, report, sw, holdingsErr, swErr)
 }
 
 // CBondSWAssignment 返回可转债/可交换债对应正股今天的申万 2021 行业，供 sec info 使用。

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/provider/eastmoney"
 )
 
@@ -37,14 +38,15 @@ type Info struct {
 	Tracking      string   `json:"tracking"`  // 跟踪标的
 	Objective     string   `json:"objective"` // 投资目标
 	// 非货币基金的单位净值、累计净值和日涨幅（%）；货币基金这三项为 null，改用每万份收益（元）和七日年化收益率（%）。
-	NAV       *float64               `json:"nav"`
-	AccNAV    *float64               `json:"acc_nav"`
-	DayChange *float64               `json:"day_change"`
-	Yield10K  *float64               `json:"yield_10k"`
-	Yield7D   *float64               `json:"yield_7d"`
-	NAVDate   string                 `json:"nav_date"`
-	Returns   *eastmoney.FundReturns `json:"returns"` // 阶段收益率（%），App 接口失败或一个阶段都没有时为 null
-	Notes     []string               `json:"notes"`   // 一个数据源失败时的说明
+	NAV       *float64                    `json:"nav"`
+	AccNAV    *float64                    `json:"acc_nav"`
+	DayChange *float64                    `json:"day_change"`
+	Yield10K  *float64                    `json:"yield_10k"`
+	Yield7D   *float64                    `json:"yield_7d"`
+	NAVDate   string                      `json:"nav_date"`
+	Returns   *eastmoney.FundReturns      `json:"returns"`       // 阶段收益率（%），App 接口失败或一个阶段都没有时为 null
+	ETF       *classify.ETFClassification `json:"etf,omitempty"` // 仅 ETF 输出类型标签与行业暴露
+	Notes     []string                    `json:"notes"`         // 一个数据源失败时的说明
 }
 
 // Load 查询基金概况，exCode 是 OF 加 6 位代码。App 接口提供净值、收益率、风险等级等，网页档案提供全称、托管人、

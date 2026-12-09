@@ -34,7 +34,7 @@
 | `industry list` | `scheme`、`version`、`source`、`data_date`、`since`、`results` | 每项 `code`、`name`、`level`、`parent_code` |
 | `industry members` | `scheme`、`date`、`industry`、`path`、`excluded`、`include_cb`、`bond_count`、`note`、`results` | 每项 `security`、`ex_code`、`name`、`code`、`industry_name`、`start_date`；申万查询今天时，快照之前就有记录的股票有 `listed`；加 `--include-cb` 时额外输出 `type`（`stock`/`cb`/`eb`）、`private`、`underlying`、`underlying_name`、`listing_date`、`delist_date` |
 | `industry show` | `security`、`ex_code`、`name`、`date`、`bond`、`results` | 查可转债/可交换债时带 `bond`（类型、状态、上市/退市日期、正股）；`results` 每项一套口径：`assignment` 没有归属时为 `null`，原因在 `note`；`assignment.legacy` 是申万旧版代码，`assignment.unknown_code` 是代码表里没有的代码 |
-| `info`（基金） | `ex_code`、`name`、`full_name`、`type`、`nav`、`returns` 等 | 一个对象，见[基础信息文档](basic.md#基金)；货币基金的 `nav` 等为 `null`，用 `yield_10k`、`yield_7d` |
+| `info`（基金） | `ex_code`、`name`、`full_name`、`type`、`nav`、`returns`、`etf` 等 | 一个对象，见[基础信息文档](basic.md#基金)；货币基金的 `nav` 等为 `null`，用 `yield_10k`、`yield_7d`；场内 ETF 额外输出 `etf`（`category`/`category_label`、`category_source`、以及股票型 ETF 的 `exposure`：含 `source` 持仓加权或指数推断、报告期、覆盖权重、主行业及申万一二级暴露向量） |
 | `info`（美股） | `ex_code`、`ticker`、`company`、`quote` | `company` 或 `quote` 取不到时为 `null` |
 | `kline`、`quote-history` | `ex_code`、`name`、`freq`、`fq`、`source_note`、`results` | `results` 每项一根 K 线 |
 | `financials`（A 股） | `ex_code`、`name`、`results` | |
