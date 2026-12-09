@@ -36,6 +36,7 @@ description: 用 sec 命令行查询 A 股、港股、美股、基金的行情�
 | 实时行情（最多 5 只，逗号分隔） | `sec quote '600519,00700,$AAPL' --json` |
 | 公司资料、核心指标 | `sec info 600519 --json` |
 | 分红 | `sec info 600519 -d --json` |
+| A 股行业（申万 2021、中证、证监会，`--date` 查历史；`info` 的 `sw_industry` 是今天的申万行业） | `sec industry show 600519 --json`；行业成分股 `sec industry members 白酒Ⅱ --json`；行业列表 `sec industry list -l 2 --json` |
 | 港股分红（字段和 A 股不同，`amount` 是派息币种，`hkd_amount` 折合港币） | `sec info HK00700 -d --json` |
 | 历史行情 | `sec quote-history 600519 -b 20260101 -e 20261031 --freq week --json` |
 | K 线数据 | `sec kline 600519 -b 20260101 --json`（`--fq ratio` 等比前复权，长区间涨跌幅和回撤用它；`--fq qfq` 是和东方财富网站一致的前复权） |

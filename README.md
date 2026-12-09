@@ -11,6 +11,7 @@ SEC（Security Information Client）是一个查询证券与宏观数据的工�
 | 搜索与自选 | 代码／名称／拼音搜索（含指数），自选行情与对比，CLI 与 Desktop 共享自选 | `search`、`watch` |
 | 行情与 K 线 | 实时与历史行情，日／周／月 K 线，不复权、前复权、等比前复权，MA／BOLL 叠加 | `quote`、`quote-history`、`kline` |
 | 公司研究 | 公司资料、核心指标、分红（美股含回购与拆股调整）、基金净值与档案 | `info`（`-d` 查分红） |
+| 行业分类 | A 股申万 2021、中证、证监会行业，按日期查询归属（含历史调整）和行业成分股 | `industry`、`info` |
 | 财务报表 | 资产负债表、利润表、现金流量表，CSV／JSON 导出；Desktop 有桑基图、瀑布图、趋势图 | `financials`、`annual-report` |
 | 公告与申报 | 巨潮公告（A 股、港股）、增减持公告、美股 SEC EDGAR 申报及 10-K 风险因素对比 | `announcements`、`insider`、`filings` |
 | IPO | 新股上市、发行公告日期、招股说明书查询与下载 | `ipo` |
@@ -93,7 +94,7 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 
 | 类别 | 命令 |
 | --- | --- |
-| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`financials`、`annual-report`、`valuation`、`strategy ma／macd／rsi／boll` |
+| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`industry list／members／show`、`financials`、`annual-report`、`valuation`、`strategy ma／macd／rsi／boll` |
 | 自选 | `watch`、`watch add`、`watch remove` |
 | 公告与 IPO | `announcements`、`insider`、`filings`、`ipo list／calendar／prospectus／download／ask` |
 | 宏观 | `macro cn <指标>`、`macro us <指标>`、`macro cn／us overview`、`macro compare`、`macro cross-asset` |

@@ -2,7 +2,7 @@
 
 本文按功能列出 `sec` 的取数命令及其在 Desktop 中的位置。“规划”表示 Desktop 尚未提供，表中位置是后续开发的目标。指标的频率、字段和官方来源见[宏观指标一览](macro-coverage.md)。
 
-一共 87 个取数命令：个股 11 个、公告 3 个（含美股 SEC 申报）、IPO 4 个、宏观 61 个、汇率 6 个、贵金属 1 个、大宗商品 1 个、美债 2 个。`strategy` 基于已有行情计算，`upgrade`、`config` 和 `watch add/remove` 不取数，`mcp` 是给 AI agent 调用工具的 server（见 [sec mcp](mcp.md)），`ask` 用配置的模型调用同样的工具回答问题（见 [AI/LLM 接入设计](ai.md#已实现sec-ask)），`web` 在浏览器中提供和 Desktop 一样的工作台（见 [sec web](web.md)），都不计入。
+一共 90 个取数命令：个股 14 个、公告 3 个（含美股 SEC 申报）、IPO 4 个、宏观 61 个、汇率 6 个、贵金属 1 个、大宗商品 1 个、美债 2 个。`strategy` 基于已有行情计算，`upgrade`、`config` 和 `watch add/remove` 不取数，`mcp` 是给 AI agent 调用工具的 server（见 [sec mcp](mcp.md)），`ask` 用配置的模型调用同样的工具回答问题（见 [AI/LLM 接入设计](ai.md#已实现sec-ask)），`web` 在浏览器中提供和 Desktop 一样的工作台（见 [sec web](web.md)），都不计入。
 
 ## 脚本调用
 
@@ -62,6 +62,7 @@ sec quote-history 600036 --freq week --json
 | `annual-report`                   | 年报 PDF 下载                                | 研究 → 财报               | 已有，Desktop 另含半年报和季报                                                 |
 | `valuation`                       | 估值指标、历史分位、同行业对比、股息率与 DCF | 研究 → 估值               | 已有；沪深北 A 股、港股（PE、PB、股息率历史分位）和美股（SEC XBRL），港股和美股无同行业对比 |
 | `strategy ma / macd / rsi / boll` | 技术分析信号（计算）                         | 研究 → 技术分析           | 已有；默认前复权，`sec strategy` 不复权（`--backtest` 时等比前复权）；两端都可回测 |
+| `industry list / members / show`  | A 股行业分类（申万 2021、中证、证监会），按日期查询归属和成分股，见[行业分类](industry.md) | 研究 → 概览 | 规划；CLI 已有，`info` 显示申万一级至三级行业 |
 
 ## 公告与 IPO
 

@@ -65,7 +65,7 @@ func TestPrintInfoJSONHKDividends(t *testing.T) {
 	cmd.SetContext(context.Background())
 	var out bytes.Buffer
 	cmd.SetOut(&out)
-	require.NoError(t, printInfoJSON(cmd, "HK00700", &sina.CorpProfile{Name: "腾讯控股有限公司"}, &types.InfoOptions{Code: "00700", ExCode: "HK00700", Dividend: true}))
+	require.NoError(t, printInfoJSON(cmd, "HK00700", &sina.CorpProfile{Name: "腾讯控股有限公司"}, &types.InfoOptions{Code: "00700", ExCode: "HK00700", Dividend: true}, nil, ""))
 	require.Equal(t, "00700", got)
 	require.False(t, gock.HasUnmatchedRequest(), "不请求新浪 A 股分红页")
 	var data struct {
