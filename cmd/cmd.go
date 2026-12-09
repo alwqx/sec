@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/cmd/announcements"
 	"github.com/alwqx/sec/cmd/ask"
 	"github.com/alwqx/sec/cmd/balancesheet"
@@ -14,6 +15,7 @@ import (
 	secconfig "github.com/alwqx/sec/cmd/config"
 	"github.com/alwqx/sec/cmd/filings"
 	"github.com/alwqx/sec/cmd/fx"
+	"github.com/alwqx/sec/cmd/industry"
 	"github.com/alwqx/sec/cmd/insider"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/cmd/ipo"
@@ -102,6 +104,7 @@ func NewCLI() *cobra.Command {
 		announcements.NewAnnouncementsCLI(),
 		insider.NewInsiderCLI(),
 		ipo.NewIPOCLI(),
+		industry.NewIndustryCLI(),
 	)
 
 	return rootCmd
@@ -184,8 +187,19 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// 申万行业是附加信息，获取失败不影响公司资料：文本输出在 stderr 提示，--json 输出 null 和说明。
+	var swIndustry *classify.Assignment
+	var swNote string
+	if types.IsACode(sec.ExCode) {
+		swIndustry, err = industry.SWAssignment(cmd.Context(), sec.ExCode)
+		if err != nil {
+			slog.DebugContext(cmd.Context(), "查询申万行业失败", "code", sec.ExCode, "error", err)
+			swNote = "申万行业查询失败：" + err.Error()
+		}
+	}
+
 	if asJSON {
-		return printInfoJSON(cmd, sec.ExCode, profile, opts)
+		return printInfoJSON(cmd, sec.ExCode, profile, opts, swIndustry, swNote)
 	}
 
 	fmt.Fprintf(cmd.OutOrStdout(), "证券代码\t%s\n简称历史\t%s\n公司名称\t%s\n上市日期\t%s\n发行价格\t%s\n行业分类\t%s\n主营业务\t%s\n办公地址\t%s\n公司网址\t%s\n当前价格\t%s\n市净率PB\t%s\n市盈率TTM\t%s\n总市值  \t%s\n流通市值\t%s\n",
@@ -194,6 +208,13 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 		profile.PriceText(), utils.HumanRatio(profile.PB), utils.HumanRatio(profile.PeTTM), utils.HumanNum(profile.MarketCap), utils.HumanNum(profile.TradedMarketCap))
 	if profile.Description != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "公司简介\t%s\n", profile.Description)
+	}
+	if swIndustry != nil && swIndustry.UnknownCode {
+		fmt.Fprintf(cmd.OutOrStdout(), "申万行业\t%s（行业代码表里没有这个代码）\n", swIndustry.Code)
+	} else if swIndustry != nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "申万一级\t%s\n申万二级\t%s\n申万三级\t%s\n", swIndustry.Level(1), swIndustry.Level(2), swIndustry.Level(3))
+	} else if swNote != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), swNote)
 	}
 
 	// 新浪的分红页只有 A 股，港股的分配改用东方财富港股 F10。
@@ -238,6 +259,9 @@ type infoRow struct {
 	PETTM           *float64 `json:"pe_ttm"`
 	MarketCap       *float64 `json:"market_cap"`
 	TradedMarketCap *float64 `json:"traded_market_cap"`
+	// SWIndustry 是今天的申万 2021 行业，只有 A 股有；港股或查询失败时是 null，失败原因在 SWIndustryNote。
+	SWIndustry     *classify.Assignment `json:"sw_industry"`
+	SWIndustryNote string               `json:"sw_industry_note,omitempty"`
 	// Dividends 只有 -d 时输出，没有分红时是空数组：A 股是新浪的 []sina.Dividend，港股是东方财富的 []*eastmoney.HKDividend。
 	Dividends any `json:"dividends,omitempty"`
 }
@@ -249,12 +273,13 @@ func nonZero(value float64) *float64 {
 	return &value
 }
 
-func printInfoJSON(cmd *cobra.Command, exCode string, profile *sina.CorpProfile, opts *types.InfoOptions) error {
+func printInfoJSON(cmd *cobra.Command, exCode string, profile *sina.CorpProfile, opts *types.InfoOptions, swIndustry *classify.Assignment, swNote string) error {
 	row := infoRow{
 		ExCode: exCode, Name: profile.Name, HistoryName: profile.HistoryName, ListingDate: profile.ListingDate, ListingPrice: nonZero(profile.ListingPrice),
 		Category: profile.Category, MainBusiness: profile.MainBusiness, Description: profile.Description, BusinessAddress: profile.BusinessAddress, RegisterAddress: profile.RegisterAddress, WebSite: profile.WebSite,
 		Price: nonZero(profile.Current), PriceIsYClose: profile.PriceIsYClose, PB: nonZero(profile.PB), PETTM: nonZero(profile.PeTTM),
 		MarketCap: nonZero(profile.MarketCap), TradedMarketCap: nonZero(profile.TradedMarketCap),
+		SWIndustry: swIndustry, SWIndustryNote: swNote,
 	}
 	if opts.Dividend && types.IsHCode(exCode) {
 		dividends, err := hkDividends(cmd.Context(), opts.Code)

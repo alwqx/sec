@@ -20,6 +20,16 @@
 16. Save the sidebar state through `PUT /api/v1/workspace/sidebar` so toggling it in one tab no longer overwrites settings saved in another.
 17. Run the macOS Desktop workflow's vet, tests and govulncheck on `./desktop/...` now that the backend tests live in `desktop/app`.
 18. Mark the workbench token cookie `Secure` when it is served over HTTPS; loopback HTTP keeps it unset because Safari and WKWebView reject `Secure` cookies there.
+19. Add the `classify` package for A-share industry classification with several schemes side by side (`classification` and `membership` tables) and as-of-date lookups that avoid look-ahead bias.
+20. Download the Shenwan 2021 classification and its full per-stock history from swsresearch.com, keeping pre-2021-07-30 legacy codes apart from 2021 codes.
+21. Trust an embedded GeoTrust intermediate for swsresearch.com, which does not send its chain, by adding it to a copy of the system root pool for that client only, keeping standard TLS verification on.
+22. Add a minimal read-only Excel 97-2003 (BIFF8) reader in `internal/xls` for the Shenwan files, without new dependencies.
+23. Fetch the CSI industry and CSRC classifications from csindex.com.cn and build their history from local snapshots, since the site only publishes current results; a security missing from one snapshot is only ended once the next snapshot confirms it.
+24. Keep classification data in `~/.sec/classify/` with a 1-day (Shenwan) and 7-day (CSI) refresh, `--refresh` applied once per scheme per command, stale-data fallback on upstream errors, file locking and fsynced atomic writes.
+25. Add `sec industry list`, `sec industry members` and `sec industry show` with `--scheme`, `--date` and `--json`; current Shenwan members leave out stocks missing from the latest CSI snapshot (mostly delisted) unless `--all` is given, keeping stocks that entered Shenwan after that snapshot.
+26. Show Shenwan level 1–3 industries in `sec info` for A shares and add `sw_industry` to its JSON output, waiting at most 10 seconds for a data update before using local data.
+27. Keep Shenwan records whose code is missing from the code table as 2021 assignments flagged `unknown_code`, instead of dropping them.
+28. Document the classification data sources and their redistribution terms in `docs/data-sources.md`, and the design, commands and a valuation peers assessment in `docs/industry.md`.
 
 ### v0.4.9
 

@@ -82,7 +82,8 @@ provider/eastmoney/hkprofile.go (GetHKProfile, GetHKValuation)
 
 1. `sina.Resolve(ctx, key)` — 搜索证券代码，取第一个结果；美股场外交易的外国公司代码（如 TCEHY）排在港股和 A 股后面，所以「腾讯」取到 HK00700；关键字明确是代码时（带市场前缀的 `$BLK`、`SH600036`，或纯数字的 `600036`），代码相同的结果排在最前面。新浪也按拼音首字母匹配，所以 `$BLK` 取到贝莱德，不是拼音首字母也是 BLK 的布鲁可（HK00325）；不带前缀的字母（`BLK`、`byd`）可能是拼音首字母，保持新浪的顺序，`byd` 仍然是比亚迪，查美股要写 `$BLK`
 2. `sina.Profile(ctx, opts)` — 查询公司概况（合并 quote + profile + corp info）。港股改用 `hkstock.Profile`，见下方「港股」
-3. 若 `-d` 指定：`sina.QueryDividends(ctx, code)` — 查询分红历史
+3. A 股：`industry.SWAssignment(ctx, exCode)` — 查询今天的申万 2021 一级到三级行业（见[行业分类](industry.md)）；查询失败时文本输出在 stderr 提示，`--json` 的 `sw_industry` 为 `null`、原因在 `sw_industry_note`，都不影响公司资料
+4. 若 `-d` 指定：`sina.QueryDividends(ctx, code)` — 查询分红历史
 
 ### 输出字段
 
@@ -105,6 +106,7 @@ provider/eastmoney/hkprofile.go (GetHKProfile, GetHKValuation)
 | 总市值     | 总市值（亿/万自动换算）   |
 | 流通市值   | 流通市值（亿/万自动换算） |
 | 公司简介   | 公司介绍，目前只有港股有，没有时不显示 |
+| 申万一级、二级、三级 | 今天的申万 2021 行业，只有 A 股有；“行业分类”是新浪的证监会口径 |
 
 ### 港股
 
@@ -155,6 +157,9 @@ $ sec i 600036
 市盈率 TTM  6.12
 总市值     9205.36 亿
 流通市值   7498.42 亿
+申万一级   银行
+申万二级   股份制银行Ⅱ
+申万三级   股份制银行Ⅲ
 ```
 
 ```bash
