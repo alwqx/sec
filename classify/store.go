@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/provider/csindex"
+	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/swsresearch"
 	"github.com/alwqx/sec/utils"
 	"github.com/gofrs/flock"
@@ -23,6 +24,8 @@ const (
 	swTTL = 24 * time.Hour
 	// 中证全量查询要分 5 页、约 1 分钟，每周最多取一次；需要更细的历史时用 --refresh。
 	csiTTL = 7 * 24 * time.Hour
+	// 可转债/可交换债列表来自东方财富数据中心，约 1700 条、几秒取完，每天最多取一次。
+	cbondTTL = 24 * time.Hour
 )
 
 // Store 在本地保存各口径的数据集，过期或要求刷新时从上游重新获取。
@@ -34,9 +37,10 @@ type Store struct {
 	// Refresh 为 true 时忽略有效期，先从上游获取。
 	Refresh bool
 	Now     func() time.Time
-	// FetchSW、FetchCSI 从上游取数，测试时替换。
-	FetchSW  func(ctx context.Context) ([]swsresearch.Industry, []swsresearch.Assignment, error)
-	FetchCSI func(ctx context.Context) ([]csindex.Classification, error)
+	// FetchSW、FetchCSI、FetchCBonds 从上游取数，测试时替换。
+	FetchSW     func(ctx context.Context) ([]swsresearch.Industry, []swsresearch.Assignment, error)
+	FetchCSI    func(ctx context.Context) ([]csindex.Classification, error)
+	FetchCBonds func(ctx context.Context) ([]eastmoney.ConvertibleBond, error)
 	// FetchTimeout 大于 0 时限制从上游取数的时间，超时后和其他失败一样退回本地旧数据。
 	// 行业只是附加信息的命令（sec info）用它避免网络慢时拖住整个命令。
 	FetchTimeout time.Duration
@@ -44,7 +48,8 @@ type Store struct {
 	mu sync.Mutex
 	// refreshed 是本进程里已经从上游刷新过的口径：Refresh 只对每套口径生效一次。中证一次取数同时更新中证和证监会，
 	// 同一条命令先后读两套口径时不会重复取数。
-	refreshed map[Scheme]bool
+	refreshed       map[Scheme]bool
+	refreshedCBonds bool
 }
 
 // DefaultDir 返回 ~/.sec/classify，不存在时创建。
@@ -91,8 +96,19 @@ func (s *Store) fetchCSI(ctx context.Context) ([]csindex.Classification, error) 
 	return csindex.NewClient().All(ctx)
 }
 
+func (s *Store) fetchCBonds(ctx context.Context) ([]eastmoney.ConvertibleBond, error) {
+	if s.FetchCBonds != nil {
+		return s.FetchCBonds(ctx)
+	}
+	return eastmoney.GetConvertibleBonds(ctx)
+}
+
 func (s *Store) path(scheme Scheme) string {
 	return filepath.Join(s.Dir, string(scheme)+".json")
+}
+
+func (s *Store) cbondsPath() string {
+	return filepath.Join(s.Dir, "cbonds.json")
 }
 
 // read 读取本地数据集，文件不存在时返回 nil, nil。
@@ -269,4 +285,118 @@ func (s *Store) refreshCSI(ctx context.Context, scheme Scheme) (*Dataset, error)
 	}
 	s.markRefreshed(CSI, CSRC)
 	return result, nil
+}
+
+func (s *Store) readCBonds() (*CBondList, error) {
+	data, err := os.ReadFile(s.cbondsPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list CBondList
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, fmt.Errorf("本地可转债列表损坏（%s）: %w", s.cbondsPath(), err)
+	}
+	if len(list.Bonds) == 0 {
+		return nil, fmt.Errorf("本地可转债列表为空（%s）", s.cbondsPath())
+	}
+	list.reindex()
+	return &list, nil
+}
+
+func (s *Store) writeCBonds(list *CBondList) error {
+	data, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(s.Dir, ".cbonds-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), s.cbondsPath())
+}
+
+func (s *Store) freshCBonds(list *CBondList) bool {
+	if list == nil || len(list.Bonds) == 0 {
+		return false
+	}
+	s.mu.Lock()
+	refreshed := s.refreshedCBonds
+	s.mu.Unlock()
+	if s.Refresh && !refreshed {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, list.FetchedAt)
+	return err == nil && s.now().Sub(at) < cbondTTL && !at.After(s.now().Add(time.Hour))
+}
+
+// LoadCBonds 返回可转债与可交换债列表：本地数据在有效期内直接用，否则从东方财富获取；获取失败时退回本地旧数据并记录警告。
+func (s *Store) LoadCBonds(ctx context.Context) (*CBondList, error) {
+	cached, err := s.readCBonds()
+	if err != nil {
+		slog.WarnContext(ctx, "读取本地可转债列表失败，重新获取", "error", err)
+		cached = nil
+	}
+	if s.freshCBonds(cached) {
+		return cached, nil
+	}
+
+	fetchCtx := ctx
+	if s.FetchTimeout > 0 {
+		var cancel context.CancelFunc
+		fetchCtx, cancel = context.WithTimeout(ctx, s.FetchTimeout)
+		defer cancel()
+	}
+
+	// 可转债使用独立锁文件，避免并发执行中证刷新（约 1 分钟）时阻塞 sec info；
+	// 锁等待也纳入 fetchCtx，确保 FetchTimeout 对等锁与网络请求同时生效。
+	lock := flock.New(filepath.Join(s.Dir, ".cbonds.lock"))
+	if _, err := lock.TryLockContext(fetchCtx, 100*time.Millisecond); err != nil {
+		if cached != nil && len(cached.Bonds) > 0 && ctx.Err() == nil {
+			slog.WarnContext(ctx, "等待可转债列表锁超时，使用本地数据", "fetched_at", cached.FetchedAt, "error", err)
+			return cached, nil
+		}
+		return nil, fmt.Errorf("等待可转债数据锁失败: %w", err)
+	}
+	defer lock.Unlock()
+	if latest, err := s.readCBonds(); err == nil && latest != nil {
+		if s.freshCBonds(latest) {
+			return latest, nil
+		}
+		cached = latest
+	}
+
+	bonds, err := s.fetchCBonds(fetchCtx)
+	if err == nil {
+		var list *CBondList
+		list, err = BuildCBonds(bonds, s.now())
+		if err == nil {
+			if writeErr := s.writeCBonds(list); writeErr != nil {
+				return nil, fmt.Errorf("保存可转债列表失败: %w", writeErr)
+			}
+			s.mu.Lock()
+			s.refreshedCBonds = true
+			s.mu.Unlock()
+			return list, nil
+		}
+	}
+	if cached != nil && len(cached.Bonds) > 0 && ctx.Err() == nil {
+		slog.WarnContext(ctx, "更新可转债列表失败，使用本地数据", "fetched_at", cached.FetchedAt, "error", err)
+		return cached, nil
+	}
+	return nil, err
 }

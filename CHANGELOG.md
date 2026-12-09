@@ -30,6 +30,9 @@
 26. Show Shenwan level 1–3 industries in `sec info` for A shares and add `sw_industry` to its JSON output, waiting at most 10 seconds for a data update before using local data.
 27. Keep Shenwan records whose code is missing from the code table as 2021 assignments flagged `unknown_code`, instead of dropping them.
 28. Document the classification data sources and their redistribution terms in `docs/data-sources.md`, and the design, commands and a valuation peers assessment in `docs/industry.md`.
+29. Fetch the convertible and exchangeable bond catalog (active and delisted, public and private, SH/SZ/BJ/NQ) with underlying stocks and listing/delisting dates from East Money Data Center (`RPT_BOND_BS_INFO` and `RPT_BOND_CB_CLAUSE`), cached daily in `~/.sec/classify/cbonds.json` with stale fallback and atomic writes.
+30. Map convertible and exchangeable bonds to their underlying A-share stock's industry as of the requested date in `classify`, returning explicit reasons when the underlying stock is missing, non-A-share (e.g., NEEQ `.NQ`), or unassigned on that date.
+31. Support convertible and exchangeable bonds in `sec info` (showing bond metadata, underlying/target stock and Shenwan level 1–3 industry, with `--json`) and `sec industry show` (across all schemes with `--date` and `--json`), and add `--include-cb` to `sec industry members` to include active convertible/exchangeable bonds (or all with `--all`).
 
 ### v0.4.9
 

@@ -150,13 +150,41 @@ func InfoHandler(cmd *cobra.Command, args []string) error {
 	}
 	opts.Dividend = dividend
 
+	asJSON, _ := cmd.Flags().GetBool("json")
+
+	// 明确带交易所前缀/后缀的转债代码（如 SH110011、110011.SH）直接查可转债列表，
+	// 避免与同代码场外基金（OF110011）冲突，也支持已退市转债。
+	if classify.HasExplicitBondMarket(args[0]) {
+		bond, err := industry.LookupCBond(cmd.Context(), args[0], true)
+		if err != nil {
+			return fmt.Errorf("查询可转债列表失败: %w", err)
+		}
+		if bond != nil {
+			return cbondInfoHandler(cmd, *bond, asJSON, opts.Dividend)
+		}
+		if asJSON {
+			return fmt.Errorf("未找到证券: %s", args[0])
+		}
+		slog.Warn("no result", "code", args[0])
+		return nil
+	}
+
 	// 1. search security
 	secs, err := sina.Resolve(cmd.Context(), args[0])
 	if err != nil {
 		return fmt.Errorf("搜索证券失败: %w", err)
 	}
-	asJSON, _ := cmd.Flags().GetBool("json")
 	if len(secs) == 0 {
+		bond, cbErr := industry.LookupCBond(cmd.Context(), args[0], false)
+		if cbErr != nil {
+			if classify.IsBondCode(args[0]) {
+				return fmt.Errorf("查询可转债列表失败: %w", cbErr)
+			}
+			slog.DebugContext(cmd.Context(), "查询可转债列表失败", "query", args[0], "error", cbErr)
+		}
+		if bond != nil {
+			return cbondInfoHandler(cmd, *bond, asJSON, opts.Dividend)
+		}
 		if asJSON {
 			return fmt.Errorf("未找到证券: %s", args[0])
 		}
