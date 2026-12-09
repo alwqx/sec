@@ -5,11 +5,15 @@ import (
 	"io"
 	"strings"
 
+	"github.com/alwqx/sec/classify"
+	"github.com/alwqx/sec/cmd/industry"
 	"github.com/alwqx/sec/fund"
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/utils"
 	"github.com/spf13/cobra"
 )
+
+const maxDisplayETFExposures = 5
 
 // fundInfoHandler 打印基金概况。--json 格式是 fund.Info，和 A 股、港股、美股都不同。
 // 一个数据源失败时照常输出另一个的内容，并在 stderr 说明。基金没有分红送配表，-d 只提示。
@@ -18,6 +22,16 @@ func fundInfoHandler(cmd *cobra.Command, exCode string, asJSON, dividend bool) e
 	if err != nil {
 		return err
 	}
+	info.ETF = industry.ClassifyETF(cmd.Context(), classify.ETFInput{
+		Code:        info.Code,
+		Name:        info.Name,
+		FullName:    info.FullName,
+		Type:        info.Type,
+		Tracking:    info.Tracking,
+		Benchmark:   info.Benchmark,
+		Listed:      info.Listed,
+		MoneyMarket: info.MoneyMarket,
+	})
 	if dividend {
 		fmt.Fprintln(cmd.ErrOrStderr(), "基金暂不支持 -d，分红记录见基金档案的「成立来分红」")
 	}
@@ -50,6 +64,9 @@ func printFundInfo(out io.Writer, info *fund.Info) {
 	}
 	rows = append(rows, [2]string{"管理费率", info.ManagementFee}, [2]string{"托管费率", info.CustodyFee},
 		[2]string{"业绩基准", info.Benchmark}, [2]string{"跟踪标的", info.Tracking}, [2]string{"投资目标", info.Objective})
+	if info.ETF != nil {
+		rows = append(rows, etfInfoRows(info.ETF)...)
+	}
 	for _, row := range rows {
 		value := row[1]
 		if value == "" {
@@ -97,4 +114,62 @@ func yesNo(value bool) string {
 		return "是"
 	}
 	return "否"
+}
+
+func etfInfoRows(etf *classify.ETFClassification) [][2]string {
+	rows := [][2]string{{"ETF类型", etf.CategoryLabel}}
+	if etf.Exposure == nil {
+		if etf.ExposureNote != "" {
+			rows = append(rows, [2]string{"行业暴露", etf.ExposureNote})
+		}
+		return rows
+	}
+	exp := etf.Exposure
+	rows = append(rows, [2]string{"主行业", etfPrimaryText(exp)})
+	if len(exp.Level1) > 0 {
+		rows = append(rows, [2]string{"申万一级暴露", etfExposureLine(exp.Level1, maxDisplayETFExposures)})
+	}
+	if len(exp.Level2) > 0 {
+		rows = append(rows, [2]string{"申万二级暴露", etfExposureLine(exp.Level2, maxDisplayETFExposures)})
+	}
+	return rows
+}
+
+func etfPrimaryText(exp *classify.ETFIndustryExposure) string {
+	primary := exp.PrimaryL1
+	if primary == "" {
+		primary = classify.ETFMultiIndustry
+	}
+	if primary != classify.ETFMultiIndustry && exp.PrimaryL2 != "" && exp.PrimaryL2 != classify.ETFMultiIndustry {
+		primary += " / " + exp.PrimaryL2
+	}
+	if exp.Source == classify.ETFExposureIndexInferred {
+		if exp.InferredIndex != "" {
+			return fmt.Sprintf("%s（指数推断：%s）", primary, exp.InferredIndex)
+		}
+		return fmt.Sprintf("%s（指数推断）", primary)
+	}
+	scope := "前十大持仓"
+	if exp.ReportScope == classify.ETFReportScopeFull {
+		scope = "全部持仓"
+	}
+	coverage := fmt.Sprintf("覆盖权重 %.2f%%", exp.CoveredWeight)
+	if exp.UnmatchedCount > 0 {
+		coverage = fmt.Sprintf("覆盖权重 %.2f%%/披露 %.2f%%，%d 只未匹配", exp.CoveredWeight, exp.TotalWeight, exp.UnmatchedCount)
+	}
+	if exp.ReportDate != "" {
+		return fmt.Sprintf("%s（持仓加权，%s %s，%s）", primary, exp.ReportDate, scope, coverage)
+	}
+	return fmt.Sprintf("%s（持仓加权，%s，%s）", primary, scope, coverage)
+}
+
+func etfExposureLine(items []classify.IndustryExposure, limit int) string {
+	if limit > 0 && len(items) > limit {
+		items = items[:limit]
+	}
+	parts := make([]string, 0, len(items))
+	for _, item := range items {
+		parts = append(parts, fmt.Sprintf("%s %.1f%%", item.Name, item.Weight))
+	}
+	return strings.Join(parts, "  ")
 }

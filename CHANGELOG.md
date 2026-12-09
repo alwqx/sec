@@ -33,6 +33,9 @@
 29. Fetch the convertible and exchangeable bond catalog (active and delisted, public and private, SH/SZ/BJ/NQ) with underlying stocks and listing/delisting dates from East Money Data Center (`RPT_BOND_BS_INFO` and `RPT_BOND_CB_CLAUSE`), cached daily in `~/.sec/classify/cbonds.json` with stale fallback and atomic writes.
 30. Map convertible and exchangeable bonds to their underlying A-share stock's industry as of the requested date in `classify`, returning explicit reasons when the underlying stock is missing, non-A-share (e.g., NEEQ `.NQ`), or unassigned on that date.
 31. Support convertible and exchangeable bonds in `sec info` (showing bond metadata, underlying/target stock and Shenwan level 1–3 industry, with `--json`) and `sec industry show` (across all schemes with `--date` and `--json`), and add `--include-cb` to `sec industry members` to include active convertible/exchangeable bonds (or all with `--all`).
+32. Fetch disclosed ETF stock holdings from East Money (`fundf10.eastmoney.com/FundArchivesDatas.aspx?type=jjcc`), preferring full semi-annual/annual holdings when available and falling back to latest quarterly top-10 holdings for newly listed funds.
+33. Classify exchange-traded ETFs in `classify` into seven categories (`broad`, `industry`, `theme`, `cross_border`, `bond`, `commodity`, `money`) via rules plus a small manual override table, compute holdings-weighted Shenwan 2021 level-1 and level-2 exposure vectors (labeling the primary industry when normalized weight exceeds 50%, otherwise multi-industry, with report period and weight coverage), and fall back to tracking-index inference when holdings are unavailable.
+34. Show ETF category labels, primary industry, and top Shenwan level-1/level-2 industry exposures in `sec info` for ETFs (with full exposure vectors under `etf` in `--json`), while tagging cross-border ETFs without A-share industry exposure.
 
 ### v0.4.9
 
