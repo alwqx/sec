@@ -32,7 +32,7 @@ const testSubmissions = `{"cik":"320193","name":"Apple Inc.","tickers":["AAPL"],
 func TestFilingsEndpoint(t *testing.T) {
 	defer gock.Off()
 	t.Cleanup(func() { filingsCache.entries = map[string]filingsEntry{} })
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	srv := &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 	require.NoError(t, srv.saveConfig(context.Background(), config.Config{SECEmail: "me@example.org"}))
 	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").MatchHeader("User-Agent", `me@example\.org$`).
@@ -108,7 +108,7 @@ func TestWorkspaceWithInvalidAIConfig(t *testing.T) {
 
 func TestFilingsEndpointErrors(t *testing.T) {
 	defer gock.Off()
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	srv := &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 	require.Equal(t, http.StatusBadRequest, filingsRequest(t, srv, "code=SH600036").Code)
 	require.Equal(t, http.StatusBadRequest, filingsRequest(t, srv, "code=$AAPL&type=x").Code)

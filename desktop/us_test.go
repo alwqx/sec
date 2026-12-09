@@ -19,7 +19,7 @@ import (
 
 func usServer(t *testing.T) *desktopServer {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	isolateHome(t)
 	t.Cleanup(func() { usFactsCache = &edgar.FactsCache{} })
 	return &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 }

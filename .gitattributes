@@ -1,0 +1,2 @@
+# Windows runner 检出时不把脚本换成 CRLF，否则 bash 执行 desktop/build-windows.sh 会出错。
+*.sh text eol=lf

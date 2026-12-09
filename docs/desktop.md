@@ -25,7 +25,7 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 - **后端**：本地 HTTP JSON API，直接复用 `provider/` 层（其函数已返回类型化 struct，天然可 JSON 序列化，无需复用 `cmd/` 里面向终端的 table 渲染）。
 - **前端**：React + TypeScript + Vite；MVP 用手写 CSS，不引入 Tailwind，降低构建复杂度。
 - **持久化**：工作台首版采用 JSON 原子替换，两端自选共用 `~/.sec/watchlist.json`，桌面偏好保存在 `~/.sec/desktop/workspace.json`；后续需要多组合与历史查询时再迁移 SQLite。
-- **平台**：macOS 优先；Windows 打包放 Phase 3。
+- **平台**：macOS（Apple Silicon）与 Windows（amd64）。Linux 只用于 CI 测试 HTTP 接口，不提供窗口。
 
 ## 财报导出与年度报告
 
@@ -73,6 +73,10 @@ desktop/
   doc.go          # package main 文档；无构建标签
   main.go         # 入口：监听端口 → 启动 server → 创建 WebView → Run（windows||darwin）
   main_other.go   # 非 Windows/macOS 占位入口，保证 Linux CI 下 go test ./... 覆盖 desktop 包
+  platform_windows.go / platform_darwin.go  # 启动前检查 WebView 运行时（Windows 检查 WebView2，macOS 直接通过）
+  webview2.go     # WebView2 运行时版本判断（无构建标签，Linux CI 可测）
+  build-windows.sh  # 生成 Windows 图标、版本信息与清单资源并编译 sec-desktop.exe
+  winres/winres.json  # Windows 资源定义（go-winres）
   server.go       # HTTP API + SPA 静态服务 + token 鉴权 + CORS
   embed.go        # //go:embed ui/dist
   server_test.go  # API handler 单测，gock mock sina
@@ -288,7 +292,7 @@ provider 在保持原有数值字段的同时，通过 `MissingTenors` 记录上
 
 设置页「关于 SEC Desktop」展示链接器注入的版本、构建时间、提交号及当前平台；未注入版本时显示开发构建，其他缺失字段显示未知。仅点击「检查更新」时查询 GitHub 最新正式 Release，CLI 与 Desktop 共用 `release.FetchLatest`。版本按语义版本比较，区分可更新、已是最新、当前版本更高及无法比较；查询失败时保留直接访问 Release 的入口。
 
-macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，不将 CLI 压缩包作为安装包。无匹配文件时提示用户前往 Release 查看。原生应用通过绑定在系统浏览器打开官方发布页面或安装包链接，开发浏览器使用新标签；下载和安装由用户完成，不替换运行中的应用。链接仅允许 `https://github.com/alwqx/sec/releases/` 下的发布与下载路径。
+macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Windows amd64 匹配 `sec-<tag>-desktop-windows-amd64.zip`，不将 CLI 压缩包（如 `sec-<tag>-windows-amd64.zip`）作为安装包。无匹配文件时提示用户前往 Release 查看。原生应用通过绑定在系统浏览器打开官方发布页面或安装包链接，开发浏览器使用新标签；下载和安装由用户完成，不替换运行中的应用。链接仅允许 `https://github.com/alwqx/sec/releases/` 下的发布与下载路径。
 
 ### 新增 API
 
@@ -360,7 +364,24 @@ go build -o sec-desktop ./desktop            # 正式构建（需先 npm run bui
 # macOS：封装带图标的应用（在仓库根目录执行）
 bash desktop/package-macos.sh sec-desktop /tmp/sec.app 0.3.14
 open /tmp/sec.app
+
+# Windows：带图标、版本信息和清单编译（Git Bash，在仓库根目录执行；需要 MinGW-w64 gcc）
+bash desktop/build-windows.sh sec-desktop.exe 0.3.14
+./sec-desktop.exe
 ```
+
+Windows 版的资源由 `desktop/build-windows.sh` 调用 [go-winres](https://github.com/tc-hib/go-winres)（v0.3.3）按 `desktop/winres/winres.json` 生成 `desktop/rsrc_windows_amd64.syso`，`go build` 自动链接，构建后删除、不入库：
+
+- 图标：同一张 `sec-logo.png` 缩放出 256/64/48/32/16 像素，资源 ID 为 32512（`IDI_APPLICATION`）。资源管理器、任务栏和 webview 窗口（它按这个 ID 加载窗口图标）显示同一个图标。
+- 版本信息：资源只接受最多四段数字，`v0.4.10`、`v0.4.10-3-gabc` 都写成 `0.4.10`，提交号等无法解析的写成 `0.0.0`；完整版本仍由 ldflags 注入 `version` 包。
+- 清单：Per-Monitor V2 高 DPI、长路径、Common Controls v6，最低 Windows 10。
+- 以 `-H windowsgui` 链接，双击启动不弹出控制台窗口；因此 `--debug` 的日志在 Windows 上看不到，调试时用 `go run ./desktop -debug` 从终端启动。
+
+Windows 用系统的 Microsoft Edge WebView2 运行时渲染界面。运行时缺失或过旧时 webview_go 只会打开空白窗口，所以 `ensureWebViewRuntime` 在启动前按 webview_go 内置加载器的规则读取注册表（`HKLM`／`HKCU` 下 `SOFTWARE\Microsoft\EdgeUpdate\ClientState\{F3017226-…}` 的 `EBWebView`，版本第三段不小于 1150）；不满足时弹窗说明，点「确定」打开微软官方下载页，然后退出。Windows 11 和已更新的 Windows 10 自带运行时。
+
+webview_go 创建窗口时总会先按名字 `LoadLibraryW("WebView2Loader.dll")`，找不到才用内置的加载器实现，这一行为无法通过编译宏关闭。发布包只有 exe，不带这个 DLL，所以启动前先把当前目录移出 DLL 搜索路径（`SetDllDirectory("")`），并在 exe 所在目录（常是「下载」目录）发现 `WebView2Loader.dll` 时拒绝启动、提示把程序移到单独目录，防止加载被放在旁边的恶意 DLL。没有收紧系统目录的搜索，避免影响 WebView2 运行时自身的 DLL 加载。
+
+webview_go 把 WebView2 的用户数据放在 `%APPDATA%\sec-desktop.exe\`（按可执行文件名命名）；`~/.sec/` 下的配置、自选与缓存与 macOS 相同，Windows 上即 `%USERPROFILE%\.sec\`。
 
 应用图标源图为 `desktop/assets/sec-logo.png`，macOS 多尺寸图标为 `desktop/assets/sec.icns`（16–1024 像素，含 Retina）。打包脚本将其放入 `Contents/Resources/`，由 `Info.plist` 的 `CFBundleIconFile` 引用，供 Finder、Dock 和应用切换器显示。直接运行 `go run ./desktop` 或裸二进制不会使用 bundle 图标；本地查看图标请启动打包后的 `.app`。
 
@@ -379,9 +400,18 @@ spctl --assess --type execute --verbose=4 /Applications/sec.app
 
 第一条失败说明签名完整性有问题，应更换重新构建的安装包；第一条通过而第二条拒绝，则需要继续检查 Gatekeeper 的信任与公证信息。
 
+### 发布（Windows）
+
+`.github/workflows/release.yml` 的 `build-windows-desktop` job 在 `windows-2025`（amd64，自带 cgo 需要的 MinGW-w64）上：构建前端 → `bash desktop/build-windows.sh` 生成资源并编译 `sec-desktop.exe`（ldflags 注入版本、构建时间与提交号）→ 用 `Compress-Archive` 打包成 `sec-<SEC_VERSION>-desktop-windows-amd64.zip`（zip 内只有 `sec-desktop.exe`）→ 校验 zip 内容 → 上传到 Release。文件名和 `release.DesktopAsset` 的匹配规则一致，「设置 → 检查更新」据此给出下载链接。
+
+安装：解压后把 `sec-desktop.exe` 放到单独的目录（如 `%LOCALAPPDATA%\Programs\sec\`，不要直接在「下载」目录运行）双击运行，可自行创建桌面或开始菜单快捷方式。程序没有代码签名，首次运行 SmartScreen 可能提示「Windows 已保护你的电脑」，确认来源可信后点「更多信息 → 仍要运行」。暂不提供安装程序（MSI／NSIS）与 arm64 包；Windows on ARM 可通过 x64 仿真运行 amd64 包。
+
+`Desktop Windows` 工作流（`.github/workflows/desktop-windows.yml`）在 `desktop/` 下任何 Go 文件（含测试）、`config/`、`release/`、Windows 资源与构建脚本、`go.mod`／`go.sum` 变化时、每周以及手动触发时，在 Windows 上执行 `go vet`、`go test`、带资源的 cgo 编译和 `govulncheck`。Windows 的用户目录取 `USERPROFILE`，测试改用户目录时要同时设置 `HOME` 和 `USERPROFILE`（Desktop 测试用 `isolateHome`）。`.gitattributes` 让 `*.sh` 保持 LF，避免 Windows 检出后 bash 脚本出错。
+
 ## 已知问题与风险
 
-- **CGO 依赖**：webview_go 需要 CGO + macOS Xcode Command Line Tools（链接 WebKit）；Windows 需 WebView2 Runtime。
+- **CGO 依赖**：webview_go 需要 CGO + macOS Xcode Command Line Tools（链接 WebKit）；Windows 需 MinGW-w64 编译，运行时需 WebView2 Runtime（启动前检查，缺失时提示安装）。
+- **Windows 安装包未签名**：zip 中的 `sec-desktop.exe` 没有 Authenticode 签名，SmartScreen 可能拦截；正式分发需代码签名证书。
 - **Go proxy**：本机 `GOPROXY` 指向 `http://goproxy.bilibili.co` 已失效，拉取新依赖需改用 `https://proxy.golang.org,direct` 或 `https://goproxy.cn,direct`。
 - **webview_go 上游**：维护不活跃；当前用 upstream module，若 macOS 新版本出现兼容问题，改 vendor Ollama 的 fork。
 - **编辑快捷键失效**：上游 webview 的 Cocoa 后端只设置了 app 激活策略，没有创建 `NSMenu`/`setMainMenu:`，导致 `Cmd+A`（全选）、`Cmd+C/V/X`（复制/粘贴/剪切）等编辑快捷键在 WKWebView 里不生效。当前对搜索框的 `Cmd/Ctrl+A` 在 `SearchBar` 里用 `onKeyDown` + `select()` 做了前端兜底；复制粘贴等其余快捷键留待 vendor Ollama fork（其已内置 Edit 菜单）时一并修复。
@@ -393,4 +423,4 @@ spctl --assess --type execute --verbose=4 /Applications/sec.app
 
 - **Phase 1（已完成）**：MVP —— 搜索 + 实时行情，跑通「WebView + 本地 API + 内嵌前端」全链路。
 - **Phase 2（进行中）**：研究工作台、公司信息/分红、财报、IPO 上市信息、公告、自选股与偏好持久化已接入；后续补充申购排期、多组合与 SQLite 迁移等。
-- **Phase 3**：系统托盘、自动更新、Windows 支持、`.exe` 打包、Intel/通用二进制。macOS `.app`/`.dmg` 打包与 release CI 已完成。
+- **Phase 3**：系统托盘、自动更新、Windows 安装程序与代码签名、Intel/通用二进制。macOS `.app`/`.dmg` 打包、Windows `.exe`（zip）打包与 release CI 已完成。

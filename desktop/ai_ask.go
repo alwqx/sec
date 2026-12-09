@@ -36,13 +36,17 @@ var errAskBusy = errors.New("这个对话上一个问题还在回答，请等它
 type askConversations struct {
 	mu    sync.Mutex
 	items map[string]*askConversation
+	// clock 每次开始或结束回答时加一，记录使用先后。不用 time.Now：Windows 的时钟精度粗，
+	// 连续操作常拿到相同的时间，丢对话时就分不出哪个最久没用。
+	clock uint64
 }
 
 type askConversation struct {
 	turns []llm.AskTurn
 	// done 在回答问题时不为 nil，回答结束时关闭。
 	done chan struct{}
-	used time.Time
+	// used 是最后一次使用时的 askConversations.clock。
+	used uint64
 }
 
 // begin 开始回答对话 id 里的一个问题，返回前几轮；没有这个对话时新建一个（新对话，或者已经被丢掉的旧对话）。
@@ -80,7 +84,8 @@ func (c *askConversations) tryBegin(id string) ([]llm.AskTurn, chan struct{}) {
 	if conv.done != nil {
 		return nil, conv.done
 	}
-	conv.done, conv.used = make(chan struct{}), time.Now()
+	c.clock++
+	conv.done, conv.used = make(chan struct{}), c.clock
 	return slices.Clone(conv.turns), nil
 }
 
@@ -93,7 +98,8 @@ func (c *askConversations) finish(id string, answer *llm.Answer) {
 		return
 	}
 	close(conv.done)
-	conv.done, conv.used = nil, time.Now()
+	c.clock++
+	conv.done, conv.used = nil, c.clock
 	if answer != nil {
 		conv.turns = append(conv.turns, answer.Turn())
 		conv.turns = conv.turns[max(0, len(conv.turns)-llm.MaxAskHistory):]
@@ -105,7 +111,7 @@ func (c *askConversations) evict(keep string) {
 	for len(c.items) > maxAskConversations {
 		oldest := ""
 		for id, conv := range c.items {
-			if id != keep && conv.done == nil && (oldest == "" || conv.used.Before(c.items[oldest].used)) {
+			if id != keep && conv.done == nil && (oldest == "" || conv.used < c.items[oldest].used) {
 				oldest = id
 			}
 		}

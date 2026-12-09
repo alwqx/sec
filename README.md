@@ -40,7 +40,10 @@ SEC（Security Information Client）是一个查询证券与宏观数据的工�
 
 **CLI**：从 [Releases](https://github.com/alwqx/sec/releases) 下载对应平台的压缩包（Linux／macOS 支持 amd64、arm64，Windows 支持 amd64），解压后将 `sec` 所在目录加入 `PATH`。已安装的 CLI 可用 `sec upgrade` 升级。
 
-**Desktop**：目前只提供 macOS Apple Silicon 安装包。下载 `sec-<版本>-desktop-darwin-arm64.dmg`，打开后将应用拖入 `Applications`。安装包为 ad-hoc 签名、未经 Apple 公证，系统拦截时见 [Desktop 文档](docs/desktop.md#发布macos)。
+**Desktop**：提供 macOS Apple Silicon 与 Windows amd64 安装包。
+
+- macOS：下载 `sec-<版本>-desktop-darwin-arm64.dmg`，打开后将应用拖入 `Applications`。安装包为 ad-hoc 签名、未经 Apple 公证，系统拦截时见 [Desktop 文档](docs/desktop.md#发布macos)。
+- Windows：下载 `sec-<版本>-desktop-windows-amd64.zip`，解压后双击 `sec-desktop.exe`。需要 Microsoft Edge WebView2 运行时（Windows 11 自带，缺失时程序会提示安装）；程序未签名，SmartScreen 拦截时见 [Desktop 文档](docs/desktop.md#发布windows)。
 
 ## 快速上手
 
@@ -157,6 +160,8 @@ npm run build --prefix desktop/ui
 go build -o sec-desktop ./desktop
 ./sec-desktop
 ```
+
+Windows Desktop 需要 Node.js 24、npm、Git Bash 与 MinGW-w64 gcc，用 `bash desktop/build-windows.sh sec-desktop.exe` 编译（带图标与版本信息，见 [Desktop 文档](docs/desktop.md#构建与开发)）。
 
 ## 开发计划
 

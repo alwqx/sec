@@ -119,3 +119,62 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" "${DMG_NAME}.dmg" --clobber
+
+  # Windows 桌面版：构建前端 → 生成图标、版本信息和清单资源并编译 sec-desktop.exe → 打包 .zip 上传。
+  # 固定 windows-2025，避免 windows-latest 切换时构建环境悄悄变化；runner 自带 cgo 需要的 MinGW-w64。只发布 amd64。
+  build-windows-desktop:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+
+      - name: Build frontend
+        working-directory: desktop/ui
+        run: npm ci && npm run build
+
+      - name: Set build metadata
+        run: |
+          {
+            echo "SEC_VERSION=$(git describe --tags --always)"
+            echo "SEC_SHORT_SHA=$(git rev-parse --short HEAD)"
+            echo "SEC_BUILD_TIME=$(git log -1 --format=%cd --date=format:%Y%m%d)"
+          } >> "$GITHUB_ENV"
+
+      - name: Build desktop binary
+        run: |
+          set -euo pipefail
+          STAGING="sec-${SEC_VERSION}-desktop-windows-amd64"
+          mkdir -p "${STAGING}"
+          bash desktop/build-windows.sh "${STAGING}/sec-desktop.exe" "${SEC_VERSION}"
+          echo "STAGING=${STAGING}" >> "$GITHUB_ENV"
+
+      # zip 内只有 sec-desktop.exe，解压即可运行；文件名和 release.DesktopAsset 的匹配规则一致。
+      - name: Package Windows app (.zip)
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "$env:STAGING/sec-desktop.exe" -DestinationPath "$env:STAGING.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "$env:STAGING.zip"))
+          $entries = $zip.Entries.FullName
+          $zip.Dispose()
+          if ($entries -notcontains 'sec-desktop.exe') { throw "zip 中缺少 sec-desktop.exe：$entries" }
+
+      - name: Upload release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${STAGING}.zip" --clobber
