@@ -127,10 +127,17 @@ func etfInfoRows(etf *classify.ETFClassification) [][2]string {
 	exp := etf.Exposure
 	rows = append(rows, [2]string{"主行业", etfPrimaryText(exp)})
 	if len(exp.Level1) > 0 {
-		rows = append(rows, [2]string{"申万一级暴露", etfExposureLine(exp.Level1, maxDisplayETFExposures)})
+		label := "申万一级暴露"
+		if exp.Scheme == classify.GICS {
+			label = "GICS一级暴露"
+		}
+		rows = append(rows, [2]string{label, etfExposureLine(exp.Level1, maxDisplayETFExposures)})
 	}
 	if len(exp.Level2) > 0 {
 		rows = append(rows, [2]string{"申万二级暴露", etfExposureLine(exp.Level2, maxDisplayETFExposures)})
+	}
+	if exp.Scheme == classify.GICS && exp.Note != "" {
+		rows = append(rows, [2]string{"暴露说明", exp.Note})
 	}
 	return rows
 }

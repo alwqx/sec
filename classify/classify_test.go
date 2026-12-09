@@ -334,12 +334,12 @@ func TestMergeSnapshotHistory(t *testing.T) {
 }
 
 func TestParseScheme(t *testing.T) {
-	for text, want := range map[string]Scheme{"sw": SW2021, "SW2021": SW2021, "申万": SW2021, "csi": CSI, "中证": CSI, "csrc": CSRC, "证监会": CSRC} {
+	for text, want := range map[string]Scheme{"sw": SW2021, "SW2021": SW2021, "申万": SW2021, "csi": CSI, "中证": CSI, "csrc": CSRC, "证监会": CSRC, "gics": GICS} {
 		got, err := ParseScheme(text)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	}
-	_, err := ParseScheme("gics")
+	_, err := ParseScheme("hsics")
 	require.Error(t, err)
 	require.Equal(t, "申万2021", SW2021.Label())
 }

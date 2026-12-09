@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alwqx/sec/classify"
+	"github.com/alwqx/sec/cmd/industry"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/provider/edgar"
@@ -18,7 +20,18 @@ import (
 // usInfo 是美股 sec info 的 --json 输出：usstock.Info，加上 -d 时的分红表。
 type usInfo struct {
 	usstock.Info
-	Dividends *usstock.Dividends `json:"dividends,omitempty"`
+	// GICS 是由 SIC 映射的 GICS 一级，没有 SIC 或无法映射时是 null，原因在 GICSNote。
+	GICS      *classify.GICSMapping `json:"gics"`
+	GICSNote  string                `json:"gics_note,omitempty"`
+	Dividends *usstock.Dividends    `json:"dividends,omitempty"`
+}
+
+// usGICS 返回公司 SIC 对应的 GICS 一级。
+func usGICS(info usstock.Info) (*classify.GICSMapping, string) {
+	if info.Company == nil {
+		return nil, ""
+	}
+	return industry.USGICS(info.Company.SIC, info.Company.Industry)
 }
 
 // usInfoHandler 打印美股公司资料。公司资料和行情任一失败时仍输出另一部分；两者都失败才报错。
@@ -53,7 +66,8 @@ func usInfoHandler(cmd *cobra.Command, exCode string, asJSON, dividend bool) err
 		if dividendsErr != nil {
 			return fmt.Errorf("查询分红失败: %w", dividendsErr)
 		}
-		return utils.PrintJSON(cmd.OutOrStdout(), usInfo{info, dividends})
+		gics, note := usGICS(info)
+		return utils.PrintJSON(cmd.OutOrStdout(), usInfo{info, gics, note, dividends})
 	}
 	printUSInfo(cmd, info)
 	if dividendsErr != nil {
@@ -118,6 +132,15 @@ func hundredMillion(value *float64) string {
 	return fmt.Sprintf("%.2f", *value/1e8)
 }
 
+// gicsText 返回 SIC 映射的 GICS 一级，无法映射时写明原因。
+func gicsText(info usstock.Info) string {
+	gics, note := usGICS(info)
+	if gics == nil {
+		return note
+	}
+	return industry.GICSText(gics)
+}
+
 func printUSInfo(cmd *cobra.Command, info usstock.Info) {
 	rows := [][2]string{{"证券代码", info.ExCode}}
 	if p := info.Company; p != nil {
@@ -135,7 +158,7 @@ func printUSInfo(cmd *cobra.Command, info usstock.Info) {
 		}
 		rows = append(rows, [][2]string{
 			{"公司名称", p.Name}, {"曾用名", strings.Join(former, "；")},
-			{"SEC CIK", fmt.Sprint(p.CIK)}, {"交易所", strings.Join(p.Exchanges, "/")}, {"行业", industry},
+			{"SEC CIK", fmt.Sprint(p.CIK)}, {"交易所", strings.Join(p.Exchanges, "/")}, {"行业", industry}, {"GICS一级", gicsText(info)},
 			{"注册地", p.Incorporation}, {"申报人类别", p.Category}, {"财年截至", fiscal},
 			{"办公地址", p.Address}, {"电话", p.Phone}, {"公司网址", p.Website},
 		}...)

@@ -1,5 +1,5 @@
 // Package industry 提供 sec industry 命令：查看 A 股及可转债/可交换债的行业分类（申万 2021、中证、证监会），
-// 按行业列出成分股（可选包含可转债/可交换债），按日期查询证券当时所属的行业。
+// 按行业列出成分股（可选包含可转债/可交换债），按日期查询证券当时所属的行业；港股、美股通过 GICS 一级和 A 股一起比较。
 //
 //	sec industry list     — 某套口径的行业列表
 //	sec industry members  — 行业在某天的成分股（--include-cb 包含可转债/可交换债）
@@ -30,12 +30,16 @@ import (
 // NewStore 创建读取行业数据的 Store，测试时替换。
 var NewStore = classify.NewStore
 
+// Resolve 用新浪搜索把名称或代码解析成证券，测试时替换。
+var Resolve = sina.Resolve
+
 func NewIndustryCLI() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "industry",
-		Short: "A 股与可转债行业分类：申万 2021、中证、证监会，支持按日期查询",
+		Short: "行业分类：A 股与可转债（申万 2021、中证、证监会，支持按日期查询），A 股、港股、美股按 GICS 一级跨市场比较",
 		Long: "A 股与可转债/可交换债行业分类。申万 2021 来自申万宏源研究官网，带完整的历史调整记录；中证、证监会来自中证指数官网，" +
 			"官网只有当前结果，历史从本机第一次获取开始积累；可转债与可交换债列表来自东方财富数据中心，按对应正股（标的股票）在查询日的归属确定行业。" +
+			"港股（东方财富所属行业）、美股（SEC SIC）和 A 股经本项目维护的静态映射表换算到 GICS 一级（-s gics），是近似归类，不是官方 GICS 归属。" +
 			"数据保存在 ~/.sec/classify/。",
 		SilenceUsage:      true,
 		SilenceErrors:     true,
@@ -53,7 +57,7 @@ func addCommonFlags(cmd *cobra.Command, withScheme bool) {
 	cmd.Flags().Bool("json", false, "Output JSON")
 	cmd.Flags().Bool("refresh", false, "重新获取行业数据并更新本地文件")
 	if withScheme {
-		cmd.Flags().StringP("scheme", "s", "sw", "分类口径：sw（申万 2021）、csi（中证）、csrc（证监会）")
+		cmd.Flags().StringP("scheme", "s", "sw", "分类口径：sw（申万 2021）、csi（中证）、csrc（证监会）、gics（GICS 一级，跨市场）")
 	}
 }
 
@@ -128,7 +132,8 @@ func newListCmd() *cobra.Command {
 		Short:   "列出行业",
 		Example: `  sec industry list                # 申万一级行业
   sec industry list -l 2           # 申万二级行业
-  sec industry list -s csi -l 0    # 中证全部四级行业`,
+  sec industry list -s csi -l 0    # 中证全部四级行业
+  sec industry list -s gics        # GICS 一级 11 个板块`,
 		Args: cobra.NoArgs,
 		RunE: runList,
 	}
@@ -150,6 +155,9 @@ func runList(cmd *cobra.Command, _ []string) error {
 	scheme, err := schemeFlag(cmd)
 	if err != nil {
 		return err
+	}
+	if scheme == classify.GICS {
+		return printGICSList(cmd)
 	}
 	level, _ := cmd.Flags().GetInt("level")
 	if level < 0 {
@@ -191,7 +199,9 @@ func newMembersCmd() *cobra.Command {
 		Example: `  sec industry members 半导体
   sec industry members 半导体 --include-cb
   sec industry members 270100 --date 20221231
-  sec industry members 银行 -s csi --json`,
+  sec industry members 银行 -s csi --json
+  sec industry members 信息技术 -s gics --us AAPL,MSFT,NVDA
+  sec industry members 45 -s gics --market a,us`,
 		Args: cobra.ExactArgs(1),
 		RunE: runMembers,
 	}
@@ -199,6 +209,9 @@ func newMembersCmd() *cobra.Command {
 	cmd.Flags().String("date", "", "查询日期（YYYYMMDD），默认今天")
 	cmd.Flags().Bool("all", false, "申万查询今天时也保留不在中证当前证券列表里的股票；配合 --include-cb 时也保留非存续期转债")
 	cmd.Flags().Bool("include-cb", false, "包含对应正股属于该行业的可转债和可交换债")
+	cmd.Flags().String("market", "a,hk,us", "-s gics 时列出的市场：a（A 股）、hk（港股）、us（美股），逗号分隔")
+	cmd.Flags().String("a-scheme", "sw", "-s gics 时 A 股按哪套口径映射到 GICS：sw（申万 2021）、csi（中证）")
+	cmd.Flags().StringSlice("us", nil, "-s gics 时追加查询的美股代码（逗号分隔），查到的 SIC 会缓存")
 	return cmd
 }
 
@@ -237,6 +250,9 @@ func runMembers(cmd *cobra.Command, args []string) error {
 	scheme, err := schemeFlag(cmd)
 	if err != nil {
 		return err
+	}
+	if scheme == classify.GICS {
+		return runGICSMembers(cmd, args[0])
 	}
 	dateText, _ := cmd.Flags().GetString("date")
 	date, err := ParseDate(dateText)
@@ -469,18 +485,20 @@ func printMembers(out io.Writer, r membersOutput) {
 func newShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <证券代码或名称>",
-		Short: "查看 A 股或可转债/可交换债在某天所属的行业（申万 2021、中证、证监会）",
+		Short: "查看 A 股、可转债/可交换债在某天所属的行业（申万 2021、中证、证监会、GICS 一级），以及港股、美股的 GICS 一级",
 		Example: `  sec industry show 600584
   sec industry show 长电科技 --date 20221231
   sec industry show 132026
   sec industry show 110059 --date 20240102
-  sec industry show SZ000001 -s sw --json`,
+  sec industry show SZ000001 -s sw --json
+  sec industry show AAPL                  # 美股：SIC 和对应的 GICS 一级
+  sec industry show 00700                 # 港股：东方财富所属行业和对应的 GICS 一级`,
 		Args: cobra.ExactArgs(1),
 		RunE: runShow,
 	}
 	addCommonFlags(cmd, false)
 	cmd.Flags().String("date", "", "查询日期（YYYYMMDD），默认今天")
-	cmd.Flags().StringP("scheme", "s", "", "只查一套口径：sw、csi、csrc，默认全部")
+	cmd.Flags().StringP("scheme", "s", "", "只查一套口径：sw、csi、csrc、gics，默认全部（A 股同时给出由申万映射的 GICS 一级）")
 	return cmd
 }
 
@@ -490,6 +508,8 @@ type showItem struct {
 	Assignment *classify.Assignment `json:"assignment"`
 	// Note 说明没有归属的原因。
 	Note string `json:"note,omitempty"`
+	// GICS 只在 GICS 一级这一项输出：映射来源（申万或中证）。
+	GICS *classify.GICSMapping `json:"gics,omitempty"`
 }
 
 // bondMeta 是 sec industry show 查询可转债或可交换债时附带的正股和存续期信息。
@@ -520,6 +540,8 @@ type resolvedTarget struct {
 	code string
 	name string
 	bond *eastmoney.ConvertibleBond
+	// market 是 hk 或 us 时按港股、美股查询 GICS 一级，空表示 A 股或可转债。
+	market string
 }
 
 // resolveShowTarget 把代码或名称解析成 A 股股票或可转债/可交换债。
@@ -538,11 +560,32 @@ func resolveShowTarget(cmd *cobra.Command, text string) (resolvedTarget, error) 
 	if code, ok := classify.NormalizeSecurity(text); ok {
 		return resolvedTarget{code: code}, nil
 	}
-	secs, sinaErr := sina.Resolve(cmd.Context(), text)
+	if code, ok := classify.NormalizeHKCode(text); ok {
+		return resolvedTarget{code: code, market: classify.HoldingMarketHK}, nil
+	}
+	secs, sinaErr := Resolve(cmd.Context(), text)
 	if sinaErr == nil {
+		// 新浪搜索也按拼音首字母匹配 A 股（AAPL 会搜到安培龙），代码和美股代码完全一致时优先按美股处理。
+		for _, sec := range secs {
+			if sec.SecurityType == types.SecurityTypeStock && types.IsMCode(sec.ExCode) && strings.EqualFold(sec.ExCode[1:], strings.TrimSpace(text)) {
+				return resolvedTarget{code: sec.ExCode[1:], name: sec.Name, market: classify.HoldingMarketUS}, nil
+			}
+		}
 		for _, sec := range secs {
 			if code, ok := classify.NormalizeSecurity(sec.ExCode); ok && sec.SecurityType == types.SecurityTypeStock && !classify.IsBondCode(code) {
 				return resolvedTarget{code: code, name: sec.Name}, nil
+			}
+		}
+		// 没有 A 股时取第一个港股或美股（新浪美股代码以 $ 开头，港股以 hk 开头）。
+		for _, sec := range secs {
+			if sec.SecurityType != types.SecurityTypeStock {
+				continue
+			}
+			switch {
+			case types.IsHCode(sec.ExCode):
+				return resolvedTarget{code: sec.ExCode[2:], name: sec.Name, market: classify.HoldingMarketHK}, nil
+			case types.IsMCode(sec.ExCode):
+				return resolvedTarget{code: sec.ExCode[1:], name: sec.Name, market: classify.HoldingMarketUS}, nil
 			}
 		}
 	}
@@ -571,16 +614,24 @@ func runShow(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	schemes := classify.Schemes
+	withGICS := true
 	if text, _ := cmd.Flags().GetString("scheme"); text != "" {
 		scheme, err := classify.ParseScheme(text)
 		if err != nil {
 			return err
 		}
 		schemes = []classify.Scheme{scheme}
+		withGICS = scheme == classify.GICS
+		if withGICS { // GICS 一级由申万（查不到时中证）映射
+			schemes = []classify.Scheme{classify.SW2021, classify.CSI}
+		}
 	}
 	target, err := resolveShowTarget(cmd, args[0])
 	if err != nil {
 		return err
+	}
+	if target.market != "" {
+		return runForeignShow(cmd, target.market, target.code, target.name)
 	}
 	result := showOutput{Security: target.code, ExCode: classify.ExCode(target.code), Name: target.name, Date: date, Results: []showItem{}}
 	if target.bond != nil {
@@ -650,6 +701,13 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if failed == len(schemes) {
 		return errors.New(result.Results[0].Note)
 	}
+	if withGICS {
+		item := gicsShowItem(result.Results)
+		if text, _ := cmd.Flags().GetString("scheme"); text != "" {
+			result.Results = nil // 只查 GICS 时不输出用来映射的申万、中证
+		}
+		result.Results = append(result.Results, item)
+	}
 	if result.Name == "" && target.bond == nil {
 		if names, err := StockNames(cmd.Context()); err == nil {
 			result.Name = names[target.code]
@@ -673,6 +731,10 @@ func runShow(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		a := item.Assignment
+		if item.GICS != nil {
+			rows = append(rows, []string{item.Label, item.GICS.Sector.Name, a.Code, "", item.Note})
+			continue
+		}
 		industry := pathText(a.Levels)
 		if a.Legacy {
 			industry = "旧版代码"
@@ -771,6 +833,9 @@ func ClassifyETF(ctx context.Context, in classify.ETFInput) *classify.ETFClassif
 		return nil
 	}
 	cat, _ := classify.ClassifyETFCategory(in)
+	if cat == classify.ETFCategoryCrossBorder {
+		return classifyCrossBorderETF(ctx, in)
+	}
 	if !cat.NeedsAShareExposure() {
 		return classify.ClassifyETF(in, nil, nil, nil, nil)
 	}

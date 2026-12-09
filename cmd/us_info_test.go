@@ -27,6 +27,9 @@ func TestUSInfoJSON(t *testing.T) {
 	require.Equal(t, "Large accelerated filer", company["category"])
 	quote := data["quote"].(map[string]any)
 	require.Equal(t, 39.99, quote["pe"])
+	gics := data["gics"].(map[string]any)
+	require.Equal(t, "45", gics["sector"].(map[string]any)["code"])
+	require.Equal(t, "3571", gics["source_code"])
 	require.True(t, gock.IsDone())
 }
 
