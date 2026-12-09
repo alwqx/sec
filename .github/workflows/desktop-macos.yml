@@ -29,10 +29,11 @@ jobs:
           cache: true
 
       - name: Vet
-        run: go vet ./desktop
+        run: go vet ./desktop/...
 
+      # 后端测试在 desktop/app，./desktop 本身没有测试文件。
       - name: Test
-        run: go test -v ./desktop
+        run: go test -v ./desktop/...
 
       # 带 webview（cgo）编译桌面二进制，前端用仓库里的占位 dist，发布时才构建真实前端。
       - name: Build
@@ -40,4 +41,4 @@ jobs:
 
       # Linux 上的检查不包含 webview 依赖。
       - name: Vulnerability check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./desktop
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./desktop/...

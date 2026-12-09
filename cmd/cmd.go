@@ -26,6 +26,7 @@ import (
 	"github.com/alwqx/sec/cmd/upgrade"
 	"github.com/alwqx/sec/cmd/valuation"
 	"github.com/alwqx/sec/cmd/watch"
+	"github.com/alwqx/sec/cmd/web"
 	"github.com/alwqx/sec/hkstock"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/types"
@@ -86,6 +87,7 @@ func NewCLI() *cobra.Command {
 		kline.NewKLineCLI(),
 		macro.NewMacroCLI(),
 		mcp.NewMCPCLI(),
+		web.NewWebCLI(),
 		ask.NewAskCLI(),
 		fx.NewFXCLI(),
 		quote.NewQuoteCLI(), quote.NewQuoteHistoryCLI(),

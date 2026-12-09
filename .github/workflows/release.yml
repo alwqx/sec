@@ -30,6 +30,18 @@ jobs:
       - name: Environment Printer
         uses: managedkaos/print-env@v1.0
 
+      # sec web 内嵌 Desktop 的前端，CLI 编译前先构建，否则只会内嵌占位文件。
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+
+      - name: Build frontend
+        working-directory: desktop/ui
+        run: npm ci && npm run build
+
       - uses: wangyoucao577/go-release-action@v1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }} # 一个默认的变量，用来实现往 Release 中添加文件

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
-import { loadWorkspace, saveWorkspace, search, loadWatchlist, changeWatchlist } from './api'
+import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist } from './api'
 import { sameSecurity } from './security'
-import { settingsToSave } from './workspace'
 import type { BasicSecurity, WorkspaceSettings, WorkspaceState } from './types'
 import SearchBar from './components/SearchBar'
 import SecurityList from './components/SecurityList'
@@ -182,11 +181,18 @@ export default function App() {
   }
   // 设置页的草稿是打开时的副本，保存时保留当前的菜单状态，不用旧值覆盖。
   const saveSettings = (settings: WorkspaceSettings) => persist({ ...workspace, settings: { ...settings, sidebar_hidden: sidebarHidden } })
+  const sidebarSequence = useRef(0)
   const toggleSidebar = () => {
     const hidden = !sidebarHidden
     setSidebarHidden(hidden)
-    // 不带 SEC 联系邮箱：页面上的值可能是旧的，不能覆盖 CLI 之后做的修改。
-    if (ready) void persist({ ...workspace, settings: settingsToSave({ ...workspace.settings, sidebar_hidden: hidden }, false) })
+    if (!ready) return
+    // 只提交菜单状态：提交整份设置会用本页的旧副本覆盖其他标签页刚改的下载目录、外观等。
+    // 返回最新设置，顺便同步其他标签页的修改；连续切换时只采用最后一次的结果。
+    const sequence = ++sidebarSequence.current
+    setStoreError('')
+    saveSidebar(hidden)
+      .then(state => { if (sequence === sidebarSequence.current) setWorkspace(current => ({ ...current, settings: state.settings })) })
+      .catch(e => { if (sequence === sidebarSequence.current) setStoreError(e instanceof Error ? e.message : String(e)) })
   }
   const currentPage = pages.find(item => item.id === page)!
   const items = listMode === 'watchlist' ? workspace.watchlist : results

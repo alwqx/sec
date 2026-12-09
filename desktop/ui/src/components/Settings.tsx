@@ -37,6 +37,6 @@ export default function Settings({ settings, saving, onSave }: {
       </fieldset>
       <div className="settings-actions"><button className="primary-button" type="submit" disabled={saving || !changed}>{saving ? '保存中…' : '保存设置'}</button><span role="status">{saved && !changed ? '设置已保存' : ''}</span></div>
     </form>
-    </section><AISettings /><section className="page-panel settings-about"><h3>关于 SEC Desktop</h3><p className="data-note">证券研究工作台 · 支持 A 股、港股、美股行情与概览，以及公募基金净值与概览；财报、分红（美股按财年）、估值和公告支持 A 股（巨潮资讯）与美股（SEC EDGAR），技术分析支持沪深、港股和美股；另含 IPO、中美宏观、汇率、贵金属、大宗商品，以及 AI 问答、解读与摘要。</p><VersionInfo /></section>
+    </section><AISettings /><section className="page-panel settings-about"><h3>关于 SEC 研究工作台</h3><p className="data-note">证券研究工作台 · 支持 A 股、港股、美股行情与概览，以及公募基金净值与概览；财报、分红（美股按财年）、估值和公告支持 A 股（巨潮资讯）与美股（SEC EDGAR），技术分析支持沪深、港股和美股；另含 IPO、中美宏观、汇率、贵金属、大宗商品，以及 AI 问答、解读与摘要。</p><VersionInfo /></section>
   </div>
 }
