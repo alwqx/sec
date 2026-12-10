@@ -12,6 +12,7 @@ import (
 	"github.com/alwqx/sec/financials"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/usstock"
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/valuation"
 )
@@ -126,7 +127,7 @@ func fromFacts(code string, facts *edgar.Facts, sic string, bars []*sina.Bar, ba
 	}
 	in := Input{Code: code, Name: facts.Name, Market: "us", Currency: "USD", CompanyType: kind, Financial: kind != "general",
 		Source: "SEC EDGAR XBRL 年报与新浪美股不复权日线"}
-	noDebt, noDividends := []string{}, []string{}
+	noDebt, noDividends, noBuyback := []string{}, []string{}, []string{}
 	for _, p := range income {
 		b, c := balance[p.End], cash[p.End]
 		year := strconv.Itoa(p.FiscalYear)
@@ -156,16 +157,26 @@ func fromFacts(code string, facts *edgar.Facts, sic string, bars []*sina.Bar, ba
 				y.Dividends = ptr(0)
 				noDividends = append(noDividends, year)
 			}
+			y.Buyback = c["buyback"]
+			if y.Buyback == nil && c["operating_cash_flow"] != nil {
+				y.Buyback = ptr(0)
+				noBuyback = append(noBuyback, year)
+			}
 		}
 		in.Years = append(in.Years, y)
 	}
 	sort.Strings(noDebt)
 	sort.Strings(noDividends)
+	sort.Strings(noBuyback)
 	fillComputedROE(in.Years, func(y Year) *float64 { return y.ParentEquity }, 400)
 	if barsErr != nil {
 		in.Notes = append(in.Notes, "新浪美股日线获取失败，财年末市值和留存检验缺失")
 	} else {
 		in.Notes = append(in.Notes, usMarketCaps(in.Years, facts.SharesOutstanding(), bars)...)
+	}
+	usShares(&in, facts, bars, barsErr)
+	if len(noBuyback) > 0 {
+		in.ShareNotes = append(in.ShareNotes, fmt.Sprintf("%s 年的现金流量表里没有找到回购普通股的科目（PaymentsForRepurchaseOfCommonStock），按 0 计：可能是没有回购，也可能是公司用了其他科目", strings.Join(noBuyback, "、")))
 	}
 	in.Notes = append(in.Notes, "ROE = 归母净利润 ÷ 平均（上年末、本年末）归母股东权益，上年末缺失时用本年末；ROA、权益乘数、资产负债率用期末数")
 	if !in.Financial {
@@ -200,6 +211,7 @@ func usMarketCaps(years []Year, covers []edgar.SharePoint, bars []*sina.Bar) []s
 			multiClass = true
 			continue
 		}
+		years[i].Shares, years[i].SharesDate = ptr(cover.Shares), cover.Date
 		var bar *sina.Bar
 		for _, b := range bars {
 			if b.Date <= cover.Date && daysBetween(b.Date, cover.Date) <= 10 && b.Close > 0 {
@@ -215,4 +227,78 @@ func usMarketCaps(years []Year, covers []edgar.SharePoint, bars []*sina.Bar) []s
 		notes = append(notes, "部分年份封面按多类普通股分别列示，各类之间的折算比例不在封面上，这些年份的市值缺失")
 	}
 	return notes
+}
+
+// usShares 按日线识别的拆股调整封面股数，并计算回购均价。拆股用封面股数核对（见 usstock.DetectSplits），
+// 最近一次封面之后的拆股核对不了，可比股数以最近一次封面为准。
+func usShares(in *Input, facts *edgar.Facts, bars []*sina.Bar, barsErr error) {
+	in.ShareNotes = append(in.ShareNotes, "美股总股数是 10-K 封面流通股数（只有一类普通股的年份），统计日见 date")
+	points, current := []usstock.SharePoint{}, 0.0
+	for _, p := range facts.SharesOutstanding() {
+		if p.Classes == 1 {
+			points = append(points, usstock.SharePoint{Since: p.Date, Shares: p.Shares})
+			current = p.Shares // 按统计日升序，最后一个是最近的
+		}
+	}
+	var splits []usstock.Split
+	if barsErr != nil {
+		in.ShareNotes = append(in.ShareNotes, "新浪美股日线获取失败，无法识别拆股，可比股数没有按拆股调整，回购均价缺失")
+	} else {
+		splits = usstock.DetectSplits(bars, [][]usstock.SharePoint{points}, current)
+	}
+	first := ""
+	for _, y := range in.Years {
+		if first == "" || y.End < first {
+			first = y.End
+		}
+	}
+	for _, s := range splits {
+		if s.Date <= first {
+			continue
+		}
+		kind, detail := "split", fmt.Sprintf("1 拆 %g", s.Factor)
+		if s.Factor < 1 {
+			kind, detail = "reverse_split", fmt.Sprintf("%g 合 1", 1/s.Factor)
+		}
+		in.ShareEvents = append(in.ShareEvents, ShareEvent{Date: s.Date, Kind: kind, Ratio: s.Factor, Detail: detail})
+	}
+	factor := func(after, until string) float64 {
+		f := 1.0
+		for _, s := range splits {
+			if s.Date > after && (until == "" || s.Date <= until) {
+				f *= s.Factor
+			}
+		}
+		return f
+	}
+	// 面板之前多取的一年只作留存检验的基期，不提示它缺少回购股数。
+	baseEnd := ""
+	if len(in.Years) > panelYears {
+		baseEnd = first
+	}
+	noShares := []string{}
+	for i := range in.Years {
+		y := &in.Years[i]
+		if y.Shares != nil {
+			y.ShareFactor = ptr(factor(y.SharesDate, ""))
+		}
+		if barsErr != nil || y.Buyback == nil || *y.Buyback <= 0 {
+			continue
+		}
+		rs, ok := facts.AnnualRepurchasedShares(y.End)
+		if !ok {
+			if y.End != baseEnd {
+				noShares = append(noShares, y.Year)
+			}
+			continue
+		}
+		// 申报里的股数按申报日的股本口径；财年末到申报日之间拆股时，还原到财年末的口径。
+		y.BuybackPrice = ptr(*y.Buyback / (rs.Shares / factor(y.End, rs.Filed)))
+	}
+	if len(noShares) > 0 {
+		sort.Strings(noShares)
+		in.ShareNotes = append(in.ShareNotes, fmt.Sprintf("%s 年没有申报回购股数（StockRepurchasedDuringPeriodShares、TreasuryStockSharesAcquired 等），回购均价缺失", strings.Join(noShares, "、")))
+	}
+	in.ShareNotes = append(in.ShareNotes, "美股回购金额是现金流量表里财年内回购普通股的支出；回购均价 = 回购金额 ÷ 年报申报的回购股数，按财年末的股本口径，"+
+		"财年内发生拆股时，年报申报的股数通常已按拆股调整，均价是拆股后的口径；回购支出和股数的统计口径可能略有不同（比如含消费税、按交易日或结算日统计），均价只作参考")
 }

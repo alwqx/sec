@@ -15,7 +15,7 @@ SEC（Security Information Client）是一个查询证券与宏观数据的工�
 | 财务报表 | 资产负债表、利润表、现金流量表，CSV／JSON 导出；Desktop 有桑基图、瀑布图、趋势图 | `financials`、`annual-report` |
 | 公告与申报 | 巨潮公告（A 股、港股）、增减持公告、美股 SEC EDGAR 申报及 10-K 风险因素对比 | `announcements`、`insider`、`filings` |
 | IPO | 新股上市、发行公告日期、招股说明书查询与下载 | `ipo` |
-| 质量 | 近 10 年 ROE 与杠杆、毛利率／净利率稳定性、现金含量、资本支出、1 元留存检验（A 股、美股） | `quality` |
+| 质量 | 近 10 年 ROE 与杠杆、毛利率／净利率稳定性、现金含量、资本支出、1 元留存检验、股本变化与回购（A 股、美股） | `quality` |
 | 估值 | PE／PB／PS 历史分位、股息率、PEG、格雷厄姆数、同行业对比（A 股）、DCF | `valuation` |
 | 技术分析 | 双均线、MACD、RSI、布林带信号，沪深 A 股日线回测 | `strategy` |
 | 宏观 | 中国 25 个、美国 36 个官方指标，统一 JSON 导出，前值与近期变化，中美对照，跨资产对齐 | `macro` |

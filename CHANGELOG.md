@@ -18,6 +18,9 @@
 14. Add `dcf_base` and `wacc_source` to the `get_valuation` AI/MCP tool and pass them from `sec valuation --explain` and Desktop; the tool result now includes the cash base, its period, the rate source and the implied growth, and the valuation explanation cache version is bumped to `valuation-explain-v2`.
 15. Read D&A for US stocks from the SEC XBRL cash flow statement (new `depreciation` line, also shown in US financial statements).
 16. Hong Kong stocks keep only the `profit` cash base and the fixed discount rate for now: unspecified cash base automatically falls back to `profit` with a note in `base_period` and `note`, while explicit `owner` or `fcf` marks DCF not applicable and explains why.
+17. Add share count changes and buybacks to `sec quality` (`shares` in `--json`): yearly share counts adjusted for later splits (US, detected from unadjusted prices and checked against 10-K cover shares) and bonus/capitalization shares (A shares, from implemented East Money plans), year-over-year change with dilution and shrink years, and the 10-year compound change.
+18. Show yearly buyback amounts and average buyback prices next to that year's year-end PE and PB percentile within the panel: US amounts come from the cash flow statement and repurchased shares from the first-filed 10-K value (new `edgar.Facts.AnnualRepurchasedShares`); A-share buyback programs come from the East Money buyback report (new `eastmoney.GetBuybacks`), list all progress states with amount, shares, average price and purpose, and attribute completed, in-progress and partially executed stopped programs to their fiscal year.
+19. Add the share change and buyback section to the Desktop and `sec web` 质量 tab, and document it in `docs/quality.md` and `docs/data-sources.md`.
 
 ### v0.4.10
 

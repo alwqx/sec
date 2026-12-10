@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { quality } from '../api'
 import { useResource } from '../hooks/useResource'
 import { money } from '../format'
-import { pct, qualityColumns, qualityUnit, summaryText, summaryValue, times } from '../quality'
+import { pct, percentileText, qualityColumns, qualityUnit, shareChangeText, shareCount, summaryText, summaryValue, times } from '../quality'
 import type { QualityResult, QualityYear } from '../types'
 import ResourceState from './ResourceState'
 
@@ -28,6 +28,25 @@ function Retention({ data }: { data: QualityResult }) {
   </section>
 }
 
+function Shares({ data }: { data: QualityResult }) {
+  const s = data.shares
+  const unit = qualityUnit(data)
+  if (!s) return null
+  return <section aria-label="股本变化与回购"><div className="section-caption"><h3>股本变化与回购</h3></div>
+    <p className="data-note">{[s.rule, s.note, s.buyback_rule].filter(Boolean).join('。')}</p>
+    {s.years.length > 0 && <div className="table-scroll valuation-annuals"><table className="data-table"><thead><tr>
+      <th>财年</th><th>统计日</th><th>总股数</th><th>调整倍数</th><th>可比股数</th><th>变化</th><th>回购金额</th><th>回购均价</th><th>PE</th><th>PE 分位</th><th>PB</th><th>PB 分位</th></tr></thead>
+      <tbody>{[...s.years].reverse().map(y => <tr key={y.year}><td>{y.year}</td><td>{y.date || '—'}</td><td>{shareCount(y.shares)}</td><td>{times(y.factor)}</td><td>{shareCount(y.adjusted)}</td>
+        <td>{shareChangeText(y)}</td><td>{money(y.buyback, unit)}</td><td>{times(y.buyback_price)}</td><td>{times(y.pe)}</td><td>{percentileText(y.pe_percentile)}</td>
+        <td>{times(y.pb)}</td><td>{percentileText(y.pb_percentile)}</td></tr>)}</tbody></table></div>}
+    {s.events.length > 0 && <p className="data-note">拆股/送转：{s.events.map(e => `${e.date} ${e.detail}`).join('；')}</p>}
+    {s.programs.length > 0 && <div className="table-scroll"><table className="data-table"><thead><tr><th>首次公告</th><th>回购期间</th><th>进度</th><th>归属财年</th><th>已回购金额</th><th>股数</th><th>均价</th><th>用途</th></tr></thead>
+      <tbody>{s.programs.map(p => <tr key={`${p.notice_date}-${p.start_date}`}><td>{p.notice_date}</td><td>{p.start_date || '—'} ~ {p.end_date || '—'}</td><td>{p.status}</td><td>{p.fiscal_year || '—'}</td>
+        <td>{money(p.amount, unit)}</td><td>{shareCount(p.shares)}</td><td>{times(p.avg_price)}</td><td>{p.purpose}</td></tr>)}</tbody></table></div>}
+    {s.notes.length > 0 && <ul className="data-note">{s.notes.map(note => <li key={note}>{note}</li>)}</ul>}
+  </section>
+}
+
 export default function Quality({ code }: { code: string }) {
   const load = useCallback((signal: AbortSignal) => quality(code, signal), [code])
   const resource = useResource(load)
@@ -45,6 +64,7 @@ export default function Quality({ code }: { code: string }) {
       <div className="table-scroll valuation-annuals"><table className="data-table"><thead><tr><th>财年</th>{columns.map(column => <th key={column.key}>{column.label}</th>)}</tr></thead>
         <tbody>{[...data.years].reverse().map(year => <tr key={year.end}><td>{year.year}</td>{columns.map(column => <td key={column.key}>{cell(year, column.key, column.format, unit)}</td>)}</tr>)}</tbody></table></div></section>
     <Retention data={data} />
+    <Shares data={data} />
     {data.notes.length > 0 && <section aria-label="口径说明"><div className="section-caption"><h3>口径说明</h3></div>
       <ul className="data-note">{data.notes.map(note => <li key={note}>{note}</li>)}</ul></section>}
     <p className="data-note">{data.disclaimer} 命令行：sec quality。</p>

@@ -74,6 +74,14 @@ type Year struct {
 
 	MarketCap     *float64 `json:"market_cap"`      // 财年末附近的总市值
 	MarketCapDate string   `json:"market_cap_date"` // 市值所用收盘价的日期
+
+	Shares      *float64 `json:"shares"`       // 总股数（未调整）：A 股是财年末股本 ÷ 每股面值，美股是 10-K 封面流通股数
+	SharesDate  string   `json:"shares_date"`  // 股数的统计日
+	ShareFactor *float64 `json:"share_factor"` // 统计日之后拆股、送转的累计倍数：Shares × ShareFactor 与当前（已知的最近一次拆股、送转之后）的股数同一口径
+	// Buyback 是归属这一财年的回购金额：美股是现金流量表的回购普通股支出，A 股是按完成日归属这一财年的回购方案金额之和。
+	Buyback *float64 `json:"buyback"`
+	// BuybackPrice 是回购均价 = 回购金额 ÷ 回购股数，按回购当时的股本口径（未按之后的拆股、送转调整）。
+	BuybackPrice *float64 `json:"buyback_price"`
 }
 
 // Summary 是一项指标的多年汇总。Mean、Min、Max、StdDev 是逐年数值的统计，Cumulative 是多年累计比值（分子之和 ÷ 分母之和），
@@ -138,11 +146,12 @@ type Result struct {
 	Short    bool     `json:"short"`    // 年报少于 Expected 年，样本不足
 	Missing  []string `json:"missing"`  // FromYear 到 ToYear 之间缺失的财年
 
-	Years      []Year    `json:"years"`
-	Summaries  []Summary `json:"summaries"`
-	Retention  Retention `json:"retention"`
-	Notes      []string  `json:"notes"`
-	Disclaimer string    `json:"disclaimer"`
+	Years      []Year      `json:"years"`
+	Summaries  []Summary   `json:"summaries"`
+	Retention  Retention   `json:"retention"`
+	Shares     ShareChange `json:"shares"`
+	Notes      []string    `json:"notes"`
+	Disclaimer string      `json:"disclaimer"`
 }
 
 // Input 是 Compute 的输入：各财年的原始数值（Year 中派生的比率可以留空，由 Compute 计算），以及公司信息。
@@ -152,6 +161,10 @@ type Input struct {
 	Financial                                                   bool
 	Years                                                       []Year
 	Notes                                                       []string
+	// 股本与回购：ShareEvents 是拆股、合股、送转，Programs 是 A 股回购方案，ShareNotes 是这一节的口径说明。
+	ShareEvents []ShareEvent
+	Programs    []BuybackProgram
+	ShareNotes  []string
 }
 
 func ptr(v float64) *float64 { return &v }
@@ -206,6 +219,7 @@ func Compute(in Input) *Result {
 	if len(panel) == 0 {
 		r.Short = true
 		r.Retention = Retention{Note: "没有年报数据"}
+		r.Shares = ShareChange{Years: []ShareYear{}, Diluted: []string{}, Shrunk: []string{}, Events: []ShareEvent{}, Programs: []BuybackProgram{}, Notes: []string{}, Note: "没有年报数据"}
 		return r
 	}
 	r.FromYear, r.ToYear = panel[0].Year, panel[len(panel)-1].Year
@@ -219,6 +233,7 @@ func Compute(in Input) *Result {
 	}
 	r.Summaries = summaries(panel, in.Financial)
 	r.Retention = retention(base, panel)
+	r.Shares = shareChange(panel, in)
 	return r
 }
 

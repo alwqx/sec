@@ -29,6 +29,7 @@ var (
 	getValuationHistory   = eastmoney.GetValuationHistory
 	getMonthlyCloses      = monthlyCloses
 	querySinaDividends    = sina.QueryDividends
+	getBuybacks           = eastmoney.GetBuybacks
 	now                   = time.Now
 )
 
@@ -113,8 +114,18 @@ func AnalyzeA(ctx context.Context, exCode string) (*Result, error) {
 	var (
 		sinaDividends []sina.Dividend
 		sinaErr       error
+		buybacks      []*eastmoney.Buyback
+		buybacksErr   error
 	)
-	wg.Add(5)
+	wg.Add(6)
+	go func() {
+		defer wg.Done()
+		buybacksErr = utils.Recover(ctx, "eastmoney.GetBuybacks", func() error {
+			var err error
+			buybacks, err = getBuybacks(ctx, exCode)
+			return err
+		})
+	}()
 	go func() {
 		defer wg.Done()
 		sinaCtx, cancel := context.WithTimeout(ctx, sinaTimeout)
@@ -216,6 +227,11 @@ func AnalyzeA(ctx context.Context, exCode string) (*Result, error) {
 		slog.WarnContext(ctx, "没有拿到新浪分红记录，不核对", "code", exCode, "error", sinaErr)
 	}
 	applyDividends(in.Years, plans, plansErr, sinaDividends, sinaErr == nil, shares, &in)
+	applyShares(in.Years, shares, plans, plansErr, &in)
+	if buybacksErr != nil {
+		slog.WarnContext(ctx, "获取回购记录失败", "code", exCode, "error", buybacksErr)
+	}
+	applyBuybacks(in.Years, buybacks, buybacksErr, &in)
 	if closesErr != nil {
 		slog.WarnContext(ctx, "获取月线失败", "code", exCode, "error", closesErr)
 		in.Notes = append(in.Notes, "不复权月线获取失败，财年末市值和留存检验缺失")
@@ -463,4 +479,118 @@ func sinaFiscalYear(exDate string) string {
 		year--
 	}
 	return strconv.Itoa(year)
+}
+
+// applyShares 填入各财年末的总股数和之后送转的累计倍数。送转股在除权日登记，财年末的股本还不含之后的送转。
+func applyShares(years []Year, shares map[string]float64, plans []*eastmoney.DividendPlan, plansErr error, in *Input) {
+	if shares == nil {
+		in.ShareNotes = append(in.ShareNotes, "没有可用的总股数，不计算股本变化")
+		return
+	}
+	in.ShareNotes = append(in.ShareNotes, "A 股总股数 = 财年末资产负债表的股本 ÷ 每股面值")
+	first := ""
+	for _, y := range years {
+		if first == "" || y.End < first {
+			first = y.End
+		}
+	}
+	type bonus struct {
+		date  string
+		ratio float64
+	}
+	bonuses := []bonus{}
+	if plansErr != nil {
+		in.ShareNotes = append(in.ShareNotes, "分红送转记录获取失败，可比股数没有按送转调整，送转年份会显示为股数增加")
+	} else {
+		today := now().Format(time.DateOnly)
+		seen := map[string]bool{}
+		for _, p := range plans {
+			// 同一除权日只算一次：东方财富偶尔把同一方案记成多条。
+			if p.StockPerTen <= 0 || !p.Implemented() || p.ExDate == "" || p.ExDate > today || seen[p.ExDate] {
+				continue
+			}
+			seen[p.ExDate] = true
+			b := bonus{p.ExDate, 1 + p.StockPerTen/10}
+			bonuses = append(bonuses, b)
+			if p.ExDate > first {
+				in.ShareEvents = append(in.ShareEvents, ShareEvent{Date: p.ExDate, Kind: "bonus", Ratio: b.ratio,
+					Detail: fmt.Sprintf("%s 财年方案每 10 股送转 %g 股", p.ReportDate[:min(4, len(p.ReportDate))], p.StockPerTen)})
+			}
+		}
+		sort.Slice(in.ShareEvents, func(i, j int) bool { return in.ShareEvents[i].Date < in.ShareEvents[j].Date })
+		in.ShareNotes = append(in.ShareNotes, "送转按东方财富分红送转记录中已实施方案的除权日调整：除权日在财年末之后的送转，乘到这一年的股数上")
+	}
+	for i := range years {
+		count, ok := shares[years[i].End]
+		if !ok {
+			continue
+		}
+		factor := 1.0
+		for _, b := range bonuses {
+			if b.date > years[i].End {
+				factor *= b.ratio
+			}
+		}
+		years[i].Shares, years[i].SharesDate, years[i].ShareFactor = ptr(count), years[i].End, ptr(factor)
+	}
+}
+
+// applyBuybacks 整理 A 股回购方案，并把已回购金额按归属日期计入财年。一次方案常常跨两个财年，东方财富只有累计数，
+// 所以完成实施的方案整笔计入完成日与最新进展日中较早的一天所在财年；停止实施且已部分回购的方案取期限截止日与最新进展日中较早的一天；
+// 实施中的方案按最新进展日计入已回购的部分。
+func applyBuybacks(years []Year, list []*eastmoney.Buyback, err error, in *Input) {
+	if err != nil {
+		in.ShareNotes = append(in.ShareNotes, "回购记录获取失败，回购金额缺失")
+		return
+	}
+	first := ""
+	for _, y := range years {
+		if first == "" || y.Year < first {
+			first = y.Year
+		}
+	}
+	amounts, counts := map[string]float64{}, map[string]float64{}
+	for _, b := range list {
+		if b.NoticeDate == "" || b.NoticeDate[:4] < first {
+			continue
+		}
+		p := BuybackProgram{NoticeDate: b.NoticeDate, StartDate: b.StartDate, EndDate: b.EndDate, Status: eastmoney.BuybackProgress(b.Progress),
+			Purpose: buybackPurpose(b.Objective)}
+		if b.Executed() {
+			p.Amount, p.Shares = b.Amount, b.Shares
+			p.AvgPrice = div(b.Amount, b.Shares, 1)
+			p.Date = b.UpdateDate
+			switch b.Progress {
+			case "006":
+				if b.FinishDate != "" && (p.Date == "" || b.FinishDate < p.Date) {
+					p.Date = b.FinishDate
+				}
+			case "005":
+				if b.EndDate != "" && (p.Date == "" || b.EndDate < p.Date) {
+					p.Date = b.EndDate
+				}
+			}
+			if p.Date == "" {
+				p.Date = b.StartDate
+			}
+			if len(p.Date) >= 4 {
+				p.FiscalYear = p.Date[:4]
+				amounts[p.FiscalYear] += *b.Amount
+				if b.Shares != nil && *b.Shares > 0 {
+					counts[p.FiscalYear] += *b.Shares
+				}
+			}
+		}
+		in.Programs = append(in.Programs, p)
+	}
+	sort.Slice(in.Programs, func(i, j int) bool { return in.Programs[i].NoticeDate < in.Programs[j].NoticeDate })
+	for i := range years {
+		amount := amounts[years[i].Year]
+		years[i].Buyback = ptr(amount)
+		if amount > 0 && counts[years[i].Year] > 0 {
+			years[i].BuybackPrice = ptr(amount / counts[years[i].Year])
+		}
+	}
+	in.ShareNotes = append(in.ShareNotes, "A 股回购来自东方财富回购数据，金额是截至最新进展的已回购金额；完成实施的方案整笔计入完成日与最新进展日中较早的一天所在财年，"+
+		"停止实施但已部分回购的方案按期限截止日与最新进展日中较早的一天计入，实施中的方案按最新进展日计入已回购部分；跨财年的方案不拆分，没有回购记录的财年按 0 计")
 }

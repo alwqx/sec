@@ -20,11 +20,17 @@ type fakeA struct {
 	closesErr  error
 	sinaErr    error
 	plans      []*eastmoney.DividendPlan // 不为 nil 时替换默认的分红方案
+	// capital 按财年末替换股本（元），latestShares 替换估值历史里的总股数（用于核对面值），buybacks 是回购方案。
+	capital      map[string]float64
+	latestShares float64
+	buybacks     []*eastmoney.Buyback
+	buybacksErr  error
 }
 
 func (f fakeA) install(t *testing.T) {
-	saved := []any{companyTypeOf, statementDates, getStatements, getPerformanceReports, getDividendPlans, getValuationHistory, getMonthlyCloses, querySinaDividends}
+	saved := []any{companyTypeOf, statementDates, getStatements, getPerformanceReports, getDividendPlans, getValuationHistory, getMonthlyCloses, querySinaDividends, getBuybacks}
 	t.Cleanup(func() {
+		getBuybacks = saved[8].(func(context.Context, string) ([]*eastmoney.Buyback, error))
 		companyTypeOf = saved[0].(func(context.Context, string) (eastmoney.CompanyType, error))
 		statementDates = saved[1].(func(context.Context, string, eastmoney.CompanyType, bool) ([]string, error))
 		getStatements = saved[2].(func(context.Context, string, eastmoney.CompanyType, eastmoney.Statement, bool, []string) (map[string]map[string]any, error))
@@ -50,6 +56,9 @@ func (f fakeA) install(t *testing.T) {
 			case eastmoney.StatementBalance:
 				rows[date] = map[string]any{"TOTAL_ASSETS": profit * 10, "TOTAL_LIABILITIES": profit * 5, "TOTAL_EQUITY": profit * 5,
 					"TOTAL_PARENT_EQUITY": profit * 5, "SHARE_CAPITAL": 5e8, "SHORT_LOAN": 10e8, "LONG_LOAN": 20e8}
+				if v, ok := f.capital[date]; ok {
+					rows[date]["SHARE_CAPITAL"] = v
+				}
 			case eastmoney.StatementCash:
 				rows[date] = map[string]any{"NETCASH_OPERATE": profit * 1.1, "CONSTRUCT_LONG_ASSET": profit * 0.2}
 			}
@@ -83,8 +92,13 @@ func (f fakeA) install(t *testing.T) {
 		}, nil
 	}
 	getValuationHistory = func(context.Context, string) ([]*eastmoney.ValuationPoint, error) {
-		return []*eastmoney.ValuationPoint{{Date: "2025-12-31", Name: "测试股份", Board: "白酒", Shares: 10e8}}, nil
+		shares := 10e8
+		if f.latestShares > 0 {
+			shares = f.latestShares
+		}
+		return []*eastmoney.ValuationPoint{{Date: "2025-12-31", Name: "测试股份", Board: "白酒", Shares: shares}}, nil
 	}
+	getBuybacks = func(context.Context, string) ([]*eastmoney.Buyback, error) { return f.buybacks, f.buybacksErr }
 	getMonthlyCloses = func(_ context.Context, _ string, begin string) ([]closePoint, error) {
 		require.Equal(t, "20211201", begin)
 		if f.closesErr != nil {
@@ -140,7 +154,8 @@ func TestAnalyzeA(t *testing.T) {
 }
 
 func TestAnalyzeAPartialFailures(t *testing.T) {
-	fakeA{kind: eastmoney.CompanyBank, reportsErr: errors.New("boom"), plansErr: errors.New("boom"), closesErr: errors.New("boom"), sinaErr: errors.New("boom")}.install(t)
+	fakeA{kind: eastmoney.CompanyBank, reportsErr: errors.New("boom"), plansErr: errors.New("boom"), closesErr: errors.New("boom"), sinaErr: errors.New("boom"),
+		buybacksErr: errors.New("boom")}.install(t)
 	r, err := AnalyzeA(context.Background(), "SH601398")
 	require.NoError(t, err)
 	require.True(t, r.Financial)
@@ -157,6 +172,123 @@ func TestAnalyzeAPartialFailures(t *testing.T) {
 	require.Contains(t, notes, "业绩报表获取失败")
 	require.Contains(t, notes, "分红送转记录获取失败")
 	require.Contains(t, notes, "月线获取失败")
+	shareNotes := fmt.Sprint(r.Shares.Notes)
+	require.Contains(t, shareNotes, "回购记录获取失败")
+	require.Contains(t, shareNotes, "没有按送转调整")
+	for _, y := range r.Shares.Years {
+		require.Nil(t, y.Buyback)
+	}
+}
+
+// 股本变化按送转调整：2023 年度每 10 股送转 5 股，2024-06-10 除权；2025 年回购注销 4%。
+func TestAnalyzeAShares(t *testing.T) {
+	fakeA{kind: eastmoney.CompanyGeneral, latestShares: 14.4e8,
+		capital: map[string]float64{"2024-12-31": 7.5e8, "2025-12-31": 7.2e8},
+		plans: []*eastmoney.DividendPlan{
+			{ReportDate: "2025-12-31", Progress: "股东大会决议通过", CashPerTen: 10},
+			{ReportDate: "2024-12-31", ExDate: "2025-06-10", Progress: "实施分配", CashPerTen: 10},
+			{ReportDate: "2023-12-31", ExDate: "2024-06-10", Progress: "实施分配", CashPerTen: 10, StockPerTen: 5},
+			{ReportDate: "2022-12-31", ExDate: "2023-06-10", Progress: "停止实施", StockPerTen: 10}, // 停止实施的送转不调整
+			{ReportDate: "2019-12-31", ExDate: "2020-06-10", Progress: "实施分配", StockPerTen: 2},  // 面板之前的送转不影响
+		},
+		buybacks: []*eastmoney.Buyback{
+			{NoticeDate: "2026-01-10", StartDate: "2026-01-15", UpdateDate: "2026-02-28", Progress: "004", Amount: ptr(5e8), Shares: ptr(0.05e8), Objective: "用于股权激励"},
+			{NoticeDate: "2025-03-01", StartDate: "2025-03-10", FinishDate: "2025-11-30", UpdateDate: "2025-12-05", Progress: "006", Amount: ptr(48e8), Shares: ptr(0.6e8), Objective: "回购股份将用于注销并减少注册资本"},
+			{NoticeDate: "2025-12-20", Progress: "001", Objective: "维护公司价值"},
+			{NoticeDate: "2019-03-01", FinishDate: "2019-12-01", Progress: "006", Amount: ptr(1e8), Shares: ptr(0.01e8)},
+		}}.install(t)
+	r, err := AnalyzeA(context.Background(), "SH600000")
+	require.NoError(t, err)
+	s := r.Shares
+	require.Len(t, s.Years, 5)
+	byYear := map[string]ShareYear{}
+	for _, y := range s.Years {
+		byYear[y.Year] = y
+	}
+	require.InDelta(t, 10e8, *byYear["2023"].Shares, 1e-3)
+	require.InDelta(t, 1.5, *byYear["2023"].Factor, 1e-9)
+	require.InDelta(t, 15e8, *byYear["2023"].Adjusted, 1e-3)
+	require.InDelta(t, 1, *byYear["2024"].Factor, 1e-9)
+	require.InDelta(t, 0, *byYear["2024"].Change, 1e-9, "送转后的股数可比，不算稀释")
+	require.Equal(t, "flat", byYear["2024"].Direction)
+	require.InDelta(t, -4, *byYear["2025"].Change, 1e-9)
+	require.Equal(t, []string{"2025"}, s.Shrunk)
+	require.Empty(t, s.Diluted)
+	require.Equal(t, "2021", s.FromYear)
+	require.InDelta(t, -4, *s.Change, 1e-9)
+	require.Len(t, s.Events, 1)
+	require.Equal(t, ShareEvent{Date: "2024-06-10", Kind: "bonus", Ratio: 1.5, Detail: "2023 财年方案每 10 股送转 5 股"}, s.Events[0])
+
+	// 回购：完成的方案按完成日与最新进展日中较早的一天归属 2025 年；实施中的方案归属 2026 年，不在面板里；面板之前的方案不列出。
+	require.InDelta(t, 48e8, *byYear["2025"].Buyback, 1e-3)
+	require.InDelta(t, 80, *byYear["2025"].BuybackPrice, 1e-9)
+	require.InDelta(t, 0, *byYear["2024"].Buyback, 1e-9)
+	require.Nil(t, byYear["2024"].BuybackPrice)
+	require.Equal(t, []string{"2025"}, s.BuybackYears)
+	require.Len(t, s.Programs, 3)
+	require.Equal(t, "2025-11-30", s.Programs[0].Date)
+	require.Equal(t, "2025", s.Programs[0].FiscalYear)
+	require.Equal(t, "注销", s.Programs[0].Purpose)
+	require.Equal(t, "董事会预案", s.Programs[1].Status)
+	require.Nil(t, s.Programs[1].Amount)
+	require.Equal(t, "", s.Programs[1].FiscalYear)
+	require.Equal(t, "2026", s.Programs[2].FiscalYear)
+	require.Equal(t, "股权激励或员工持股", s.Programs[2].Purpose)
+	// 5 年都有正的 PE、PB，可以计算分位。
+	require.NotNil(t, byYear["2025"].PEPercentile)
+	require.Contains(t, s.BuybackRule, "2025 年 PE 分位")
+}
+
+// 停止实施但已部分回购的方案按已回购部分计入，归属日取期限截止日与最新进展日中较早的一天，避免后期用途变更刷新进展日导致跨年错归；
+// 未实际回购的停止实施及否决/提议方案只列状态不计金额。
+func TestApplyBuybacksStoppedAndStatuses(t *testing.T) {
+	years := []Year{
+		{Year: "2021", End: "2021-12-31"},
+		{Year: "2022", End: "2022-12-31"},
+		{Year: "2023", End: "2023-12-31"},
+		{Year: "2024", End: "2024-12-31"},
+		{Year: "2025", End: "2025-12-31"},
+	}
+	list := []*eastmoney.Buyback{
+		// 提前终止且已部分回购：UpdateDate 早于 EndDate，取 UpdateDate（2021）。
+		{NoticeDate: "2021-01-10", StartDate: "2021-01-15", EndDate: "2022-01-15", UpdateDate: "2021-06-20", Progress: "005", Amount: ptr(2e8), Shares: ptr(0.04e8), Objective: "用于注销"},
+		// 终止多年后变更库存股用途刷新了 UpdateDate：EndDate 早于 UpdateDate，取 EndDate（2023），不误归 2025。
+		{NoticeDate: "2022-05-07", StartDate: "2022-05-24", EndDate: "2023-05-24", UpdateDate: "2025-11-08", Progress: "005", Amount: ptr(1.2e8), Shares: ptr(0.03e8), Objective: "用于股权激励"},
+		// 停止实施但未实际回购：不计金额。
+		{NoticeDate: "2023-02-01", StartDate: "2023-02-10", EndDate: "2024-02-10", UpdateDate: "2023-08-01", Progress: "005"},
+		// 否决与提议状态：只列可读状态，不计金额。
+		{NoticeDate: "2024-03-01", UpdateDate: "2024-03-15", Progress: "003"},
+		{NoticeDate: "2024-04-01", UpdateDate: "2024-04-01", Progress: "007"},
+		{NoticeDate: "2024-05-01", UpdateDate: "2024-05-20", Progress: "008"},
+	}
+	var in Input
+	applyBuybacks(years, list, nil, &in)
+
+	byYear := map[string]Year{}
+	for _, y := range years {
+		byYear[y.Year] = y
+	}
+	require.InDelta(t, 2e8, *byYear["2021"].Buyback, 1e-3)
+	require.InDelta(t, 50, *byYear["2021"].BuybackPrice, 1e-9)
+	require.InDelta(t, 0, *byYear["2022"].Buyback, 1e-9)
+	require.InDelta(t, 1.2e8, *byYear["2023"].Buyback, 1e-3)
+	require.InDelta(t, 40, *byYear["2023"].BuybackPrice, 1e-9)
+	require.InDelta(t, 0, *byYear["2024"].Buyback, 1e-9)
+	require.InDelta(t, 0, *byYear["2025"].Buyback, 1e-9)
+
+	require.Len(t, in.Programs, 6)
+	require.Equal(t, "停止实施", in.Programs[0].Status)
+	require.Equal(t, "2021-06-20", in.Programs[0].Date)
+	require.Equal(t, "2021", in.Programs[0].FiscalYear)
+	require.Equal(t, "停止实施", in.Programs[1].Status)
+	require.Equal(t, "2023-05-24", in.Programs[1].Date)
+	require.Equal(t, "2023", in.Programs[1].FiscalYear)
+	require.Equal(t, "停止实施", in.Programs[2].Status)
+	require.Nil(t, in.Programs[2].Amount)
+	require.Equal(t, "", in.Programs[2].FiscalYear)
+	require.Equal(t, "股东大会否决", in.Programs[3].Status)
+	require.Equal(t, "股东提议", in.Programs[4].Status)
+	require.Equal(t, "董事会否决", in.Programs[5].Status)
 }
 
 func TestAnalyzeAUnsupported(t *testing.T) {

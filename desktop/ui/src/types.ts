@@ -662,6 +662,22 @@ export interface QualityYear {
   debt_ratio: number | null; equity_multiplier: number | null; gross_margin: number | null; net_margin: number | null; cost_income_ratio: number | null
   operating_cash: number | null; cash_to_profit: number | null; deduct_ratio: number | null; capex: number | null; capex_to_profit: number | null
   interest_debt: number | null; debt_to_profit: number | null; dividends: number | null; retained: number | null; market_cap: number | null; market_cap_date: string
+  shares: number | null; shares_date: string; share_factor: number | null; buyback: number | null; buyback_price: number | null
+}
+// QualityShareYear、QualityShareEvent、QualityBuybackProgram、QualityShares 是股本变化与回购（quality.ShareChange）。
+export interface QualityShareYear {
+  year: string; date: string; shares: number | null; factor: number | null; adjusted: number | null; change: number | null; direction?: 'diluted' | 'shrunk' | 'flat'
+  buyback: number | null; buyback_price: number | null; pe: number | null; pb: number | null; pe_percentile: number | null; pb_percentile: number | null
+}
+export interface QualityShareEvent { date: string; kind: 'split' | 'reverse_split' | 'bonus'; ratio: number; detail: string }
+export interface QualityBuybackProgram {
+  notice_date: string; start_date: string; end_date: string; date: string; fiscal_year: string; status: string
+  amount: number | null; shares: number | null; avg_price: number | null; purpose: string
+}
+export interface QualityShares {
+  from_year: string; to_year: string; years: QualityShareYear[]; cagr: number | null; change: number | null; diluted: string[]; shrunk: string[]
+  events: QualityShareEvent[]; buyback_total: number | null; buyback_years: string[]; programs: QualityBuybackProgram[]
+  rule: string; buyback_rule: string; note?: string; notes: string[]
 }
 export interface QualitySummary {
   key: string; name: string; unit: string; samples: number; mean: number | null; min: number | null; min_year?: string; max: number | null
@@ -675,5 +691,5 @@ export interface QualityRetention {
 export interface QualityResult {
   code: string; name: string; industry: string; market: 'cn' | 'us'; currency: string; company_type: string; financial: boolean; source: string
   from_year: string; to_year: string; expected: number; short: boolean; missing: string[]
-  years: QualityYear[]; summaries: QualitySummary[]; retention: QualityRetention; notes: string[]; disclaimer: string
+  years: QualityYear[]; summaries: QualitySummary[]; retention: QualityRetention; shares: QualityShares; notes: string[]; disclaimer: string
 }

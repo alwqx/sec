@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pct, qualityColumns, qualityUnit, summaryText, summaryValue, times } from './quality.ts'
+import { pct, percentileText, qualityColumns, qualityUnit, shareChangeText, shareCount, signedPct, summaryText, summaryValue, times } from './quality.ts'
 import type { QualitySummary } from './types.ts'
 
 test('quality formatting keeps null as a dash', () => {
@@ -28,4 +28,17 @@ test('summary text joins rule and note', () => {
   assert.equal(summaryText({ ...base, rule: 'a', note: 'b' }), 'a；b')
   assert.equal(summaryValue(base, 12.345), '12.3%')
   assert.equal(summaryValue({ ...base, unit: '倍' }, 1.234), '1.23')
+})
+
+test('share change shows sign and direction', () => {
+  assert.equal(signedPct(1.234), '+1.23%')
+  assert.equal(signedPct(-0.5), '-0.50%')
+  assert.equal(signedPct(null), '—')
+  assert.equal(shareChangeText({ change: 2.5, direction: 'diluted' }), '+2.50% 稀释')
+  assert.equal(shareChangeText({ change: -1, direction: 'shrunk' }), '-1.00% 缩股')
+  assert.equal(shareChangeText({ change: null }), '—')
+  assert.equal(shareCount(1.5e9), '15.00 亿股')
+  assert.equal(shareCount(25000), '2.50 万股')
+  assert.equal(shareCount(null), '—')
+  assert.equal(percentileText(37.5), '38%')
 })

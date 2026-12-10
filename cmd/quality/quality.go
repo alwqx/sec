@@ -21,7 +21,7 @@ import (
 func NewQualityCLI() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "quality <code>",
-		Short:         "Show 10-year business quality: ROE and leverage, margins, cash conversion, capital needs and the retained-earnings test",
+		Short:         "Show 10-year business quality: ROE and leverage, margins, cash conversion, capital needs, the retained-earnings test, share count changes and buybacks",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.ExactArgs(1),
@@ -148,6 +148,8 @@ func Render(out io.Writer, r *shared.Result) {
 		fmt.Fprintf(out, "说明：%s\n", t.Note)
 	}
 
+	renderShares(out, r.Shares, r.Market == "cn")
+
 	if len(r.Notes) > 0 {
 		fmt.Fprintln(out, "\n口径说明：")
 		for _, note := range r.Notes {
@@ -155,6 +157,80 @@ func Render(out io.Writer, r *shared.Result) {
 		}
 	}
 	fmt.Fprintf(out, "\n%s\n\n", r.Disclaimer)
+}
+
+// renderShares 输出股本变化与回购。
+func renderShares(out io.Writer, s shared.ShareChange, ashare bool) {
+	fmt.Fprintln(out, "\n【股本变化与回购】")
+	if len(s.Years) > 0 {
+		table := termtable.New(out, []string{"财年", "统计日", "总股数", "调整倍数", "可比股数", "变化", "回购金额", "回购均价", "PE", "PE 分位", "PB", "PB 分位"}, termtable.Compact)
+		for _, y := range s.Years {
+			change := pctSigned(y.Change)
+			switch y.Direction {
+			case "diluted":
+				change += " 稀释"
+			case "shrunk":
+				change += " 缩股"
+			}
+			table.Append([]string{y.Year, dash(y.Date), shares(y.Shares), number(y.Factor), shares(y.Adjusted), change, money(y.Buyback), price(y.BuybackPrice),
+				number(y.PE), pct0(y.PEPercentile), number(y.PB), pct0(y.PBPercentile)})
+		}
+		table.Render()
+	}
+	if s.Rule != "" {
+		fmt.Fprintf(out, "股本：%s\n", s.Rule)
+	}
+	if s.Note != "" {
+		fmt.Fprintf(out, "说明：%s\n", s.Note)
+	}
+	if s.BuybackRule != "" {
+		fmt.Fprintf(out, "回购：%s\n", s.BuybackRule)
+	}
+	if len(s.Events) > 0 {
+		parts := make([]string, 0, len(s.Events))
+		for _, e := range s.Events {
+			parts = append(parts, fmt.Sprintf("%s %s", e.Date, e.Detail))
+		}
+		fmt.Fprintf(out, "拆股/送转：%s\n", strings.Join(parts, "；"))
+	}
+	if ashare && len(s.Programs) > 0 {
+		table := termtable.New(out, []string{"首次公告", "回购期间", "进度", "归属财年", "已回购金额", "股数", "均价", "用途"}, termtable.Compact)
+		for _, p := range s.Programs {
+			table.Append([]string{p.NoticeDate, dash(p.StartDate) + " ~ " + dash(p.EndDate), p.Status, dash(p.FiscalYear), money(p.Amount), shares(p.Shares), price(p.AvgPrice), p.Purpose})
+		}
+		table.Render()
+	}
+	for _, note := range s.Notes {
+		fmt.Fprintf(out, "- %s\n", note)
+	}
+}
+
+func pctSigned(v *float64) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%+.2f%%", *v)
+}
+
+func pct0(v *float64) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.0f%%", *v)
+}
+
+func price(v *float64) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f", *v)
+}
+
+func shares(v *float64) string {
+	if v == nil {
+		return "-"
+	}
+	return utils.HumanNum(*v)
 }
 
 func pct(v *float64) string {
