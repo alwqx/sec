@@ -207,6 +207,15 @@ func BaseLabel(base string) string { return baseLabels[base] }
 // financialBoards 是净利润不能近似现金流的行业。
 var financialBoards = []string{"银行", "保险", "证券", "多元金融", "金融业"}
 
+func isFinancialIndustry(industry string) bool {
+	for _, board := range financialBoards {
+		if strings.Contains(industry, board) {
+			return true
+		}
+	}
+	return false
+}
+
 // computeDCF 是两阶段股权现金流折现，折现结果直接视为股权价值，不再扣净负债。现金基数按 params.Base 取：
 // owner、fcf 用年报现金流（3 年平均，不足 3 年用最近一年），profit 用 TTM 归母净利润的 70%。
 func computeDCF(r *Result, params DCFParams, in DCFInputs) DCF {
@@ -216,10 +225,8 @@ func computeDCF(r *Result, params DCFParams, in DCFInputs) DCF {
 		params.WACCMode = WACCFixed
 	}
 	dcf := DCF{Params: params, BaseLabel: baseLabels[base], BaseYears: []CashFlowYear{}}
-	for _, board := range financialBoards {
-		if strings.Contains(r.Industry, board) {
-			dcf.Warning = "金融行业的利润和现金流不能近似为可分配现金流，DCF 结果参考价值很低。"
-		}
+	if isFinancialIndustry(r.Industry) {
+		dcf.Warning = "金融行业的利润和现金流不能近似为可分配现金流，DCF 结果参考价值很低。"
 	}
 
 	// 折现率：国债收益率取不到时回退为固定折现率并说明。

@@ -3,6 +3,7 @@ package valuation
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -277,7 +278,12 @@ func TestAShareCashFlows(t *testing.T) {
 
 func TestLatestTreasury(t *testing.T) {
 	cn, err := latestChinaBond10Y([]*chinabond.ChinaBondItem{
-		{Date: "2026-12-08", TenYear: ""}, {Date: "2026-12-05", TenYear: "1.83"}, {Date: "2026-12-04", TenYear: "1.85"},
+		nil,
+		{Date: "2026-12-09", TenYear: "NaN"},
+		{Date: "2026-12-08", TenYear: "Inf"},
+		{Date: "2026-12-07", TenYear: ""},
+		{Date: "2026-12-05", TenYear: "1.83"},
+		{Date: "2026-12-04", TenYear: "1.85"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, TreasuryYield{Rate: 1.83, Date: "2026-12-05", Source: "中债国债收益率曲线"}, *cn)
@@ -287,6 +293,7 @@ func TestLatestTreasury(t *testing.T) {
 	us, err := latestUS10Y([]*bond.BondYieldItem{
 		{Date: "2026-12-04", BC10Year: 4.1, MissingTenors: map[string]bool{}},
 		{Date: "2026-12-05", BC10Year: 4.2, MissingTenors: map[string]bool{}},
+		{Date: "2026-12-07", BC10Year: math.NaN(), MissingTenors: map[string]bool{}},
 		{Date: "2026-12-08", MissingTenors: map[string]bool{"10y": true}},
 	})
 	require.NoError(t, err)
@@ -315,7 +322,7 @@ func TestUSCashFlows(t *testing.T) {
 	require.Equal(t, 97.0, *years[2].NetProfit)
 }
 
-// Analyze 按口径读取年报现金流，按需读取国债收益率；读取失败时只影响 DCF。
+// Analyze 总是读取年报现金流和国债收益率（收益率对照要用）；读取失败时只影响 DCF 和收益率对照。
 func TestAnalyzeDCFInputs(t *testing.T) {
 	origHistory, origReports, origPlans, origSina, origCash, origTreasury := getValuationHistory, getPerformanceReports, getDividendPlans, querySinaDividends, getAShareCashFlows, getTreasury10Y
 	t.Cleanup(func() {
@@ -345,14 +352,18 @@ func TestAnalyzeDCFInputs(t *testing.T) {
 	require.True(t, r.DCF.Applicable, r.DCF.Note)
 	require.InDelta(t, 6e8, *r.DCF.BaseCash, 1e-6)
 	require.Equal(t, 1, cashCalls)
-	require.Equal(t, 0, treasuryCalls, "固定折现率时不读取国债收益率")
+	require.Equal(t, 1, treasuryCalls, "收益率对照总是读取国债收益率")
+	require.Equal(t, "固定 8%", r.DCF.WACCSource, "固定折现率时不用国债收益率")
+	require.Nil(t, r.Yields.Treasury)
+	require.Contains(t, r.Yields.TreasuryNote, "获取失败")
+	require.InDelta(t, 6e8/5e9*100, *r.Yields.OwnerYield, 1e-9)
 
 	params := profitParams()
 	params.WACCMode = WACCTreasury
 	r, err = Analyze(context.Background(), "SZ000001", params)
 	require.NoError(t, err)
-	require.Equal(t, 1, cashCalls, "profit 口径不读取现金流量表")
-	require.Equal(t, 1, treasuryCalls)
+	require.Equal(t, 2, cashCalls, "profit 口径也读取现金流量表，用于所有者收益率")
+	require.Equal(t, 2, treasuryCalls)
 	require.True(t, r.DCF.Applicable)
 	require.Contains(t, r.DCF.WACCSource, "获取失败，回退为固定 8%")
 }

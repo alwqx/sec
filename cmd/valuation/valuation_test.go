@@ -158,3 +158,48 @@ func TestRenderDCFOwnerEarnings(t *testing.T) {
 	require.Contains(t, out.String(), "0.5%")
 	require.Contains(t, out.String(), "自动下调")
 }
+
+// -m yield 并列收益率和国债收益率；缺失时显示原因，港股说明暂不支持。
+func TestRenderYields(t *testing.T) {
+	r := sampleResult(10)
+	r.Yields.Treasury = &shared.TreasuryYield{Rate: 1.8, Date: "2026-01-01", Source: "中债国债收益率曲线"}
+	r.Yields.EarningsSpread = num(8.2)
+	r.Yields.History = &shared.YieldHistory{Series: []*float64{num(8.2)}, Stats: &shared.History{Since: "2026-01-01", Samples: 1, Min: 8.2, Median: 8.2, Max: 8.2, Short: true},
+		TreasuryStart: "2025-12-22", TreasuryEnd: "2026-01-01", Rule: "规则"}
+	var out bytes.Buffer
+	render(&out, "yield", r)
+	for _, want := range []string{"盈利收益率", "10.00%", "+8.20", "1.80%", "中债国债收益率曲线，2026-01-01", "没有年报现金流量表", "【盈利收益率减国债收益率的历史】", "样本不足", "不构成投资建议"} {
+		require.Contains(t, out.String(), want)
+	}
+	out.Reset()
+	render(&out, "overview", r)
+	require.Contains(t, out.String(), "收益率对照: 盈利收益率 10.00%")
+
+	out.Reset()
+	loss := sampleResult(-10)
+	render(&out, "yield", loss)
+	require.Contains(t, out.String(), "亏损")
+	require.Contains(t, out.String(), "不计算利差")
+
+	out.Reset()
+	loss.Yields = &shared.Yields{Note: "港股暂不支持盈利收益率、所有者收益率与国债收益率对照"}
+	render(&out, "yield", loss)
+	require.Contains(t, out.String(), "港股暂不支持")
+
+	// 金融行业提示、市值不可用与空历史序列均安全渲染。
+	out.Reset()
+	edge := sampleResult(10)
+	edge.Yields.Warning = "金融行业的经营现金流受存贷款等资金往来主导，所有者收益率与 FCF 收益率参考价值很低；盈利收益率不受影响。"
+	edge.Yields.MarketCap = 0
+	edge.Yields.History = &shared.YieldHistory{
+		Series:        []*float64{},
+		Stats:         &shared.History{Since: "2026-01-01", Samples: 1, Min: 8.2, Median: 8.2, Max: 8.2, Short: true},
+		TreasuryStart: "2025-12-22",
+		TreasuryEnd:   "2026-01-01",
+		Rule:          "规则",
+	}
+	render(&out, "yield", edge)
+	require.Contains(t, out.String(), "注意: 金融行业")
+	require.Contains(t, out.String(), "市值: 不可用")
+	require.NotContains(t, out.String(), "市值: 0.00")
+}

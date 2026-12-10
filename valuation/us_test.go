@@ -3,6 +3,7 @@ package valuation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,6 +138,10 @@ func TestComputeUS(t *testing.T) {
 	require.Equal(t, "USD", r.Currency)
 	require.Equal(t, "Banks（金融业）", r.Industry)
 	require.NotEmpty(t, r.DCF.Warning, "金融业提示 DCF 参考价值低")
+	require.NotNil(t, r.Yields)
+	require.True(t, r.Yields.Supported)
+	require.Contains(t, r.Yields.Warning, "金融行业", "金融业提示所有者收益率与 FCF 收益率参考价值低")
+	require.InDelta(t, 1.0, *r.Yields.EarningsYield, 1e-9)
 	require.Contains(t, r.PeersNote, "美股暂无同行业对比")
 
 	// 2025-01-30 申报了 2024 年报；这之前股数还没有申报，没有估值。2024 年第一季度后来重述为 12，
@@ -408,10 +413,13 @@ func TestForeignReason(t *testing.T) {
 }
 
 func TestAnalyzeUSRecoversPanic(t *testing.T) {
-	origProfile, origQuote, origBars := loadUSProfile, queryUSQuote, queryUSDailyBars
+	origProfile, origQuote, origBars, origTreasury := loadUSProfile, queryUSQuote, queryUSDailyBars, getTreasury10Y
 	t.Cleanup(func() {
-		loadUSProfile, queryUSQuote, queryUSDailyBars = origProfile, origQuote, origBars
+		loadUSProfile, queryUSQuote, queryUSDailyBars, getTreasury10Y = origProfile, origQuote, origBars, origTreasury
 	})
+	getTreasury10Y = func(context.Context, string, time.Time) (*TreasuryYield, error) {
+		return nil, errors.New("skip network")
+	}
 
 	cacheDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "company_tickers.json"), []byte(`{"0":{"cik_str":1,"ticker":"TEST","title":"Test Corp"}}`), 0600))
@@ -458,4 +466,70 @@ func TestAnalyzeUSRecoversPanic(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "$TEST", r.Code)
+}
+
+// AnalyzeUS 总是读取美债 10 年期收益率并填充 Yields（含现金流收益率和利差）；美债失败时只影响对照和国债折现。
+func TestAnalyzeUSYields(t *testing.T) {
+	origProfile, origQuote, origBars, origTreasury := loadUSProfile, queryUSQuote, queryUSDailyBars, getTreasury10Y
+	t.Cleanup(func() {
+		loadUSProfile, queryUSQuote, queryUSDailyBars, getTreasury10Y = origProfile, origQuote, origBars, origTreasury
+	})
+
+	cacheDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cacheDir, "company_tickers.json"), []byte(`{"0":{"cik_str":1,"ticker":"TEST","title":"Test Corp"}}`), 0600))
+	client := &edgar.Client{CacheDir: cacheDir}
+
+	facts := usFactsWith(t, map[string][]testFact{
+		"DepreciationDepletionAndAmortization":       {{"2025-01-01", "2025-12-31", 20, "FY", "10-K", "2026-01-30", "a"}},
+		"PaymentsToAcquirePropertyPlantAndEquipment": {{"2025-01-01", "2025-12-31", 10, "FY", "10-K", "2026-01-30", "a"}},
+		"NetCashProvidedByUsedInOperatingActivities": {{"2025-01-01", "2025-12-31", 50, "FY", "10-K", "2026-01-30", "a"}},
+	})
+	loadUSProfile = func(context.Context, *edgar.Client, int) (*edgar.Profile, error) {
+		return &edgar.Profile{Industry: "Software", SIC: "7372"}, nil
+	}
+	queryUSQuote = func(context.Context, string) (*sina.USQuote, error) { return nil, nil }
+	queryUSDailyBars = func(context.Context, string) ([]*sina.Bar, error) {
+		return usBars("2026-08-03", "2026-10-30", "", 10, 10), nil
+	}
+
+	treasuryCalls := 0
+	getTreasury10Y = func(_ context.Context, market string, _ time.Time) (*TreasuryYield, error) {
+		treasuryCalls++
+		require.Equal(t, marketUS, market)
+		return &TreasuryYield{Rate: 4.5, Date: "2026-10-29", Source: "美国财政部国债收益率曲线"}, nil
+	}
+
+	// 固定折现率时依然读取美债收益率，用于 Yields 对照。
+	r, err := AnalyzeUS(context.Background(), client, "$TEST", DefaultDCFParams(), func(context.Context, int) (*edgar.Facts, error) {
+		return facts, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, treasuryCalls)
+	require.NotNil(t, r.Yields)
+	require.True(t, r.Yields.Supported)
+	require.Empty(t, r.Yields.Warning)
+	require.Equal(t, "2025", r.Yields.CashYear)
+	// 市值 4000，TTM 净利润 40 -> PE 100 -> 盈利收益率 1%；所有者收益 = 40 + 20 - min(20, 10) = 50 -> 1.25%；FCF = 50 - 10 = 40 -> 1%。
+	require.InDelta(t, 1.0, *r.Yields.EarningsYield, 1e-9)
+	require.InDelta(t, 1.25, *r.Yields.OwnerYield, 1e-9)
+	require.InDelta(t, 1.0, *r.Yields.FCFYield, 1e-9)
+	require.Equal(t, 4.5, r.Yields.Treasury.Rate)
+	require.InDelta(t, -3.5, *r.Yields.EarningsSpread, 1e-9)
+	require.InDelta(t, -3.25, *r.Yields.OwnerSpread, 1e-9)
+	require.InDelta(t, -3.5, *r.Yields.FCFSpread, 1e-9)
+
+	// 美债读取失败时，收益率照常计算，利差为 nil 并写入说明。
+	getTreasury10Y = func(context.Context, string, time.Time) (*TreasuryYield, error) {
+		treasuryCalls++
+		return nil, errors.New("boom")
+	}
+	r, err = AnalyzeUS(context.Background(), client, "$TEST", DefaultDCFParams(), func(context.Context, int) (*edgar.Facts, error) {
+		return facts, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, treasuryCalls)
+	require.Nil(t, r.Yields.Treasury)
+	require.Nil(t, r.Yields.EarningsSpread)
+	require.Contains(t, r.Yields.TreasuryNote, "获取失败")
+	require.InDelta(t, 1.25, *r.Yields.OwnerYield, 1e-9)
 }

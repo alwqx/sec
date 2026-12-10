@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { valuation } from '../api'
 import { useResource } from '../hooks/useResource'
-import type { ValuationDCF, ValuationDividends, ValuationHistory, ValuationMultiple, ValuationPeers, ValuationResult } from '../types'
+import type { ValuationDCF, ValuationDividends, ValuationYields, ValuationHistory, ValuationMultiple, ValuationPeers, ValuationResult } from '../types'
 import { money } from '../format'
 import ResourceState from './ResourceState'
 import ValuationExplanation from './ValuationExplanation'
@@ -205,6 +205,31 @@ function DCFResult({ data, loading, error, errorStatus, retry }: { data: Valuati
   </>
 }
 
+const spread = (value: number | null) => value === null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(2)}`
+const withNote = (basis: string, note?: string) => note ? `${basis}；${note}` : basis
+
+// Yields 并列盈利收益率、所有者收益率、FCF 收益率与 10 年期国债收益率，与 sec valuation -m yield 一致，只做事实对照。
+function Yields({ yields, unit }: { yields: ValuationYields | null; unit: string }) {
+  if (!yields) return null
+  const caption = <div className="section-caption"><h3>收益率与国债对照</h3></div>
+  if (!yields.supported) return <section aria-label="收益率与国债对照">{caption}<div className="empty-state">{yields.note}</div></section>
+  const period = yields.cash_year ? `${yields.cash_year} 年报` : '最近一个财年年报'
+  const treasury = yields.treasury
+  const marketCap = yields.market_cap > 0 ? money(yields.market_cap, unit) : '不可用'
+  const rows = [
+    ['盈利收益率', yields.earnings_yield, yields.earnings_spread, withNote(`100 ÷ PE（TTM）${fixed(yields.pe)}`, yields.earnings_yield_note)],
+    ['所有者收益率', yields.owner_yield, yields.owner_spread, withNote(`所有者收益 ${money(yields.owner_earnings, unit)} ÷ 市值，${period}`, yields.owner_yield_note)],
+    ['FCF 收益率', yields.fcf_yield, yields.fcf_spread, withNote(`自由现金流 ${money(yields.fcf, unit)} ÷ 市值，${period}`, yields.fcf_yield_note)],
+  ] as const
+  return <section aria-label="收益率与国债对照">{caption}
+    {yields.warning && <p className="error" role="note">{yields.warning}</p>}
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>指标</th><th>数值</th><th>减国债（百分点）</th><th>口径</th></tr></thead>
+      <tbody>{rows.map(([label, value, diff, basis]) => <tr key={label}><td>{label}</td><td>{percent(value, 2)}</td><td>{spread(diff)}</td><td>{basis}</td></tr>)}
+        <tr><td>10 年期国债收益率</td><td>{treasury ? percent(treasury.rate, 2) : '—'}</td><td>—</td><td>{treasury ? `${treasury.source}，${treasury.date}` : yields.treasury_note}</td></tr></tbody></table></div>
+    <p className="data-note">市值 {marketCap}（{yields.trade_date}）。所有者收益和自由现金流与 DCF 逐年科目同一口径，取最近一个财年，为负时收益率也为负。A 股用中债、美股用美国财政部 10 年期国债收益率。这里只并列事实，不判断高估低估；利差历史见命令行 sec valuation -m yield。</p>
+  </section>
+}
+
 export default function Valuation({ code }: { code: string }) {
   const [draft, setDraft] = useState(defaultParams)
   const [params, setParams] = useState(defaultParams)
@@ -224,6 +249,7 @@ export default function Valuation({ code }: { code: string }) {
       <Multiples data={data} />
       <Peers peers={data.peers} note={data.peers_note} />
       <Dividends dividends={data.dividends} note={data.dividends_note} currency={data.currency} />
+      <Yields yields={data.yields} unit={unitOf(data)} />
       <section aria-label="规则汇总"><div className="section-caption"><h3>规则汇总：{data.assessment}</h3></div>
         {data.signals.length > 0 && <div className="table-scroll"><table className="data-table"><thead><tr><th>指标</th><th>判断</th><th>依据</th></tr></thead>
           <tbody>{data.signals.map(row => <tr key={row.name}><td>{row.name}</td><td>{levels[row.level]}</td><td>{row.rule}</td></tr>)}</tbody></table></div>}

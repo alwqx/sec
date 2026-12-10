@@ -144,6 +144,10 @@ func TestComputeHKGeneralCNY(t *testing.T) {
 	require.NotNil(t, res.DCF.FairPrice)
 	require.Contains(t, res.DCF.BasePeriod, "港股暂只支持 profit")
 	require.Contains(t, res.DCF.Note, "港股暂只支持 profit")
+	require.NotNil(t, res.Yields)
+	require.False(t, res.Yields.Supported)
+	require.Contains(t, res.Yields.Note, "港股暂不支持")
+	require.Equal(t, res.TradeDate, res.Yields.TradeDate)
 	require.Contains(t, res.Disclaimer, "巨潮港股业绩公告日")
 
 	// 显式指定 owner 或 fcf 时，港股 DCF 不适用并说明原因。

@@ -116,6 +116,7 @@ type Result struct {
 	DividendsNote string     `json:"dividends_note"` // 分红数据不可用时说明原因
 	SharesNote    string     `json:"shares_note"`    // 股数的来源和可能的误差，比如美股按类别折算；没有需要说明的时为空
 	DCF           DCF        `json:"dcf"`
+	Yields        *Yields    `json:"yields"` // 盈利收益率、所有者收益率与 10 年期国债收益率对照，港股为暂不支持的说明
 	Signals       []Signal   `json:"signals"`
 	Assessment    string     `json:"assessment"`
 	Disclaimer    string     `json:"disclaimer"`
@@ -153,12 +154,10 @@ func Analyze(ctx context.Context, exCode string, params DCFParams) (*Result, err
 		wg      sync.WaitGroup
 	)
 	wg.Add(5)
-	// 国债收益率只在需要时读取，失败时 DCF 回退为固定折现率，不影响其他估值。
+	// 国债收益率用于收益率对照和可选的国债折现；失败时只写入说明，DCF 回退为固定折现率，不影响其他估值。
 	go func() {
 		defer wg.Done()
-		if params.Treasury() {
-			loadTreasury(ctx, marketCN, &inputs)
-		}
+		loadTreasury(ctx, marketCN, &inputs)
 	}()
 	go func() {
 		defer wg.Done()
@@ -212,21 +211,20 @@ func Analyze(ctx context.Context, exCode string, params DCFParams) (*Result, err
 	if len(points) == 0 {
 		return nil, ErrNoData
 	}
-	// 年报现金流量表的格式由行业决定，拿到估值的行业后再读取，和同行业估值同时请求；失败时 DCF 说明原因，不影响其他估值。
+	// 年报现金流量表的格式由行业决定，拿到估值的行业后再读取，和同行业估值同时请求；所有者收益率、FCF 收益率也要用，所以 profit 口径也读取。
+	// 失败时 DCF 和收益率对照说明原因，不影响其他估值。
 	latest := points[len(points)-1]
 	var (
 		rows     []*eastmoney.PeerValuation
 		peersErr error
 		cashWait sync.WaitGroup
 	)
-	if params.CashBase() != BaseProfit {
-		cashWait.Add(1)
-		go func() {
-			defer cashWait.Done()
-			cash := loadAShareCashFlows(ctx, exCode, eastmoney.CompanyTypeOfBoard(latest.Board))
-			inputs.CashFlows, inputs.CashFlowsNote = cash.CashFlows, cash.CashFlowsNote
-		}()
-	}
+	cashWait.Add(1)
+	go func() {
+		defer cashWait.Done()
+		cash := loadAShareCashFlows(ctx, exCode, eastmoney.CompanyTypeOfBoard(latest.Board))
+		inputs.CashFlows, inputs.CashFlowsNote = cash.CashFlows, cash.CashFlowsNote
+	}()
 	if latest.BoardCode != "" {
 		rows, peersErr = eastmoney.GetBoardValuations(ctx, latest.BoardCode, latest.Date)
 	}
@@ -305,6 +303,7 @@ func ComputeWith(points []*eastmoney.ValuationPoint, reports []*eastmoney.Perfor
 		}
 	}
 	r.DCF = computeDCF(r, params, in)
+	r.Yields = computeYields(r, in)
 	r.Signals = computeSignals(r)
 	r.Assessment = assess(r.Signals)
 	return r

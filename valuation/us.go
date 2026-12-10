@@ -68,10 +68,8 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 	wg.Add(5)
 	go func() {
 		defer wg.Done()
-		// 国债收益率取不到时 DCF 回退为固定折现率，不影响其他估值。
-		if params.Treasury() {
-			loadTreasury(fetchCtx, marketUS, &inputs)
-		}
+		// 国债收益率用于收益率对照和可选的国债折现；取不到时只写入说明，DCF 回退为固定折现率，不影响其他估值。
+		loadTreasury(fetchCtx, marketUS, &inputs)
 	}()
 	go func() {
 		defer wg.Done()

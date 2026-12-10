@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,9 @@ var (
 
 // treasuryLookback 是查找最近一个有 10 年期收益率的交易日时往前看的天数，覆盖长假。
 const treasuryLookback = 20
+
+// treasuryTimeout 是读取当前 10 年期国债收益率的超时时间，避免上游慢响应拖慢整体估值或耗尽外层超时预算。
+var treasuryTimeout = 8 * time.Second
 
 // Treasury10Y 的市场。
 const (
@@ -104,12 +108,14 @@ func loadAShareCashFlows(ctx context.Context, exCode string, kind eastmoney.Comp
 	return DCFInputs{CashFlows: years}
 }
 
-// loadTreasury 读取 10 年期国债收益率，失败时只写入说明，DCF 回退为固定折现率。
+// loadTreasury 读取 10 年期国债收益率，失败或超时时只写入说明，DCF 回退为固定折现率，不影响其他估值。
 func loadTreasury(ctx context.Context, market string, in *DCFInputs) {
+	tctx, cancel := context.WithTimeout(ctx, treasuryTimeout)
+	defer cancel()
 	var yield *TreasuryYield
-	err := utils.Recover(ctx, "valuation.getTreasury10Y", func() error {
+	err := utils.Recover(tctx, "valuation.getTreasury10Y", func() error {
 		var err error
-		yield, err = getTreasury10Y(ctx, market, time.Now())
+		yield, err = getTreasury10Y(tctx, market, time.Now())
 		return err
 	})
 	if err != nil || yield == nil {
@@ -160,7 +166,7 @@ func latestChinaBond10Y(items []*chinabond.ChinaBondItem) (*TreasuryYield, error
 			continue
 		}
 		rate, err := strconv.ParseFloat(strings.TrimSpace(item.TenYear), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(rate) || math.IsInf(rate, 0) {
 			continue
 		}
 		if best == nil || item.Date > best.Date {
@@ -177,7 +183,7 @@ func latestChinaBond10Y(items []*chinabond.ChinaBondItem) (*TreasuryYield, error
 func latestUS10Y(items []*bond.BondYieldItem) (*TreasuryYield, error) {
 	var best *TreasuryYield
 	for _, item := range items {
-		if item == nil || item.MissingTenors["10y"] {
+		if item == nil || item.MissingTenors["10y"] || math.IsNaN(item.BC10Year) || math.IsInf(item.BC10Year, 0) {
 			continue
 		}
 		if best == nil || item.Date > best.Date {

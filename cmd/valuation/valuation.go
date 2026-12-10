@@ -33,11 +33,11 @@ func NewValuationCLI() *cobra.Command {
 		RunE: ValuationHandler,
 	}
 	cmd.Flags().BoolP("debug", "D", false, "Enable debug mode")
-	cmd.Flags().Bool("json", false, "Output the full valuation as JSON, regardless of --method; with --explain, output the explanation")
+	cmd.Flags().Bool("json", false, "Output the valuation as JSON (yields.history is included only with --method yield); with --explain, output the explanation")
 	cmd.Flags().Bool("explain", false, "Explain the valuation with the AI model after the table; it covers the whole valuation regardless of --method")
 	cmd.Flags().String("ai", "", "AI model profile for --explain, omit to use the default profile")
 	cmd.Flags().StringP("method", "m", "overview",
-		"Valuation method: overview, pe, pb, ps, peg, graham, dcf, peers, dividend")
+		"Valuation method: overview, pe, pb, ps, peg, graham, dcf, peers, dividend, yield (earnings / owner / FCF yield vs 10-year government bond yield, with the earnings yield spread history)")
 	// DCF parameters
 	defaults := shared.DefaultDCFParams()
 	cmd.Flags().Float64("growth-rate", 0, "DCF: growth rate %, omit to use the 5-year CAGR, limited to ±15%")
@@ -48,7 +48,7 @@ func NewValuationCLI() *cobra.Command {
 	return cmd
 }
 
-var methods = []string{"overview", "pe", "pb", "ps", "peg", "graham", "dcf", "peers", "dividend"}
+var methods = []string{"overview", "pe", "pb", "ps", "peg", "graham", "dcf", "peers", "dividend", "yield"}
 
 func ValuationHandler(cmd *cobra.Command, args []string) error {
 	method, _ := cmd.Flags().GetString("method")
@@ -126,6 +126,10 @@ func ValuationHandler(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		// 利差历史要逐年读取国债收益率，只在 -m yield 时计算。
+		if method == "yield" {
+			shared.LoadYieldHistory(cmd.Context(), result)
+		}
 		if explainer != nil {
 			input, err := explainInput(cmd, args[0])
 			if err != nil {
@@ -182,6 +186,8 @@ func render(out io.Writer, method string, r *shared.Result) {
 		printPeers(out, r)
 	case "dividend":
 		printDividend(out, r)
+	case "yield":
+		printYields(out, r)
 	default:
 		printOverview(out, r)
 	}
@@ -205,6 +211,7 @@ func printOverview(out io.Writer, r *shared.Result) {
 		{"格雷厄姆数", ff(r.Graham), "-", "√(22.5 × 每股收益 × 每股净资产)"},
 	})
 	printGrowth(out, r)
+	overviewYields(out, r)
 	if r.Peers != nil {
 		printPeerMetrics(out, r.Peers)
 	}

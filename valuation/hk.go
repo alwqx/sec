@@ -714,6 +714,7 @@ func computeHK(
 
 	// DCF 适用边界：金融机构、非港元/非人民币列报（如美元）、US GAAP、亏损公司不做 DCF。
 	r.DCF = computeHKDCF(r, fin, params)
+	r.Yields = unsupportedYields(r, "港股暂不支持盈利收益率、所有者收益率与国债收益率对照")
 
 	// 分红与股息率。
 	if divErr != nil {
