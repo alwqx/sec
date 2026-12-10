@@ -13,6 +13,7 @@ import (
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/llm"
 	"github.com/alwqx/sec/provider/sina"
+	shared "github.com/alwqx/sec/valuation"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
@@ -68,6 +69,37 @@ func TestExplainInput(t *testing.T) {
 	input, err := explainInput(cmd, "600036")
 	require.NoError(t, err)
 	require.JSONEq(t, `{"code":"600036","wacc":10,"growth":5}`, string(input), "只写改过的参数")
+
+	cmd = NewValuationCLI()
+	require.NoError(t, cmd.ParseFlags([]string{"--wacc", "treasury", "--dcf-base", "fcf"}))
+	input, err = explainInput(cmd, "600036")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"code":"600036","wacc_source":"treasury","dcf_base":"fcf"}`, string(input))
+}
+
+func TestParseWACC(t *testing.T) {
+	mode, value, err := parseWACC(" Treasury ")
+	require.NoError(t, err)
+	require.Equal(t, shared.WACCTreasury, mode)
+	require.Equal(t, 8.0, value, "取不到国债收益率时回退为默认 8%")
+	mode, value, err = parseWACC("9.5")
+	require.NoError(t, err)
+	require.Equal(t, shared.WACCFixed, mode)
+	require.Equal(t, 9.5, value)
+	_, _, err = parseWACC("bond")
+	require.ErrorContains(t, err, "treasury")
+}
+
+func TestInvalidDCFFlagsFailBeforeRequests(t *testing.T) {
+	defer gock.Off()
+	gock.CleanUnmatchedRequest()
+	gock.Intercept()
+	for _, args := range [][]string{{"600036", "--dcf-base", "cash"}, {"600036", "--wacc", "bond"}} {
+		cmd := NewValuationCLI()
+		cmd.SetArgs(args)
+		require.Error(t, cmd.Execute(), args)
+	}
+	require.False(t, gock.HasUnmatchedRequest(), "校验失败时不发请求")
 }
 
 func TestExplainFlagsFailBeforeRequests(t *testing.T) {

@@ -10,6 +10,7 @@ const settings: AISettings = { enabled: true, default: 'ds', profiles: [first, s
 test('解读请求省略空参数、保留零值并使用 get_valuation 的参数名', () => {
   assert.deepEqual(explanationInput('SH600036', 'ds', { growth: '', terminal: '', wacc: ' ', margin: '' }), { code: 'SH600036', profile: 'ds' })
   assert.deepEqual(explanationInput('$AAPL', 'local', { growth: '0', terminal: '0', wacc: ' 9 ', margin: '0' }), { code: '$AAPL', profile: 'local', growth: 0, terminal_growth: 0, wacc: 9, margin_of_safety: 0 })
+  assert.deepEqual(explanationInput('SH600036', 'ds', { base: 'fcf', wacc_source: 'treasury', wacc: '' }), { code: 'SH600036', profile: 'ds', dcf_base: 'fcf', wacc_source: 'treasury' })
   for (const value of ['NaN', 'Infinity', 'abc']) assert.throws(() => explanationInput('SH600036', 'ds', { wacc: value }), /有效数字/)
 })
 

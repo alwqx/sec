@@ -49,10 +49,11 @@ func CompanyTypeOf(ctx context.Context, exCode string) (CompanyType, error) {
 		return CompanyGeneral, nil
 	}
 	board, _ := rows[0]["BOARD_NAME"].(string)
-	return companyTypeOfBoard(board), nil
+	return CompanyTypeOfBoard(board), nil
 }
 
-func companyTypeOfBoard(board string) CompanyType {
+// CompanyTypeOfBoard 按东方财富行业名称判断报表格式。
+func CompanyTypeOfBoard(board string) CompanyType {
 	switch {
 	case strings.Contains(board, "银行"):
 		return CompanyBank

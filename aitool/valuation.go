@@ -27,11 +27,21 @@ const valuationSchema = `{
     },
     "wacc": {
       "type": "number",
-      "description": "DCF 折现率，单位 %，1 到 50，默认 8"
+      "description": "DCF 固定折现率，单位 %，1 到 50，默认 8；wacc_source 为 treasury 时只在取不到国债收益率时作为回退值"
+    },
+    "wacc_source": {
+      "type": "string",
+      "enum": ["fixed", "treasury"],
+      "description": "DCF 折现率来源：fixed 用 wacc（默认），treasury 用当前 10 年期国债收益率（A 股中债，美股美国财政部），港股不支持"
+    },
+    "dcf_base": {
+      "type": "string",
+      "enum": ["owner", "fcf", "profit"],
+      "description": "DCF 现金基数：owner 所有者收益 = 归母净利润 + 折旧摊销 − 维持性资本支出（默认，维持性资本支出以折旧摊销近似、不超过实际资本支出）；fcf 自由现金流 = 经营活动现金流 − 资本支出；profit = TTM 归母净利润 × 70%。owner、fcf 用近 3 个年报平均，港股暂只支持 profit，未传时自动回退为 profit"
     },
     "terminal_growth": {
       "type": "number",
-      "description": "DCF 永续增长率，单位 %，-5 到 20，默认 3；须比折现率至少低 1 个百分点"
+      "description": "DCF 永续增长率，单位 %，-5 到 20，默认 3；须比折现率至少低 1 个百分点。wacc_source 为 treasury 且未传时，若国债收益率低于 4%，会自动下调至不高于国债收益率 − 1 个百分点"
     },
     "margin_of_safety": {
       "type": "number",
@@ -49,7 +59,7 @@ func ValuationTool() Tool {
 		Description: "查询一只 A 股、港股或美股的估值：PE、PB、PS（港股不含 PS）的当前值和历史分位，股息率，PEG，格雷厄姆数，同行业对比（仅 A 股），" +
 			"DCF 每股价值，以及按规则得出的 signals 和 assessment（偏低、中性、偏高区间）。港股金融机构（银行、保险）只给 PB 和股息率，不做 DCF；美元列报、US GAAP 和亏损港股暂不做 DCF。所有数值都由 sec 按固定规则机械计算，" +
 			"回答时要保留 notes 里的口径说明和 disclaimer，不能把 assessment 或 DCF 结果说成买卖建议或目标价。" +
-			"可以传 growth、wacc 等参数看 DCF 在不同假设下的结果。不支持基金、指数和外国公司的美股 ADS。",
+			"DCF 默认以所有者收益为现金基数，并给出反向 DCF 隐含的 5 年增长率。可以传 dcf_base、growth、wacc、wacc_source 等参数看 DCF 在不同假设下的结果。不支持基金、指数和外国公司的美股 ADS。",
 		InputSchema: json.RawMessage(valuationSchema),
 		Call:        callValuation,
 	}
@@ -59,6 +69,8 @@ type valuationInput struct {
 	Code           string   `json:"code"`
 	Growth         *float64 `json:"growth"`
 	WACC           *float64 `json:"wacc"`
+	WACCSource     string   `json:"wacc_source"`
+	DCFBase        string   `json:"dcf_base"`
 	TerminalGrowth *float64 `json:"terminal_growth"`
 	MarginOfSafety *float64 `json:"margin_of_safety"`
 }
@@ -118,16 +130,25 @@ type peersSummary struct {
 }
 
 type dcfSummary struct {
-	Applicable     bool     `json:"applicable"`
-	Growth         *float64 `json:"growth"` // 实际使用的增长率，单位 %
-	GrowthSource   string   `json:"growth_source"`
-	WACC           float64  `json:"wacc"`
-	TerminalGrowth float64  `json:"terminal_growth"`
-	MarginOfSafety float64  `json:"margin_of_safety"`
-	PerShare       *float64 `json:"per_share"`      // 每股价值
-	FairPrice      *float64 `json:"fair_price"`     // 扣除安全边际后的每股价值
-	Upside         *float64 `json:"upside"`         // fair_price 相对收盘价，单位 %
-	TerminalShare  *float64 `json:"terminal_share"` // 终值现值占比，单位 %
+	Applicable           bool     `json:"applicable"`
+	Base                 string   `json:"base"`        // 现金基数口径：owner、fcf、profit
+	BaseLabel            string   `json:"base_label"`  // 口径的计算方法
+	BasePeriod           string   `json:"base_period"` // 现金基数所属期间
+	BaseCash             *float64 `json:"base_cash"`   // 现金基数，单位亿
+	Growth               *float64 `json:"growth"`      // 实际使用的增长率，单位 %
+	GrowthSource         string   `json:"growth_source"`
+	WACC                 float64  `json:"wacc"` // 实际使用的折现率，单位 %
+	WACCSource           string   `json:"wacc_source"`
+	TreasuryDate         string   `json:"treasury_date,omitempty"` // 按国债收益率折现时收益率的日期
+	TerminalGrowth       float64  `json:"terminal_growth"`
+	TerminalGrowthSource string   `json:"terminal_growth_source,omitempty"`
+	MarginOfSafety       float64  `json:"margin_of_safety"`
+	PerShare             *float64 `json:"per_share"`      // 每股价值
+	FairPrice            *float64 `json:"fair_price"`     // 扣除安全边际后的每股价值
+	Upside               *float64 `json:"upside"`         // fair_price 相对收盘价，单位 %
+	TerminalShare        *float64 `json:"terminal_share"` // 终值现值占比，单位 %
+	ImpliedGrowth        *float64 `json:"implied_growth"` // 反向 DCF：每股价值等于收盘价的 5 年增长率，单位 %；无解时为 null，原因见 implied_growth_note
+	ImpliedNote          string   `json:"implied_growth_note,omitempty"`
 }
 
 type valuationData struct {
@@ -182,8 +203,16 @@ func callValuation(ctx context.Context, input json.RawMessage) (*Result, error) 
 	if in.WACC != nil {
 		params.WACC = *in.WACC
 	}
+	if in.WACCSource != "" {
+		params.WACCMode = in.WACCSource
+	}
+	if in.DCFBase != "" {
+		params.Base = in.DCFBase
+		params.BaseExplicit = true
+	}
 	if in.TerminalGrowth != nil {
 		params.TerminalGrowth = *in.TerminalGrowth
+		params.TerminalGrowthExplicit = true
 	}
 	if in.MarginOfSafety != nil {
 		params.MarginOfSafety = *in.MarginOfSafety
@@ -244,10 +273,11 @@ func ValuationResult(sec *sina.BasicSecurity, r *valuation.Result) *Result {
 		PEG:    rounded(r.PEG, 2), Graham: rounded(r.Graham, 2), GrahamMargin: rounded(r.GrahamMargin, 2),
 		Dividends: summarizeDividends(r.Dividends), Peers: summarizePeers(r.Peers),
 		DCF: dcfSummary{
-			Applicable: r.DCF.Applicable, Growth: rounded(r.DCF.Params.Growth, 2), GrowthSource: r.DCF.GrowthSource,
-			WACC: r.DCF.Params.WACC, TerminalGrowth: r.DCF.Params.TerminalGrowth, MarginOfSafety: r.DCF.Params.MarginOfSafety,
+			Applicable: r.DCF.Applicable, Base: r.DCF.Params.Base, BaseLabel: r.DCF.BaseLabel, BasePeriod: r.DCF.BasePeriod, BaseCash: yi(r.DCF.BaseCash),
+			Growth: rounded(r.DCF.Params.Growth, 2), GrowthSource: r.DCF.GrowthSource,
+			WACC: round(r.DCF.Params.WACC, 4), WACCSource: r.DCF.WACCSource, TerminalGrowth: r.DCF.Params.TerminalGrowth, TerminalGrowthSource: r.DCF.TerminalGrowthSource, MarginOfSafety: r.DCF.Params.MarginOfSafety,
 			PerShare: rounded(r.DCF.PerShare, 2), FairPrice: rounded(r.DCF.FairPrice, 2), Upside: rounded(r.DCF.Upside, 2),
-			TerminalShare: rounded(r.DCF.TerminalShare, 2),
+			TerminalShare: rounded(r.DCF.TerminalShare, 2), ImpliedGrowth: rounded(r.DCF.ImpliedGrowth, 2), ImpliedNote: r.DCF.ImpliedGrowthNote,
 		},
 		Signals: r.Signals, Assessment: r.Assessment,
 	}
@@ -265,6 +295,9 @@ func ValuationResult(sec *sina.BasicSecurity, r *valuation.Result) *Result {
 	} else if r.Currency == "HKD" {
 		source = "东方财富港股 F10、不复权日线与公开汇率"
 	}
+	if r.DCF.Treasury != nil {
+		data.DCF.TreasuryDate = r.DCF.Treasury.Date
+	}
 	result := NewResult("get_valuation", source, data)
 	result.AsOf = r.TradeDate
 	result.Disclaimer = r.Disclaimer
@@ -273,6 +306,9 @@ func ValuationResult(sec *sina.BasicSecurity, r *valuation.Result) *Result {
 		if note != "" {
 			result.Notes = append(result.Notes, note)
 		}
+	}
+	if r.DCF.TerminalGrowthSource != "" {
+		result.Notes = append(result.Notes, "永续增长率："+r.DCF.TerminalGrowthSource)
 	}
 	for _, m := range []struct {
 		name string

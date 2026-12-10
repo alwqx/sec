@@ -32,11 +32,26 @@ var openExplainer = func(cmd *cobra.Command) (*llm.ValuationExplainer, *config.C
 func explainInput(cmd *cobra.Command, code string) (json.RawMessage, error) {
 	input := map[string]any{"code": code}
 	for flag, key := range map[string]string{
-		"growth-rate": "growth", "terminal-growth": "terminal_growth", "wacc": "wacc", "margin-of-safety": "margin_of_safety",
+		"growth-rate": "growth", "terminal-growth": "terminal_growth", "margin-of-safety": "margin_of_safety",
 	} {
 		if cmd.Flags().Changed(flag) {
 			input[key], _ = cmd.Flags().GetFloat64(flag)
 		}
+	}
+	if cmd.Flags().Changed("wacc") {
+		text, _ := cmd.Flags().GetString("wacc")
+		mode, value, err := parseWACC(text)
+		if err != nil {
+			return nil, err
+		}
+		if mode == shared.WACCTreasury {
+			input["wacc_source"] = shared.WACCTreasury
+		} else {
+			input["wacc"] = value
+		}
+	}
+	if cmd.Flags().Changed("dcf-base") {
+		input["dcf_base"], _ = cmd.Flags().GetString("dcf-base")
 	}
 	return json.Marshal(input)
 }

@@ -124,3 +124,37 @@ func TestRenderHKMultipleNotes(t *testing.T) {
 	render(&out, "overview", r)
 	require.Contains(t, out.String(), "上游缺失")
 }
+
+func TestRenderDCFOwnerEarnings(t *testing.T) {
+	points := []*eastmoney.ValuationPoint{{Date: "2026-01-01", Name: "测试", Close: 50, MarketCap: 5e9, Shares: 1e8, PE: num(10), PB: num(2), PS: num(3)}}
+	years := []shared.CashFlowYear{
+		{Year: "2025", NetProfit: num(5e8), DA: num(2e8), Capex: num(1e8), OCF: num(6e8)},
+		{Year: "2024", NetProfit: num(4e8), DA: num(1e8), Capex: num(3e8), OCF: num(5e8)},
+		{Year: "2023", NetProfit: num(3e8), DA: num(1e8), Capex: num(1e8), OCF: num(2e8)},
+	}
+	params := shared.DefaultDCFParams()
+	params.WACCMode, params.TerminalGrowth = shared.WACCTreasury, 2
+	result := shared.ComputeWith(points, nil, params, shared.DCFInputs{CashFlows: years, Treasury: &shared.TreasuryYield{Rate: 4.2, Date: "2026-12-08", Source: "美国财政部国债收益率曲线"}})
+	var out bytes.Buffer
+	render(&out, "dcf", result)
+	for _, text := range []string{"所有者收益 = 归母净利润", "【现金基数逐年科目】", "2023–2025 年报 3 年平均", "--dcf-base owner", "4.20%", "treasury，美国财政部", "2026-12-08", "反向 DCF 隐含 5 年增长率"} {
+		require.Contains(t, out.String(), text)
+	}
+
+	result = shared.ComputeWith(points, nil, shared.DefaultDCFParams(), shared.DCFInputs{CashFlowsNote: "年报现金流量表获取失败"})
+	out.Reset()
+	render(&out, "dcf", result)
+	require.Contains(t, out.String(), "年报现金流量表获取失败")
+	require.Contains(t, out.String(), "DCF 不适用")
+
+	// 国债收益率偏低自动下调永续增长率，以及适用 DCF 但带说明（如港股回退）时，CLI 均输出对应提示。
+	autoParams := shared.DefaultDCFParams()
+	autoParams.WACCMode = shared.WACCTreasury
+	result = shared.ComputeWith(points, nil, autoParams, shared.DCFInputs{CashFlows: years, Treasury: &shared.TreasuryYield{Rate: 1.54, Date: "2026-12-08", Source: "中债国债收益率曲线"}})
+	result.DCF.Note = "港股暂只支持 profit 口径，已按 TTM 归母净利润 × 70% 计算"
+	out.Reset()
+	render(&out, "dcf", result)
+	require.Contains(t, out.String(), "说明: 港股暂只支持 profit 口径")
+	require.Contains(t, out.String(), "0.5%")
+	require.Contains(t, out.String(), "自动下调")
+}

@@ -11,6 +11,13 @@
 7. Add a 质量 tab to the Desktop and `sec web` research page backed by `GET /api/v1/quality`.
 8. Add the read-only `get_quality` tool to `sec mcp` and AI chat.
 9. Document the quality panel in `docs/quality.md` and add it to the README, command, JSON, Desktop, MCP and AI docs and the live smoke test.
+10. Change the default DCF cash base of `sec valuation` from TTM net profit × 70% to owner earnings (net profit attributable to shareholders + D&A − maintenance capex, with maintenance capex approximated by D&A and capped at actual capex), averaged over the last 3 annual reports. This changes existing DCF output; `--dcf-base profit` keeps the old base and `--dcf-base fcf` uses operating cash flow − all capex. The yearly net profit, D&A, capex, operating cash flow, owner earnings and FCF are listed for checking against the cash flow statement; DCF is marked not applicable with the reason when the base is negative or an item is missing.
+11. Add `--wacc treasury` to discount at the current 10-year government bond yield (ChinaBond for A shares, US Treasury for US stocks), showing the rate and its date; it falls back to the fixed 8% when the yield is unavailable, automatically lowers an unspecified default terminal growth rate to stay at least 1 point below the yield (rounded down to 0.1%, recorded in `terminal_growth_source`) when the yield is between 1% and 4%, and marks DCF not applicable when the yield is below 1% or an explicit terminal growth rate is within 1 point of the yield.
+12. Add a reverse DCF that solves the 5-year growth rate implied by the current price with the same base, terminal growth and discount rate, and explains when there is no solution between −50% and 100%.
+13. Show the cash base, its period, the discount rate source and the implied growth in the Desktop and `sec web` valuation DCF section, with selectors for the cash base and the discount rate source.
+14. Add `dcf_base` and `wacc_source` to the `get_valuation` AI/MCP tool and pass them from `sec valuation --explain` and Desktop; the tool result now includes the cash base, its period, the rate source and the implied growth, and the valuation explanation cache version is bumped to `valuation-explain-v2`.
+15. Read D&A for US stocks from the SEC XBRL cash flow statement (new `depreciation` line, also shown in US financial statements).
+16. Hong Kong stocks keep only the `profit` cash base and the fixed discount rate for now: unspecified cash base automatically falls back to `profit` with a note in `base_period` and `note`, while explicit `owner` or `fcf` marks DCF not applicable and explains why.
 
 ### v0.4.10
 

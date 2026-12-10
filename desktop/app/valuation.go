@@ -37,6 +37,17 @@ func parseValuationParams(r *http.Request) (valuation.DCFParams, error) {
 			return params, fmt.Errorf("%s须为数字", item.label)
 		}
 		*item.target = value
+		if item.name == "terminal" {
+			params.TerminalGrowthExplicit = true
+		}
+	}
+	// base 是现金基数口径，wacc_source=treasury 时按 10 年期国债收益率折现；留空时用默认值。
+	if text := strings.TrimSpace(r.URL.Query().Get("base")); text != "" {
+		params.Base = text
+		params.BaseExplicit = true
+	}
+	if text := strings.TrimSpace(r.URL.Query().Get("wacc_source")); text != "" {
+		params.WACCMode = text
 	}
 	return params, params.Validate()
 }

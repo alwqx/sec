@@ -64,7 +64,15 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 		foreign           string // 不估值的外国公司的原因，见 foreignReason
 		wg                sync.WaitGroup
 	)
-	wg.Add(4)
+	var inputs DCFInputs
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		// 国债收益率取不到时 DCF 回退为固定折现率，不影响其他估值。
+		if params.Treasury() {
+			loadTreasury(fetchCtx, marketUS, &inputs)
+		}
+	}()
 	go func() {
 		defer wg.Done()
 		factsErr = utils.Recover(fetchCtx, "valuation.loadUSFacts", func() error {
@@ -126,7 +134,7 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 	code, now := strings.ToUpper(exCode), time.Now()
 	// companyfacts 里最后一天没有可用的股数时（比如伯克希尔、Visa 只按类别申报），才逐份读取申报封面页：第一次较慢，之后读缓存。
 	if len(bars) == 0 || hasRecentShares(facts, bars[len(bars)-1].Date) {
-		return computeUS(code, industry, sic, facts, nil, nil, bars, current, params, now)
+		return computeUS(code, industry, sic, facts, nil, nil, bars, current, params, inputs, now)
 	}
 	since := now.AddDate(-usHistoryYears, -15, 0).Format(time.DateOnly)
 	covers, coverErr := client.CoverShares(ctx, company.CIK, since)
@@ -148,7 +156,7 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 			earningsMissing = true
 		}
 	}
-	result, err := computeUS(code, industry, sic, facts, covers.Points, earnings, bars, current, params, now)
+	result, err := computeUS(code, industry, sic, facts, covers.Points, earnings, bars, current, params, inputs, now)
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +531,8 @@ func detectSplits(bars []*sina.Bar, sources [][]sharePoint, current float64) []s
 // computeUS 用 XBRL 数据和日线构造估值序列，交给 Compute 计算分位、PEG、格雷厄姆数、DCF 和规则评估。
 // current 是新浪的当前股数，没有时为 0；covers 是申报封面页按类别列出的股数，earnings 是 10-K 利润表按类别列出的每股收益和稀释股数，
 // 没有读取时为 nil。
-func computeUS(code, industry, sic string, facts *edgar.Facts, covers []edgar.ClassShares, earnings []edgar.ClassEarnings, bars []*sina.Bar, current float64, params DCFParams, now time.Time) (*Result, error) {
+// in 是国债收益率，年报现金流由 computeUS 从 XBRL 整理。
+func computeUS(code, industry, sic string, facts *edgar.Facts, covers []edgar.ClassShares, earnings []edgar.ClassEarnings, bars []*sina.Bar, current float64, params DCFParams, in DCFInputs, now time.Time) (*Result, error) {
 	if len(bars) == 0 {
 		return nil, ErrNoData
 	}
@@ -665,7 +674,8 @@ func computeUS(code, industry, sic string, facts *edgar.Facts, covers []edgar.Cl
 		years = append(years, year)
 	}
 
-	result := Compute(points, reports, params)
+	in.CashFlows, in.CashFlowsNote = usCashFlows(annualIncome, annualCash), "SEC 数据中没有年报现金流量表"
+	result := ComputeWith(points, reports, params, in)
 	result.Code = code
 	result.Currency = "USD"
 	result.Disclaimer = "美股估值由 SEC XBRL 财务数据和新浪不复权日线计算：市值 = 收盘价 × 当时申报的流通股数（封面股数；只按类别申报时从申报封面页读取各类股数，按新浪的当前股数折算成所查这类股票；都没有时用季度稀释加权股数；拆股后按比例调整），PE、PS 用最近四个季度，PB 用最近一期股东权益，股息率用最近一个完整财年支付的现金股息，都只用当天之前已经申报的数值；报告期后来被重述时，历史估值也用重述后的数字。" + result.Disclaimer
@@ -736,4 +746,18 @@ func usDividends(years []DividendYear, latest *available, r *Result, yields []fl
 		d.History = buildHistory(yields, since, d.Yield)
 	}
 	return d, ""
+}
+
+// usCashFlows 整理最近 3 个财年的归母净利润、折旧摊销、资本支出和经营活动现金流，按财年降序。annualIncome 按报告期降序。
+func usCashFlows(annualIncome []edgar.Period, annualCash map[string]edgar.Period) []CashFlowYear {
+	years := []CashFlowYear{}
+	for _, p := range annualIncome {
+		if len(years) >= dcfAverageYears {
+			break
+		}
+		cash := annualCash[p.End].Values
+		years = append(years, CashFlowYear{Year: strconv.Itoa(p.FiscalYear), NetProfit: p.Values["net_income"],
+			DA: cash["depreciation"], Capex: cash["capex"], OCF: cash["operating_cash_flow"]})
+	}
+	return years
 }

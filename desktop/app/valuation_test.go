@@ -3,8 +3,10 @@ package app
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/alwqx/sec/valuation"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -12,6 +14,8 @@ import (
 func mockValuationUpstream(valuation, performance string) {
 	gock.New("https://datacenter-web.eastmoney.com").Get("/api/data/v1/get").MatchParam("reportName", "RPT_VALUEANALYSIS_DET").Reply(200).BodyString(valuation)
 	gock.New("https://datacenter-web.eastmoney.com").Get("/api/data/v1/get").MatchParam("reportName", "RPT_LICO_FN_CPD").Reply(200).BodyString(performance)
+	// 默认按所有者收益计算 DCF，会读取年报列表；没有年报时 DCF 说明原因，不再请求报表。
+	gock.New("https://emweb.securities.eastmoney.com").Get("/PC_HSF10/NewFinanceAnalysis/lrbDateAjaxNew").Reply(200).BodyString(`{"data":[]}`)
 }
 
 const (
@@ -55,9 +59,27 @@ func TestValuationUpstreamFailure(t *testing.T) {
 	require.Contains(t, rr.Body.String(), "估值数据获取失败")
 }
 
+func TestParseValuationParamsBaseAndTreasury(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/valuation?code=SH600036&base=fcf&wacc_source=treasury&terminal=2", nil)
+	params, err := parseValuationParams(r)
+	require.NoError(t, err)
+	require.Equal(t, valuation.BaseFCF, params.Base)
+	require.True(t, params.BaseExplicit)
+	require.True(t, params.TerminalGrowthExplicit)
+	require.True(t, params.Treasury())
+
+	params, err = parseValuationParams(httptest.NewRequest(http.MethodGet, "/api/v1/valuation?code=SH600036", nil))
+	require.NoError(t, err)
+	require.Equal(t, valuation.BaseOwner, params.Base, "默认按所有者收益")
+	require.False(t, params.BaseExplicit)
+	require.False(t, params.TerminalGrowthExplicit)
+	require.False(t, params.Treasury())
+}
+
 func TestValuationRejectsInvalidParams(t *testing.T) {
 	for _, query := range []string{
 		"code=HKHSI", "code=600036", "code=SH600036&wacc=abc", "code=SH600036&wacc=NaN", "code=SH600036&growth=NaN", "code=SH600036&wacc=3", "code=SH600036&wacc=0", "code=SH600036&growth=200", "code=SH600036&margin=95", "code=SH600036&terminal=7.5",
+		"code=SH600036&base=cash", "code=SH600036&wacc_source=bond",
 	} {
 		rr := macroRequest(t, "/api/v1/valuation?"+query)
 		require.Equal(t, http.StatusBadRequest, rr.Code, query)

@@ -22,52 +22,14 @@ import (
 )
 
 const (
-	dcfYears         = 5
-	dcfCashRatio     = 0.7
-	dcfDefaultGrowth = 5.0
-	dcfMaxAutoGrowth = 15.0 // 自动取值的上下限
-	growthYears      = 5
-	minGrowthSpan    = 2
+	growthYears   = 5
+	minGrowthSpan = 2
 	// 少于约一年的样本不足以判断估值高低。
 	minPercentileSamples = 250
 )
 
 // ErrNoData 表示没有这只证券的估值，通常是指数、基金或缺少财报的证券。
 var ErrNoData = errors.New("暂无估值数据（估值支持沪深北 A 股、港股和美股，不含指数和基金）")
-
-// DCFParams 是 DCF 参数，单位都是 %。Growth 为 nil 时自动取值，0 表示零增长。
-type DCFParams struct {
-	Growth         *float64 `json:"growth"`
-	TerminalGrowth float64  `json:"terminal_growth"`
-	WACC           float64  `json:"wacc"`
-	MarginOfSafety float64  `json:"margin_of_safety"`
-}
-
-// DefaultDCFParams 返回默认 DCF 参数。
-func DefaultDCFParams() DCFParams {
-	return DCFParams{TerminalGrowth: 3, WACC: 8, MarginOfSafety: 20}
-}
-
-// Validate 校验参数。
-func (p DCFParams) Validate() error {
-	growth := 0.0
-	if p.Growth != nil {
-		growth = *p.Growth
-	}
-	for _, check := range []struct {
-		name      string
-		value     float64
-		low, high float64
-	}{{"增长率", growth, -50, 100}, {"永续增长率", p.TerminalGrowth, -5, 20}, {"折现率", p.WACC, 1, 50}, {"安全边际", p.MarginOfSafety, 0, 90}} {
-		if math.IsNaN(check.value) || check.value < check.low || check.value > check.high {
-			return fmt.Errorf("%s须在 %g%% 至 %g%% 之间", check.name, check.low, check.high)
-		}
-	}
-	if p.WACC-p.TerminalGrowth < 1 {
-		return errors.New("折现率须比永续增长率至少高 1 个百分点")
-	}
-	return nil
-}
 
 // History 是估值倍数的历史分布，只统计大于 0 的交易日。
 type History struct {
@@ -121,24 +83,6 @@ type Signal struct {
 	Name  string `json:"name"`
 	Level string `json:"level"`
 	Rule  string `json:"rule"`
-}
-
-// DCF 是折现结果，Params.Growth 是实际使用的增长率。不适用时只有 Note 和 Params。
-type DCF struct {
-	Applicable   bool      `json:"applicable"`
-	Note         string    `json:"note"`
-	Warning      string    `json:"warning"`
-	Params       DCFParams `json:"params"`
-	GrowthSource string    `json:"growth_source"`
-	// 以下数值在 DCF 不适用时为 nil；Upside 在没有收盘价时也为 nil。
-	BaseCash      *float64 `json:"base_cash"`
-	GrowthPV      *float64 `json:"growth_pv"`
-	TerminalPV    *float64 `json:"terminal_pv"`
-	TerminalShare *float64 `json:"terminal_share"` // 终值现值占比，单位 %
-	Value         *float64 `json:"value"`
-	PerShare      *float64 `json:"per_share"`
-	FairPrice     *float64 `json:"fair_price"`
-	Upside        *float64 `json:"upside"` // 单位 %
 }
 
 // Result 是一只证券的完整估值。无法计算的指标为 nil，不用 0 表示。
@@ -205,9 +149,17 @@ func Analyze(ctx context.Context, exCode string, params DCFParams) (*Result, err
 		err2    error
 		err3    error
 		err4    error
+		inputs  DCFInputs
 		wg      sync.WaitGroup
 	)
-	wg.Add(4)
+	wg.Add(5)
+	// 国债收益率只在需要时读取，失败时 DCF 回退为固定折现率，不影响其他估值。
+	go func() {
+		defer wg.Done()
+		if params.Treasury() {
+			loadTreasury(ctx, marketCN, &inputs)
+		}
+	}()
 	go func() {
 		defer wg.Done()
 		err1 = utils.Recover(ctx, "eastmoney.GetValuationHistory", func() error {
@@ -260,7 +212,26 @@ func Analyze(ctx context.Context, exCode string, params DCFParams) (*Result, err
 	if len(points) == 0 {
 		return nil, ErrNoData
 	}
-	result := Compute(points, reports, params)
+	// 年报现金流量表的格式由行业决定，拿到估值的行业后再读取，和同行业估值同时请求；失败时 DCF 说明原因，不影响其他估值。
+	latest := points[len(points)-1]
+	var (
+		rows     []*eastmoney.PeerValuation
+		peersErr error
+		cashWait sync.WaitGroup
+	)
+	if params.CashBase() != BaseProfit {
+		cashWait.Add(1)
+		go func() {
+			defer cashWait.Done()
+			cash := loadAShareCashFlows(ctx, exCode, eastmoney.CompanyTypeOfBoard(latest.Board))
+			inputs.CashFlows, inputs.CashFlowsNote = cash.CashFlows, cash.CashFlowsNote
+		}()
+	}
+	if latest.BoardCode != "" {
+		rows, peersErr = eastmoney.GetBoardValuations(ctx, latest.BoardCode, latest.Date)
+	}
+	cashWait.Wait()
+	result := ComputeWith(points, reports, params, inputs)
 	result.Code = strings.ToUpper(exCode)
 	// 分红和同行业对比是附加信息，失败时不影响其他结果，但要说明规则汇总少了对应的规则。
 	if err3 != nil {
@@ -274,22 +245,22 @@ func Analyze(ctx context.Context, exCode string, params DCFParams) (*Result, err
 		}
 		applyDividends(result, points, plans, check, checked)
 	}
-	var rows []*eastmoney.PeerValuation
-	if latest := points[len(points)-1]; latest.BoardCode != "" {
-		var err error
-		rows, err = eastmoney.GetBoardValuations(ctx, latest.BoardCode, latest.Date)
-		if err != nil {
-			slog.WarnContext(ctx, "获取同行业估值失败", "code", exCode, "error", err)
-			result.PeersNote = "同行业数据获取失败，规则汇总未计入行业规则"
-			return result, nil
-		}
+	if peersErr != nil {
+		slog.WarnContext(ctx, "获取同行业估值失败", "code", exCode, "error", peersErr)
+		result.PeersNote = "同行业数据获取失败，规则汇总未计入行业规则"
+		return result, nil
 	}
 	applyPeers(result, rows)
 	return result, nil
 }
 
-// Compute 根据按日期升序的估值和按报告期降序的业绩报表计算估值。points 不能为空。
+// Compute 根据按日期升序的估值和按报告期降序的业绩报表计算估值，没有年报现金流和国债收益率。points 不能为空。
 func Compute(points []*eastmoney.ValuationPoint, reports []*eastmoney.PerformanceReport, params DCFParams) *Result {
+	return ComputeWith(points, reports, params, DCFInputs{})
+}
+
+// ComputeWith 和 Compute 相同，in 是 DCF 用到的年报现金流和国债收益率。
+func ComputeWith(points []*eastmoney.ValuationPoint, reports []*eastmoney.PerformanceReport, params DCFParams, in DCFInputs) *Result {
 	latest := points[len(points)-1]
 	r := &Result{Currency: "CNY", Name: latest.Name, Industry: latest.Board, TradeDate: latest.Date, Price: latest.Close, MarketCap: latest.MarketCap, Shares: latest.Shares,
 		Annuals: []Annual{}, Disclaimer: "估值结果由规则和假设机械计算，不构成投资建议。"}
@@ -333,7 +304,7 @@ func Compute(points []*eastmoney.ValuationPoint, reports []*eastmoney.Performanc
 			r.GrahamMargin = ptr((*r.Graham/r.Price - 1) * 100)
 		}
 	}
-	r.DCF = computeDCF(r, params)
+	r.DCF = computeDCF(r, params, in)
 	r.Signals = computeSignals(r)
 	r.Assessment = assess(r.Signals)
 	return r
@@ -430,62 +401,6 @@ func computeGrowth(annuals []Annual) Growth {
 	}
 	growth.Rate = ptr((math.Pow(*latest.Profit / *base.Profit, 1/float64(span)) - 1) * 100)
 	return growth
-}
-
-// financialBoards 是净利润不能近似现金流的行业。
-var financialBoards = []string{"银行", "保险", "证券", "多元金融", "金融业"}
-
-// computeDCF 是两阶段股权现金流折现：现金流近似为净利润的 70%，折现结果直接视为股权价值，不再扣净负债。
-func computeDCF(r *Result, params DCFParams) DCF {
-	dcf := DCF{Params: params}
-	for _, board := range financialBoards {
-		if strings.Contains(r.Industry, board) {
-			dcf.Warning = "金融行业的利润不能近似为可分配现金流，DCF 结果参考价值很低。"
-		}
-	}
-	if r.ProfitTTM == nil || *r.ProfitTTM <= 0 {
-		dcf.Note = "最近四个季度亏损或利润不可用，DCF 不适用"
-		return dcf
-	}
-	if r.Shares <= 0 {
-		dcf.Note = "总股本不可用，无法计算每股价值"
-		return dcf
-	}
-	growth := dcfDefaultGrowth
-	if dcf.Params.Growth != nil {
-		growth = *dcf.Params.Growth
-		dcf.GrowthSource = "手动输入"
-	} else if rate := r.Growth.Rate; rate != nil {
-		growth = math.Max(-dcfMaxAutoGrowth, math.Min(*rate, dcfMaxAutoGrowth))
-		dcf.GrowthSource = fmt.Sprintf("%s–%s 年净利润 CAGR %.1f%%", r.Growth.FromYear, r.Growth.ToYear, *rate)
-		if math.Abs(*rate) > dcfMaxAutoGrowth {
-			dcf.GrowthSource += fmt.Sprintf("，自动取值限制在 ±%g%%", dcfMaxAutoGrowth)
-		}
-	} else {
-		dcf.GrowthSource = fmt.Sprintf("没有可用的历史增长率，使用默认 %g%%", dcfDefaultGrowth)
-	}
-	dcf.Params.Growth = ptr(growth)
-	wacc := dcf.Params.WACC / 100
-	cash := *r.ProfitTTM * dcfCashRatio
-	dcf.BaseCash = ptr(cash)
-	growthPV := 0.0
-	for year := 1; year <= dcfYears; year++ {
-		cash *= 1 + growth/100
-		growthPV += cash / math.Pow(1+wacc, float64(year))
-	}
-	terminal := cash * (1 + dcf.Params.TerminalGrowth/100) / (wacc - dcf.Params.TerminalGrowth/100)
-	terminalPV := terminal / math.Pow(1+wacc, dcfYears)
-	value := growthPV + terminalPV
-	perShare := value / r.Shares
-	fairPrice := perShare * (1 - dcf.Params.MarginOfSafety/100)
-	dcf.GrowthPV, dcf.TerminalPV, dcf.Value = ptr(growthPV), ptr(terminalPV), ptr(value)
-	dcf.TerminalShare = ptr(terminalPV / value * 100)
-	dcf.PerShare, dcf.FairPrice = ptr(perShare), ptr(fairPrice)
-	dcf.Applicable = true
-	if r.Price > 0 {
-		dcf.Upside = ptr((fairPrice/r.Price - 1) * 100)
-	}
-	return dcf
 }
 
 // percentileBands 说明 percentileLevel 的区间。

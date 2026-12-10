@@ -7,6 +7,8 @@ export interface ValuationExplanationInput {
   terminal_growth?: number
   wacc?: number
   margin_of_safety?: number
+  dcf_base?: string
+  wacc_source?: string
 }
 
 // 只发送已应用的 DCF 参数；留空时省略，0 保留，与 CLI 共用参数及缓存键。
@@ -19,6 +21,9 @@ export function explanationInput(code: string, profile: string, params: Record<s
     if (!Number.isFinite(value)) throw new Error('DCF 参数须为有效数字，请重新应用参数')
     input[key] = value
   }
+  // 现金基数和折现率来源是选项，留空时用默认值（所有者收益、固定折现率）。
+  if (params.base) input.dcf_base = params.base
+  if (params.wacc_source) input.wacc_source = params.wacc_source
   return input
 }
 

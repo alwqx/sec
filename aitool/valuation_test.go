@@ -71,6 +71,8 @@ func TestValuation(t *testing.T) {
 	require.Equal(t, 10.0, got.WACC, "参数传给估值计算")
 	require.Equal(t, 5.0, *got.Growth)
 	require.Equal(t, 3.0, got.TerminalGrowth, "没传的用默认值")
+	require.False(t, got.BaseExplicit)
+	require.False(t, got.TerminalGrowthExplicit)
 
 	require.Equal(t, "get_valuation", result.Tool)
 	require.Equal(t, "东方财富估值与业绩报表", result.Source)
@@ -100,6 +102,7 @@ func TestValuationResultNotes(t *testing.T) {
 	r.SharesNote, r.PeersNote = "股数按类别折算", "美股暂无同行业对比，规则汇总未计入行业规则"
 	r.PB.History.Short, r.PB.History.Samples = true, 120
 	r.DCF.Applicable, r.DCF.Warning = true, "终值占比过高"
+	r.DCF.TerminalGrowthSource = "国债收益率 1.54% 低于默认 3% + 1 个百分点，自动下调"
 	r.Dividends = &valuation.Dividends{Mismatches: []valuation.DividendMismatch{{ExDate: "2025-07-01", Sina: 1}}}
 	r.Currency, r.Name = "USD", "Test Inc."
 
@@ -107,8 +110,9 @@ func TestValuationResultNotes(t *testing.T) {
 	data := result.Data.(*valuationData)
 	require.Equal(t, "Test Inc.", data.Name, "新浪没有名称时用估值数据里的")
 	require.Equal(t, "SEC EDGAR XBRL 与新浪美股日线", result.Source)
+	require.Equal(t, r.DCF.TerminalGrowthSource, data.DCF.TerminalGrowthSource)
 	notes := strings.Join(result.Notes, "\n")
-	for _, want := range []string{"亿美元", "股数按类别折算", "美股暂无同行业对比", "终值占比过高", "PB 历史样本只有 120 个交易日，不计算分位和历史区间", "1 次分红和新浪的记录不一致", "不是目标价"} {
+	for _, want := range []string{"亿美元", "股数按类别折算", "美股暂无同行业对比", "终值占比过高", "永续增长率：国债收益率 1.54%", "PB 历史样本只有 120 个交易日，不计算分位和历史区间", "1 次分红和新浪的记录不一致", "不是目标价"} {
 		require.Contains(t, notes, want)
 	}
 	require.NotContains(t, notes, "未能和新浪的分红记录核对", "美股不和新浪核对")
