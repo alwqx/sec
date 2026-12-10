@@ -37,8 +37,8 @@ func TestMacroCatalog(t *testing.T) {
 		} `json:"indicators"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &catalog))
-	require.Len(t, catalog.Categories, 10)
-	require.Len(t, catalog.Indicators, 61)
+	require.Len(t, catalog.Categories, 11)
+	require.Len(t, catalog.Indicators, 63)
 }
 
 func TestMacroData(t *testing.T) {

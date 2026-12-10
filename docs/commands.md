@@ -2,7 +2,7 @@
 
 本文按功能列出 `sec` 的取数命令及其在 Desktop 中的位置。“规划”表示 Desktop 尚未提供，表中位置是后续开发的目标。指标的频率、字段和官方来源见[宏观指标一览](macro-coverage.md)。
 
-一共 90 个取数命令：个股 14 个、公告 3 个（含美股 SEC 申报）、IPO 4 个、宏观 61 个、汇率 6 个、贵金属 1 个、大宗商品 1 个、美债 2 个。`strategy` 基于已有行情计算，`upgrade`、`config` 和 `watch add/remove` 不取数，`mcp` 是给 AI agent 调用工具的 server（见 [sec mcp](mcp.md)），`ask` 用配置的模型调用同样的工具回答问题（见 [AI/LLM 接入设计](ai.md#已实现sec-ask)），`web` 在浏览器中提供和 Desktop 一样的工作台（见 [sec web](web.md)），都不计入。
+一共 92 个取数命令：个股 14 个、公告 3 个（含美股 SEC 申报）、IPO 4 个、宏观 63 个、汇率 6 个、贵金属 1 个、大宗商品 1 个、美债 2 个。`strategy` 基于已有行情计算，`upgrade`、`config` 和 `watch add/remove` 不取数，`mcp` 是给 AI agent 调用工具的 server（见 [sec mcp](mcp.md)），`ask` 用配置的模型调用同样的工具回答问题（见 [AI/LLM 接入设计](ai.md#已实现sec-ask)），`web` 在浏览器中提供和 Desktop 一样的工作台（见 [sec web](web.md)），都不计入。
 
 ## 脚本调用
 
@@ -116,6 +116,7 @@ SEC 要求自动程序在 User-Agent 里提供联系邮箱，否则返回 403，
 | 利率与收益率 | `lpr`、`reverse-repo`、`reverse-repo-history`、`rrr`、`treasury` | `target-rate`、`effr`、`treasury`                                                                             |
 | 财政与国债   | `fiscal`                                                         | `fiscal`、`debt`、`debt-cash`、`auctions`                                                                     |
 | 对外贸易     | `trade`、`services-trade`                                        | `trade`、`real-trade`                                                                                         |
+| 股票市场     | `market-cap-gdp`                                                 | `market-cap-gdp`                                                                                              |
 
 一个页面可以对应多个命令，不必一个命令一个菜单项。例如 `cpi` 和 `core-cpi` 可在同一页切换；`reverse-repo` 和 `reverse-repo-history` 是不同机制下的两段数据，可放在同一页，但不拼接成一条序列。
 

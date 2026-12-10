@@ -10,7 +10,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/alwqx/sec/provider/cnexchange"
 	"github.com/alwqx/sec/provider/federalreserve"
+	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/pbc"
 	"github.com/spf13/cobra"
 )
@@ -58,7 +60,7 @@ type Indicator struct {
 
 var categories = []Category{
 	{"growth", "增长与产出"}, {"prices", "价格"}, {"labor", "就业"}, {"consumption", "消费与收入"}, {"investment", "投资与房地产"},
-	{"business", "企业"}, {"money", "货币与信贷"}, {"rates", "利率与收益率"}, {"fiscal", "财政与国债"}, {"trade", "对外贸易"},
+	{"business", "企业"}, {"money", "货币与信贷"}, {"rates", "利率与收益率"}, {"fiscal", "财政与国债"}, {"trade", "对外贸易"}, {"market", "股票市场"},
 }
 
 var sectorOption = Option{"sector", "部门", []OptionValue{{"total", "工业总量"}, {"manufacturing", "制造业"}}}
@@ -90,6 +92,7 @@ var indicators = []Indicator{
 	{"cn", "fiscal", "财政收支", "fiscal", "month", []Option{{"budget", "预算", []OptionValue{{"all", "全部"}, {"general", "一般公共预算"}, {"fund", "政府性基金"}}}}, "", "", "201501", 0},
 	{"cn", "trade", "货物贸易", "trade", "month", []Option{{"partners-currency", "伙伴币种", []OptionValue{{"usd", "美元"}, {"cny", "人民币"}}}}, "", "", "201501", 0},
 	{"cn", "services-trade", "服务贸易", "trade", "month", nil, "", "", "201601", 0},
+	{"cn", "market-cap-gdp", "股票总市值/GDP", "market", "month", nil, "", "", cnexchange.EarliestMonth, 0},
 
 	{"us", "gdp", "实际GDP", "growth", "quarter", nil, "", "", "1947Q1", 0},
 	{"us", "industrial-production", "工业生产", "growth", "month", []Option{sectorOption}, "", "", "197201", 0},
@@ -127,6 +130,7 @@ var indicators = []Indicator{
 	{"us", "auctions", "国债拍卖", "fiscal", "date", []Option{{"date-basis", "日期口径", []OptionValue{{"issue", "发行日"}, {"auction", "拍卖日"}}}}, "", "", "19980727", 0},
 	{"us", "trade", "名义进出口", "trade", "month", []Option{tradeComponentOption}, "", "", "199201", 0},
 	{"us", "real-trade", "实际进出口", "trade", "quarter", []Option{tradeComponentOption}, "", "", "1947Q1", 0},
+	{"us", "market-cap-gdp", "非金融企业股票市值/GDP", "market", "quarter", nil, "", "", fred.EquityGDPEarliest, 0},
 }
 
 // Categories 返回全部主题分类。

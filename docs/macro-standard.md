@@ -28,6 +28,8 @@ sec macro us participation --begin 202501 --end 202609 --standard-json
 sec macro us earnings --begin 202501 --end 202609 --standard-json
 sec macro us weekly-hours --begin 202501 --end 202609 --standard-json
 sec macro us fiscal --begin 202609 --end 202610 --standard-json
+sec macro cn market-cap-gdp --begin 202601 --end 202611 --standard-json
+sec macro us market-cap-gdp --begin 2025Q1 --end 2026Q2 --standard-json
 sec macro us corporate-profits --begin 2025Q1 --end 2026Q2 --standard-json
 sec macro us business-inventories --begin 202501 --end 202608 --standard-json
 sec macro us new-orders --begin 202501 --end 202608 --standard-json
@@ -96,7 +98,7 @@ sec macro us treasury --begin 20260901 --end 20260930 --standard-json
 
 ### 逐序列来源、发布机构与版权使用条件
 
-Desktop 宏观接口（`/api/v1/macro/data`）在返回前端前会删除体积较大的 `original` 字段；AI 工具 `get_macro_series` 也按筛选后的 `series` 输出精简视图。全部 61 个已迁移指标（25 个 `macro cn`、36 个 `macro us`）均在 `series` 层携带规范化的 `publisher`、`distributor`、`source_url` 与 `copyright`，不再依赖 `original` 或仅靠抓取 URL 域名做粗粒度推断：
+Desktop 宏观接口（`/api/v1/macro/data`）在返回前端前会删除体积较大的 `original` 字段；AI 工具 `get_macro_series` 也按筛选后的 `series` 输出精简视图。全部 63 个已迁移指标（26 个 `macro cn`、37 个 `macro us`）均在 `series` 层携带规范化的 `publisher`、`distributor`、`source_url` 与 `copyright`，不再依赖 `original` 或仅靠抓取 URL 域名做粗粒度推断：
 
 - **FRED 分发与上游编制机构分离**：所有经 FRED 抓取的美国序列均设 `distributor="圣路易斯联储 FRED"`，并在 `publisher` 与 `source_url` 中分别保留真实上游机构及官方说明页（BEA、U.S. Census Bureau、HUD、DOL/ETA、美联储委员会、美国财政部财政服务局、FHFA、NAR）。其中联邦政府及 FHFA 序列标注 `Public Domain: Citation Requested`；NAR 成屋销售（`us.housing.existing-sales.*`）保留专有版权声明 `Copyright, 2016, National Association of Realtors. FRED: Reprinted with permission. Copyrighted: Citation Required.`，衍生增速序列同样继承该声明。
 - **BLS、纽约联储与美联储／财政部直连条款**：BLS 直连序列（CPI、核心 CPI、非农、失业率、参与率、时薪、工时）按 BLS Public Data API 服务条款附带 `BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.` 声明；纽约联储 EFFR 保留 `© Federal Reserve Bank of New York. Content from the New York Fed subject to the Terms of Use at newyorkfed.org.`；美联储委员会目标利率、财政部 Fiscal Data（DTS 记账／现金与国债拍卖）及美债平价收益率曲线均为美国联邦政府公有领域数据（`Public Domain: Citation Requested`）。
@@ -438,6 +440,23 @@ DTS的类别和细项在不同时期写法不同（如 `Table IIIA` 和 `Table I
 
 `treasury` 输出 `us.treasury.<tenor>.yield`，`tenor` 是 `1m`、`3m`、`6m`、`1y`、`2y`、`3y`、`5y`、`7y`、`10y`、`20y`、`30y`，`measure=par_yield`，单位 `percent`，`period` 是记录日。这是财政部的平价收益率，与中债的到期收益率不是同一口径，不直接比较。期限未公布时是 `source_value_missing`，如 2003 年的 `30y`；真实 0% 保留为值，无记录的日期不补行。各可用期限在 `raw_value` 中保留财政部 XML 原文数字字符串，缺失期限 `raw_value` 为 null；官方新增的 1.5 个月、2 个月、4 个月期限未导出。`original` 只含日期和各期限收益率，缺失期限为 `null`。原始年度 Atom XML 尽力而为地原子缓存于 `~/.sec/cache/bond/`（历史已封账年度且次年1月8日后抓取的缓存有效期30天，当年6小时；缓存写入失败时仅告警并继续返回结果），支持 `--refresh` 与 `--no-cache`，`source` 与 `fetched_at` 分别记录对应年度 XML 的实际请求地址与真实抓取时间。任一查询年度抓取失败、返回无法解析的记录或数值、或已过去的年度没有记录时直接报错，不静默跳过失败年度输出残缺结果。
 
+### 股票总市值/GDP：分子、分母和比值
+
+`market-cap-gdp` 输出三条序列，计算口径见 [股票总市值/GDP](market-cap-gdp.md)：
+
+| 序列 | `measure` | 单位 | 说明 |
+| --- | --- | --- | --- |
+| `cn.market-cap-gdp.market_cap` | `level` | `CNY_100_million` | 上交所与深交所月末股票总市值之和，`period_basis=month-end`，`derived`（两家交易所相加），`as_of_date` 是月末最后一个交易日 |
+| `cn.market-cap-gdp.gdp_ttm` | `trailing_four_quarter_sum` | `CNY_100_million` | 截至 `as_of_date` 已公布的最近四季现价 GDP 当季值之和，`period_basis=trailing-four-quarters`，`inputs` 列出四个季度 |
+| `cn.market-cap-gdp.ratio_percent` | `ratio_percent` | `percent` | 总市值 ÷ 分母 × 100，`inputs` 第一项是分子（`period` 为市值日期），其后是四个季度；`note` 写明分母窗口 |
+| `us.market-cap-gdp.market_cap` | `level` | `USD_billion` | Z.1 非金融企业公司股票市值（NCBEILQ027S，百万美元 ÷ 1000），`period_basis=quarter-end`，`official` |
+| `us.market-cap-gdp.gdp_ttm` | `trailing_four_quarter_average` | `USD_billion` | 同一季度及之前三季名义 GDP 季调折年率的均值，`annualized=true` |
+| `us.market-cap-gdp.ratio_percent` | `ratio_percent` | `percent` | 市值 ÷ 分母 × 100 |
+
+中国是月度数据集，美国是季度数据集。比值序列的 `numerator`、`denominator` 写明两边口径，`coverage` 写明对齐规则。分子缺失时比值为 `current_value_missing`，四个季度不全时分母为 `calculation_unavailable`、比值为 `baseline_missing`，不用部分合计或单个交易所的数值代替。GDP、Z.1 都是当前可见修订值（`data_version=current_visible_revision`）。
+
+**不可用于严格的 point-in-time 回测**：国家统计局每年核实、经济普查后修订会覆盖历史季度，历史月份的分母不一定是当时可知的数值。中国的分母窗口和三条序列的 `published_date` 都按惯例推定（季度 GDP 视为季后首月 25 日可得，`published_date_status=convention`），不是官方逐期公布日；中国观测的 `note` 重复这一提示。美国公布日为 `unknown`，不参与按公布日的对齐。
+
 ### 中国价格：相对指数和涨跌幅
 
 `cpi`、`core-cpi`、`ppi` 各输出四条序列：`cn.<indicator>.yoy_index`、`mom_index` 是官方相对指数，单位 `index`，`index_base` 分别是 `上年同月=100`、`上月=100`；`yoy_percent`、`mom_percent` 是“指数减100”的涨跌幅，单位 `percent`，标记 `derived`，`inputs` 保留所用指数。
@@ -537,7 +556,7 @@ sec macro compare --json
 
 ### 观测公布日
 
-`published_date` 是观测当前数值可被公众获得的日期（YYYY-MM-DD，发布机构所在时区）。它是跨资产按公布日对齐的前提，所以每条观测都带 `published_date_status`，说明日期从何而来；拿不到可靠日期时不估算，标记为未知并写明原因。全部 61 个目录指标在 `macrodata.CatalogPublicationPolicy` 中显式配置规则，缺规则时测试失败。
+`published_date` 是观测当前数值可被公众获得的日期（YYYY-MM-DD，发布机构所在时区）。它是跨资产按公布日对齐的前提，所以每条观测都带 `published_date_status`，说明日期从何而来；拿不到可靠日期时不估算，标记为未知并写明原因。全部 63 个目录指标在 `macrodata.CatalogPublicationPolicy` 中显式配置规则，缺规则时测试失败。
 
 | `published_date_status` | 含义 | `published_date` | `published_date_note` |
 | --- | --- | --- | --- |
@@ -556,12 +575,14 @@ sec macro compare --json
 | CN 货物贸易、服务贸易 | 商务部或海关发布日期；接口没有日期的期次为 `unknown` |
 | CN 国家统计局指标（GDP、工业、PMI、价格、失业率、社零、居民收支、投资、房地产、工业企业） | 有新闻发布稿的期次（工业季调环比、固定资产投资）取发布稿时间（`reported`）；数据库数值没有逐期发布日期，按国家统计局发布日历补：价格（CPI、核心 CPI、PPI）、采购经理指数和全国城镇调查失业率公布后不修订，逐期取发布日；其余只给最新一期（见「官方发布日历」），其他期次为 `unknown`。分年龄组失业率（曾在发布会后数日单独发布）和 GDP 不变价当季值、累计值（发布会公布增速与现价绝对额，不变价绝对额的入库时间不确定）不挂日历，为 `unknown` |
 | CN 中债国债收益率；US 美债平价收益率 | 估值日当日收盘后发布，公布日取所属日（`convention`） |
+| CN 股票总市值/GDP | 交易所在交易日收盘后公布市场统计，三条序列的公布日都取 `as_of_date`（月末最后一个交易日，`convention`，可得时点按北京时间当日结束计）；分母只取该日前已公布的季度（季后首月 25 日起视为已公布），所以比值在该日收盘后可得。未取得交易日时为 `unknown` |
 | US EFFR | 纽约联储在下一营业日美东 9:00 左右发布；公布日取查询结果中的下一所属日（`convention`）。窗口内最后一天无法确定，为 `unknown`：最新一期待下一营业日数据发布后可确定，历史窗口可扩大 `--end` |
 | US DTS 记账、现金发行与赎回 | 下一营业日美东 16:00 发布；同 EFFR，取下一记录日（`convention`），最后一天为 `unknown` |
 | US 国债拍卖 | 拍卖结果在拍卖日公布，取关联拍卖事件的拍卖日（`convention`）；发行规模在更早的公告日已公布，取拍卖日偏保守 |
 | US 非农首次、第二次、第三次公布值 | 发布档案只保留数值；第 N 次公布值取该期第 N 次就业形势发布的日期（`reported`） |
 | US BLS 直连序列 | CPI、核心 CPI 未季调指数及同比公布后不修订，逐期取 BLS 发布日；季调指数、非农、时薪、工时、失业率、参与率只给最新一期 |
 | US 经 FRED 分发的 BEA、Census、美联储序列 | GDP 及其分项、实际进出口、企业利润、PCE 价格、实际 PCE、实际可支配收入、货物和服务贸易、新屋开工、新屋销售、工业生产与产能利用率只给最新一期；其余（货币、银行信贷、贷款标准、偿债比率、成屋销售、房价、初请与续请失业金、财政收支、企业库存、制造业新订单，以及在 NRC 之后另有修订发布的建筑许可）没有接入发布日历，为 `unknown` |
+| US 股票市值/GDP | Z.1 与名义 GDP 经 FRED 分发，没有逐期公布日期，为 `unknown`；Z.1 通常在季后约 10 周发布，不估算 |
 
 口径说明：
 
@@ -602,10 +623,10 @@ sec macro compare --json
 
 `original` 是适配前的完整 provider JSON 结果，保留原统计注释、方法变化、基期和来源字段。它**不是上游 HTTP 原始响应**；原始 HTML/CSV 的缓存策略仍由 provider 管理。新增适配不会改写原 provider 结果。
 
-网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 61 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，人民银行住户存款官方同比只在季末月份公布、按季末后 60 天判断，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
+网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 63 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，人民银行住户存款官方同比只在季末月份公布、按季末后 60 天判断，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
 
 ## 覆盖与后续迁移
 
-全部 61 个宏观指标（25 个 `macro cn`、36 个 `macro us`）均已接入 `--standard-json`、本地缓存（`--refresh` / `--no-cache`）、目录 `EarliestBegin` 边界声明、数据过期判定（`stale`）及结构化统计断点标记（`base_period_note` / `breaks` / `break_note`），并在 Desktop 宏观页完整展示统计口径、过期提示与断点说明。TODO 中完整历史 `as_of` vintage 回测与中美跨国并排可比口径仍按计划保留在后续阶段推进。
+全部 63 个宏观指标（26 个 `macro cn`、37 个 `macro us`）均已接入 `--standard-json`、本地缓存（`--refresh` / `--no-cache`）、目录 `EarliestBegin` 边界声明、数据过期判定（`stale`）及结构化统计断点标记（`base_period_note` / `breaks` / `break_note`），并在 Desktop 宏观页完整展示统计口径、过期提示与断点说明。TODO 中完整历史 `as_of` vintage 回测与中美跨国并排可比口径仍按计划保留在后续阶段推进。
 
 测试覆盖真实离线样本、旧输出回归、官方值／计算值、M1口径边界、房地产范围变化、累计所属期、1—2月合并、零与缺失、严格基期、空结果、元数据空值、重复月份、非法范围、非有限值、上游错误、取消及输出写入失败。

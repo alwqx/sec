@@ -43,6 +43,7 @@ const measureLabels: Record<string, string> = {
   previous_month_change: '较上月变化', previous_observation_change: '较前次变化', adjustment_change: '调整幅度', four_week_average: '四周均值', monthly_flow_derived: '当月增量（差额近似）', reported_level: '报告值', reported_yoy_percent: '报告同比', ytd_real_yoy_percent: '累计实际同比', ytd_yoy_index: '累计同比指数',
   receipts: '收入', outlays: '支出', surplus_or_deficit: '盈余/赤字', deficit_positive: '赤字（正数）', fytd_receipts: '财年累计收入', fytd_outlays: '财年累计支出', fytd_surplus_or_deficit: '财年累计盈余/赤字', fytd_deficit_positive: '财年累计赤字（正数）',
   issues_total: '发行合计', redemptions_total: '赎回合计', net_recorded_issuance: '净记账发行', awarded_rate: '中标利率', offering: '发行额', price_per_100: '百元面值价格', total_accepted: '总中标', competitive_accepted: '竞争性中标', noncompetitive_accepted: '非竞争性中标', soma_accepted: 'SOMA', fima_noncompetitive_accepted: 'FIMA非竞争性', direct_bidder_accepted: '直接投标人', indirect_bidder_accepted: '间接投标人', primary_dealer_accepted: '一级交易商',
+  ratio_percent: '总市值/GDP', trailing_four_quarter_sum: '近四季合计', trailing_four_quarter_average: '近四季均值',
 }
 const unitLabels: Record<string, string> = {
   percent: '%', percentage_points: '百分点', basis_points: '基点', index: '指数', CNY_100_million: '亿元', USD_100_million: '亿美元',

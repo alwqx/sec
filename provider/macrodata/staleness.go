@@ -7,7 +7,7 @@ import (
 )
 
 // StalenessPolicy 显式声明一个宏观指标的发布频率、常规发布滞后窗口（天）、第四季度特殊滞后及豁免标记。
-// 所有 61 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
+// 所有 63 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
 type StalenessPolicy struct {
 	Frequency       string
 	LagDays         int
@@ -19,7 +19,7 @@ type StalenessPolicy struct {
 }
 
 var indicatorStalenessPolicies = map[string]StalenessPolicy{
-	// CN（25 个目录指标及其细分 Series.Indicator）
+	// CN（26 个目录指标及其细分 Series.Indicator）
 	"cn:gdp":                  {Frequency: "quarterly", LagDays: 35},
 	"cn:industrial":           {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
 	"cn:pmi":                  {Frequency: "monthly", LagDays: 7},
@@ -48,8 +48,10 @@ var indicatorStalenessPolicies = map[string]StalenessPolicy{
 	"cn:trade":                {Frequency: "monthly", LagDays: 30},
 	"cn:goods-trade":          {Frequency: "monthly", LagDays: 30},
 	"cn:services-trade":       {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
+	// 月末总市值在月末交易日收盘后即可得，留出节假日顺延的余量。
+	"cn:market-cap-gdp": {Frequency: "monthly", LagDays: 10},
 
-	// US（36 个目录指标及其细分 Series.Indicator）
+	// US（37 个目录指标及其细分 Series.Indicator）
 	"us:gdp":                   {Frequency: "quarterly", LagDays: 45},
 	"us:industrial-production": {Frequency: "monthly", LagDays: 28},
 	"us:capacity-utilization":  {Frequency: "monthly", LagDays: 28},
@@ -99,9 +101,11 @@ var indicatorStalenessPolicies = map[string]StalenessPolicy{
 	"us:real-exports":          {Frequency: "quarterly", LagDays: 45},
 	"us:real-imports":          {Frequency: "quarterly", LagDays: 45},
 	"us:real-net-exports":      {Frequency: "quarterly", LagDays: 45},
+	// Z.1 金融账户在季后约 10 周发布（第四季度在次年 3 月中旬前后）。
+	"us:market-cap-gdp": {Frequency: "quarterly", LagDays: 80},
 }
 
-// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 61 个指标均已配置。
+// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 63 个指标均已配置。
 func CatalogStalenessPolicy(region, command string) (StalenessPolicy, bool) {
 	key := strings.ToLower(strings.TrimSpace(region)) + ":" + strings.ToLower(strings.TrimSpace(command))
 	policy, ok := indicatorStalenessPolicies[key]

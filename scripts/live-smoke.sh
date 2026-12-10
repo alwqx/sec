@@ -54,12 +54,12 @@ commands=(
 for m in capacity-utilization gdp industrial-production core-cpi core-pce cpi pce continued-claims earnings \
 	initial-claims participation payrolls unemployment weekly-hours real-income real-pce equipment-investment \
 	house-price housing housing-starts business-inventories corporate-profits new-orders bank-credit debt-service \
-	lending-standards money effr target-rate treasury auctions debt debt-cash fiscal real-trade trade; do
+	lending-standards money effr target-rate treasury auctions debt debt-cash fiscal real-trade trade market-cap-gdp; do
 	commands+=("macro us $m --json")
 done
 for m in gdp industrial nonmanufacturing-pmi pmi core-cpi cpi ppi unemployment household retail investment \
 	property enterprise deposits financing loans money lpr reverse-repo reverse-repo-history rrr treasury fiscal \
-	services-trade trade; do
+	services-trade trade market-cap-gdp; do
 	commands+=("macro cn $m --json")
 done
 
