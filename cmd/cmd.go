@@ -23,6 +23,7 @@ import (
 	"github.com/alwqx/sec/cmd/macro"
 	"github.com/alwqx/sec/cmd/mcp"
 	"github.com/alwqx/sec/cmd/metal"
+	"github.com/alwqx/sec/cmd/quality"
 	"github.com/alwqx/sec/cmd/quote"
 	"github.com/alwqx/sec/cmd/strategy"
 	"github.com/alwqx/sec/cmd/upgrade"
@@ -99,6 +100,7 @@ func NewCLI() *cobra.Command {
 		secconfig.NewConfigCLI(),
 		upgrade.NewUpgradeCLI(),
 		valuation.NewValuationCLI(),
+		quality.NewQualityCLI(),
 		strategy.NewStrategyCLI(),
 		watch.NewWatchCLI(),
 		announcements.NewAnnouncementsCLI(),

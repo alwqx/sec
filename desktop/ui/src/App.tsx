@@ -26,13 +26,14 @@ import WatchQuotes, { type CompareState } from './components/WatchQuotes'
 import { useQuotes } from './hooks/useQuotes'
 import Strategy from './components/Strategy'
 import Valuation from './components/Valuation'
+import Quality from './components/Quality'
 import Macro from './components/Macro'
 import Fx from './components/Fx'
 import AIChat from './components/AIChat'
 import secLogo from '../../assets/sec-logo.png'
 
 type Page = 'watch' | 'research' | 'ask' | 'ipo' | 'announcements' | 'macro' | 'fx' | 'metal' | 'commodity' | 'settings'
-type Tab = 'overview' | 'company' | 'financials' | 'dividends' | 'announcements' | 'technical' | 'valuation'
+type Tab = 'overview' | 'company' | 'financials' | 'dividends' | 'announcements' | 'technical' | 'valuation' | 'quality'
 const pages: { id: Page; title: string; icon: LucideIcon }[] = [
   { id: 'watch', title: '自选', icon: Star },
   { id: 'research', title: '研究', icon: ChartCandlestick },
@@ -47,7 +48,7 @@ const pages: { id: Page; title: string; icon: LucideIcon }[] = [
 ]
 const tabs: { id: Tab; title: string }[] = [
   { id: 'company', title: '概览' }, { id: 'overview', title: '行情' }, { id: 'financials', title: '财报' },
-  { id: 'dividends', title: '分红' }, { id: 'announcements', title: '公告' }, { id: 'technical', title: '技术分析' }, { id: 'valuation', title: '估值' },
+  { id: 'dividends', title: '分红' }, { id: 'announcements', title: '公告' }, { id: 'technical', title: '技术分析' }, { id: 'valuation', title: '估值' }, { id: 'quality', title: '质量' },
 ]
 const initialWorkspace: WorkspaceState = { watchlist: [], settings: { refresh_seconds: 5, theme: 'dark', download_directory: '' } }
 
@@ -269,12 +270,15 @@ export default function App() {
                   : hkStock && tab === 'dividends' ? <HKDividends code={selected.ex_code} />
                   : hkStock && tab === 'financials' ? <HKFinancials code={selected.ex_code} />
                   : hkStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />
+                  : hkStock && tab === 'quality' ? <div className="empty-state">质量面板暂只支持沪深北 A 股和美国本土上市美股，港股暂不支持。</div>
                   : fund && tab === 'company' ? <FundOverview code={selected.ex_code} />
                   : usStock && tab === 'financials' ? <USFinancials code={selected.ex_code} />
                   : usStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />
+                  : usStock && tab === 'quality' ? <Quality code={selected.ex_code} />
                   : usStock && tab === 'dividends' ? <USDividends code={selected.ex_code} />
                   : !aShare ? <div className="empty-state">此栏目暂仅支持沪深北 A 股，当前证券可在「行情」中查看行情。</div>
                   : tab === 'valuation' ? <Valuation code={selected.ex_code} />
+                  : tab === 'quality' ? <Quality code={selected.ex_code} />
                   : tab === 'financials' ? <Financials security={selected} />
                   : tab === 'announcements' ? <Announcements code={selected.ex_code} compact />
                   : <SecurityDetails security={selected} tab={tab} />}</ErrorBoundary>
