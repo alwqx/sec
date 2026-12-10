@@ -344,6 +344,7 @@ sec valuation 600036 --method peg         # PEG = PE / 增长率
 sec valuation 600036 --method graham      # 格雷厄姆数
 sec valuation 600036 --method peers       # 同行业对比
 sec valuation 600036 --method dividend    # 股息率和分红
+sec valuation 600036 --method yield       # 盈利收益率、所有者收益率与 10 年期国债收益率对照，含利差历史
 sec valuation 600036 --method overview    # 多方法综合估值摘要
 sec valuation 600036 --explain            # 表格后附 AI 解读，--ai <配置名> 选模型配置，见 docs/ai.md
 ```
@@ -446,6 +447,20 @@ DCF 是两阶段股权现金流折现：5 年增长期加永续期，折现结�
 **折现率**（`--wacc`）：默认固定 8%，须比永续增长率至少高 1 个百分点。`--wacc treasury`（Desktop「折现率来源」，`get_valuation` 的 `wacc_source`）取最近一个交易日的 10 年期国债收益率：A 股用中债国债收益率曲线（与 `sec macro cn treasury` 同源），美股用美国财政部收益率曲线（与 `sec bond` 同源），共用它们的磁盘缓存；`wacc_source` 和 `treasury` 写明所用收益率、日期和来源。取不到收益率时回退为固定 8% 并说明；未显式指定 `--terminal-growth` 且国债收益率在 1% 至 4% 之间（低于默认永续增长率 3% + 1 个百分点）时，自动将永续增长率下调至不高于国债收益率 − 1 个百分点（向下取整到 0.1%，并在 `terminal_growth_source` 注明）；收益率低于 1% 或显式指定的永续增长率与收益率之差不足 1 个百分点时 DCF 不适用并说明。港股暂不支持，回退为固定折现率。安全边际参数不变。
 
 **反向 DCF**：沿用现金基数、永续增长率和折现率，用二分法求每股价值（未扣安全边际）等于收盘价的 5 年增长率（`implied_growth`），回答"当前价格已经假设了什么增长"。在 −50% 至 100% 内无解（增长率 −50% 时每股价值仍高于股价，或 100% 时仍低于股价）或没有收盘价时为 `null`，原因见 `implied_growth_note`。
+
+**收益率与国债对照**（`sec valuation -m yield`，Desktop「收益率与国债对照」，JSON 的 `yields`）：把盈利收益率、所有者收益率、FCF 收益率与 10 年期国债收益率并排列出，只是事实对照，不判断高估低估，也不计入规则汇总。
+
+| 字段 | 计算 | 说明 |
+| ---- | ---- | ---- |
+| `earnings_yield` | 100 ÷ PE（TTM），PE 同 `pe.current`，记在 `pe` | 亏损（PE 小于等于 0）或 PE 不可用时为 `null`，原因见 `earnings_yield_note` |
+| `owner_yield` | 所有者收益 ÷ 总市值 × 100 | 所有者收益和 DCF `base_years` 同一口径，只取最近一个财年（`cash_year`，金额在 `owner_earnings`），不取 3 年平均，便于和年报核对；不论 `--dcf-base` 是什么都会读取年报现金流 |
+| `fcf_yield` | 自由现金流 ÷ 总市值 × 100 | 同上，金额在 `fcf` |
+| `treasury` | 最近一个交易日的 10 年期国债收益率 | A 股中债（与 `sec macro cn treasury` 同源），美股美国财政部（与 `sec bond` 同源），写明日期和来源；取不到时为 `null`，原因见 `treasury_note` |
+| `earnings_spread`、`owner_spread`、`fcf_spread` | 收益率 − 10 年期国债收益率，单位百分点 | 任一项缺失时为 `null` |
+
+- 现金为负时收益率和利差也为负，并在 `owner_yield_note`、`fcf_yield_note` 说明；最近一年缺科目时为 `null` 并说明缺了什么，不往前找。金融行业（银行、保险、证券、多元金融及美股金融业）会在 `warning` 中提示所有者收益率与 FCF 收益率参考价值很低（盈利收益率不受影响）。当前国债收益率请求设独立 8 秒超时，超时或失败时仅降级国债收益率和利差，不影响其他估值数据。市值和日期见 `market_cap`、`trade_date`，可以用 `sec valuation --json` 和 `sec bond`（或 `sec macro cn treasury`）的输出手工复算。
+- **利差历史**（只在 `-m yield` 时计算，`yields.history`）：每个交易日的盈利收益率（100 ÷ 当天 PE）减当天或之前最近一个交易日的 10 年期国债收益率，最多沿用 10 天前的收益率（覆盖周末和长假）；PE 小于等于 0 或找不到收益率的交易日为 `null`。`series` 与 `dates` 对齐，`stats` 是非空样本的最低、中位、最高和当前值的分位（不高于当前值的交易日占比），样本少于 250 个交易日时不计算分位。中债单次查询须小于一年，按自然年分段读取，已过去的年份走 30 天的磁盘缓存；读取失败时只在 `history_note` 说明。
+- 港股和美股外国公司暂不支持：港股的 `yields.supported` 为 `false`，`note` 说明原因；美股外国公司本来就不估值。
 
 上游的财报三表已经没有 `BASIC_EPS` 字段，所以不再用它计算估值，`sec financials` 和 Desktop 财报也不再显示这一行。
 

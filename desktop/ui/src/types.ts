@@ -557,13 +557,20 @@ export interface ValuationDividends {
   pending: { report: string; progress: string; plan: string; per_share: number | null; ex_date: string }[]
   mismatches: { ex_date: string; sina: number; east_money: number | null }[]; mismatch_checked: boolean
 }
+export interface ValuationYields {
+  supported: boolean; note?: string; warning?: string; trade_date: string; market_cap: number
+  earnings_yield: number | null; earnings_yield_note?: string; pe: number | null
+  cash_year: string; owner_earnings: number | null; owner_yield: number | null; owner_yield_note?: string; fcf: number | null; fcf_yield: number | null; fcf_yield_note?: string
+  treasury: { rate: number; date: string; source: string } | null; treasury_note?: string
+  earnings_spread: number | null; owner_spread: number | null; fcf_spread: number | null
+}
 export interface ValuationResult {
   code: string; currency: 'CNY' | 'HKD' | 'USD'; name: string; industry: string; trade_date: string; price: number; market_cap: number; shares: number
   pe: ValuationMultiple; pb: ValuationMultiple; ps: ValuationMultiple; dates: string[]
   eps: number | null; bvps: number | null; profit_ttm: number | null; revenue_ttm: number | null; roe: number | null; roe_year: string
   growth: { rate: number | null; from_year: string; to_year: string; note: string }
   peg: number | null; graham: number | null; graham_margin: number | null
-  annuals: ValuationAnnual[]; peers: ValuationPeers | null; peers_note: string; dividends: ValuationDividends | null; dividends_note: string; shares_note: string; dcf: ValuationDCF; signals: { name: string; level: 'low' | 'neutral' | 'high'; rule: string }[]; assessment: string; disclaimer: string
+  annuals: ValuationAnnual[]; peers: ValuationPeers | null; peers_note: string; dividends: ValuationDividends | null; dividends_note: string; shares_note: string; dcf: ValuationDCF; yields: ValuationYields | null; signals: { name: string; level: 'low' | 'neutral' | 'high'; rule: string }[]; assessment: string; disclaimer: string
 }
 
 export interface FinancialItem { label: string; value: number }

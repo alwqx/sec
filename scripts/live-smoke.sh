@@ -34,6 +34,7 @@ commands=(
 	"financials HK00700 --json"
 	"valuation sh600519 --json"
 	"valuation AAPL --json"
+	"valuation sh600519 -m yield --json"
 	"quality sh600519 --json"
 	"quality AAPL --json"
 	"announcements sh600519 --json"
