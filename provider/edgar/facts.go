@@ -1079,3 +1079,34 @@ func (f *Facts) WeightedDilutedShares() []SharePoint {
 	})
 	return points
 }
+
+// RepurchasedShares 是年报里一个财年回购的普通股股数，用原始申报（第一次披露）的数值：之后的申报会按拆股重述，
+// Filed 是那次申报的日期，调用方据此判断数值是按哪天的股本口径。
+type RepurchasedShares struct {
+	End    string
+	Filed  string
+	Shares float64
+}
+
+// repurchasedShareConcepts 是回购股数的候选科目，按顺序取第一个有值的。
+var repurchasedShareConcepts = []string{"StockRepurchasedDuringPeriodShares", "TreasuryStockSharesAcquired", "StockRepurchasedAndRetiredDuringPeriodShares"}
+
+// AnnualRepurchasedShares 返回截止日为 end 的财年回购股数，没有申报时 ok 为 false。只看 US GAAP 的全年数。
+func (f *Facts) AnnualRepurchasedShares(end string) (RepurchasedShares, bool) {
+	for _, concept := range repurchasedShareConcepts {
+		var best fact
+		found := false
+		for _, v := range f.concepts[concept]["shares"] {
+			if v.End != end || v.Start == "" || !isYear(days(v.Start, v.End)) || v.Val <= 0 || v.Filed == "" {
+				continue
+			}
+			if !found || v.Filed < best.Filed {
+				best, found = v, true
+			}
+		}
+		if found {
+			return RepurchasedShares{End: end, Filed: best.Filed, Shares: best.Val}, true
+		}
+	}
+	return RepurchasedShares{}, false
+}

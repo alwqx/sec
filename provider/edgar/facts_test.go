@@ -705,3 +705,24 @@ func TestBuildNoStitchAcrossCurrencies(t *testing.T) {
 	require.Nil(t, report.Transition)
 	require.Len(t, report.Periods, 1)
 }
+
+func TestAnnualRepurchasedShares(t *testing.T) {
+	body := `{"entityName":"Buyback Inc.","facts":{"us-gaap":{
+"NetIncomeLoss":{"units":{"USD":[{"start":"2019-09-29","end":"2020-09-26","val":10,"fp":"FY","form":"10-K","filed":"2020-10-30"}]}},
+"StockRepurchasedDuringPeriodShares":{"units":{"shares":[
+ {"start":"2018-09-30","end":"2019-09-28","val":100,"fp":"FY","form":"10-K","filed":"2019-10-31"},
+ {"start":"2018-09-30","end":"2019-09-28","val":400,"fp":"FY","form":"10-K","filed":"2020-10-30"},
+ {"start":"2019-12-29","end":"2020-03-28","val":30,"fp":"Q2","form":"10-Q","filed":"2020-05-01"}]}},
+"TreasuryStockSharesAcquired":{"units":{"shares":[{"start":"2019-09-29","end":"2020-09-26","val":300,"fp":"FY","form":"10-K","filed":"2020-10-30"}]}}
+}}}`
+	f, err := parseFacts(1, []byte(body))
+	require.NoError(t, err)
+	got, ok := f.AnnualRepurchasedShares("2019-09-28")
+	require.True(t, ok)
+	require.Equal(t, RepurchasedShares{End: "2019-09-28", Filed: "2019-10-31", Shares: 100}, got, "用第一次申报的数值，不用拆股后的重述")
+	got, ok = f.AnnualRepurchasedShares("2020-09-26")
+	require.True(t, ok)
+	require.Equal(t, 300.0, got.Shares, "第一个科目没有这一年时用下一个科目")
+	_, ok = f.AnnualRepurchasedShares("2020-03-28")
+	require.False(t, ok, "季度数不算")
+}

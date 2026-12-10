@@ -1,4 +1,4 @@
-import type { QualityResult, QualitySummary, QualityYear } from './types'
+import type { QualityResult, QualityShareYear, QualitySummary, QualityYear } from './types'
 
 // 质量面板的格式化和列定义，组件和测试共用。
 export const pct = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toFixed(1)}%`
@@ -38,3 +38,23 @@ export function summaryText(item: QualitySummary) {
 export function summaryValue(item: QualitySummary, value: number | null | undefined) {
   return item.unit === '%' ? pct(value) : times(value)
 }
+
+// signedPct 是带正负号的百分比，用于股数变化。
+export const signedPct = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
+
+// shareCount 把股数换算成亿股、万股。
+export function shareCount(value: number | null | undefined) {
+  if (value === null || value === undefined) return '—'
+  if (Math.abs(value) >= 1e8) return `${(value / 1e8).toFixed(2)} 亿股`
+  if (Math.abs(value) >= 1e4) return `${(value / 1e4).toFixed(2)} 万股`
+  return `${value.toFixed(0)} 股`
+}
+
+// shareChangeText 是可比股数的变化及方向：增加是稀释，减少是缩股。
+export function shareChangeText(year: Pick<QualityShareYear, 'change' | 'direction'>) {
+  const label = year.direction === 'diluted' ? ' 稀释' : year.direction === 'shrunk' ? ' 缩股' : ''
+  return signedPct(year.change) + (year.change === null ? '' : label)
+}
+
+// percentileText 是估值分位，整数百分比。
+export const percentileText = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toFixed(0)}%`
