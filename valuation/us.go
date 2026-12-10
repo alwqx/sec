@@ -161,6 +161,9 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 	return result, nil
 }
 
+// ForeignReason 返回不按美国本土公司处理的原因（IFRS、外国发行人、非美元列报、ADS），本土公司返回空字符串。质量面板等其他包共用。
+func ForeignReason(facts *edgar.Facts) string { return foreignReason(facts) }
+
 // foreignReason 返回不按美国本土公司估值的原因，本土公司返回空字符串。
 func foreignReason(facts *edgar.Facts) string {
 	switch {

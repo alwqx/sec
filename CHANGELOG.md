@@ -1,5 +1,17 @@
 ## sec change log
 
+### v0.4.11
+
+1. Add `sec quality <code>` (with `--json`) for A shares and US domestic stocks: 10-year ROE with ROA, equity multiplier and debt ratio to show leverage, gross and net margin stability (cost-to-income ratio for financial companies), cumulative operating cash flow to net profit, deducted to parent net profit (A shares), capex to net profit and interest-bearing debt to net profit, each with yearly values, summary statistics and factual rule text such as "9 of 10 years ROE > 15%".
+2. Add the retained-earnings test to `sec quality`: market value added per unit of retained earnings (net profit minus cash dividends) and incremental ROE, stating the years, base year and price dates; missing or inapplicable values are null with a reason, and Hong Kong stocks and foreign US issuers are reported as unsupported.
+3. Count A-share cash dividends by fiscal year from East Money plans and add ex-dates only Sina has (special dividends East Money misses), and compute A-share market caps from unadjusted month-end closes and share capital checked against the par value.
+4. Leave the latest fiscal year's dividends and retained earnings null, and end the retained-earnings test at the year before, when its A-share dividend plan is still only a proposal or has not been disclosed before the April 30 annual-report deadline.
+5. Treat US banks, credit companies, brokers and insurers (SIC 6000–6499) as financial companies in `sec quality`, and explain that US years without a dividend tag are counted as zero and may hide an unmapped tag.
+6. Add the `quality` package shared by the CLI, Desktop and AI tools, reusing `financials` ratios and `valuation.Candidates`, and export `valuation.ForeignReason` for the foreign-issuer check.
+7. Add a 质量 tab to the Desktop and `sec web` research page backed by `GET /api/v1/quality`.
+8. Add the read-only `get_quality` tool to `sec mcp` and AI chat.
+9. Document the quality panel in `docs/quality.md` and add it to the README, command, JSON, Desktop, MCP and AI docs and the live smoke test.
+
 ### v0.4.10
 
 1. Ship Windows amd64 Desktop as `sec-<version>-desktop-windows-amd64.zip` in releases, built on `windows-2025` with an app icon, version info and a per-monitor-v2 DPI manifest, and without a console window.

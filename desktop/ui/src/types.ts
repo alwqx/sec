@@ -647,3 +647,26 @@ export interface HKFinancialsData {
   name: string; org_type: string; fiscal_year_end: string; currency: string; currency_name: string; standard: string
   report: HKFinancialReport
 }
+
+// QualityYear、QualitySummary、QualityRetention、QualityResult 与 quality 包的 JSON 一致：金额单位是元（美股为美元），比率单位是 %，缺失为 null。
+export interface QualityYear {
+  year: string; end: string; revenue: number | null; net_profit: number | null; parent_net_profit: number | null; deduct_net_profit: number | null
+  roe: number | null; roe_source: string; roa: number | null; total_assets: number | null; total_equity: number | null; parent_equity: number | null
+  debt_ratio: number | null; equity_multiplier: number | null; gross_margin: number | null; net_margin: number | null; cost_income_ratio: number | null
+  operating_cash: number | null; cash_to_profit: number | null; deduct_ratio: number | null; capex: number | null; capex_to_profit: number | null
+  interest_debt: number | null; debt_to_profit: number | null; dividends: number | null; retained: number | null; market_cap: number | null; market_cap_date: string
+}
+export interface QualitySummary {
+  key: string; name: string; unit: string; samples: number; mean: number | null; min: number | null; min_year?: string; max: number | null
+  std_dev: number | null; latest: number | null; latest_year?: string; cumulative: number | null; above?: number; threshold?: number; rule: string; note?: string
+}
+export interface QualityRetention {
+  applicable: boolean; from_year: string; to_year: string; years: number; start_date: string; end_date: string
+  start_market_cap: number | null; end_market_cap: number | null; market_cap_change: number | null; retained: number | null; per_dollar: number | null
+  base_year: string; base_profit: number | null; latest_profit: number | null; incremental_retained: number | null; incremental_roe: number | null; rule: string; note?: string
+}
+export interface QualityResult {
+  code: string; name: string; industry: string; market: 'cn' | 'us'; currency: string; company_type: string; financial: boolean; source: string
+  from_year: string; to_year: string; expected: number; short: boolean; missing: string[]
+  years: QualityYear[]; summaries: QualitySummary[]; retention: QualityRetention; notes: string[]; disclaimer: string
+}

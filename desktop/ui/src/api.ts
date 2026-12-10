@@ -324,3 +324,7 @@ export function usDividends(code: string, signal?: AbortSignal): Promise<USDivid
 export function usFinancials(code: string, statement: string, period: string, signal?: AbortSignal): Promise<USFinancialsData> {
   return request(`/api/v1/us/financials?${new URLSearchParams({ code, statement, period })}`, signal)
 }
+
+export function quality(code: string, signal?: AbortSignal): Promise<import('./types').QualityResult> {
+  return request(`/api/v1/quality?${new URLSearchParams({ code })}`, signal)
+}

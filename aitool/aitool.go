@@ -191,6 +191,7 @@ func Default(macro MacroSource) *Registry {
 		KlineSummaryTool(),
 		FinancialsTool(),
 		ValuationTool(),
+		QualityTool(),
 		FilingsTool(),
 	}
 	if macro != nil {

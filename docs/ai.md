@@ -109,6 +109,7 @@ func Default(macro MacroSource) *Registry // 第一批 7 类工具；宏观数�
 | `get_kline_summary` | `provider/eastmoney` K 线（失败时新浪日线），默认等比前复权另用 `provider/sina` 复权因子（见[复权口径](adjust.md)） | 区间首尾价、涨跌幅、最高最低、最大回撤、均线、平均成交额，加最近 20 根 K 线；不返回全部 K 线 |
 | `get_financials` | `financials/`（A 股）、`financials.FromSEC`（美股） | 最近 5 个年度（或 8 个季度）的营收、净利润、毛利率、ROE、经营现金流等关键项及同比；A 股和美股统一成同一结构 |
 | `get_valuation` | `valuation.Analyze` | PE/PB/PS 及历史分位、股息率、PEG、DCF 情景、`signals` 和 `assessment`、全部 `_note`、`disclaimer` |
+| `get_quality` | `quality.Analyze` | 近 10 年逐年质量指标、`summaries`（每项带 `rule`、`note`）、`retention`（1 元留存检验）、`notes`、`disclaimer` |
 | `list_filings` | `provider/cninfo` 公告、`provider/edgar` 申报 | 标题、类型、日期、链接，最多 20 条；不含正文 |
 | `align_cross_asset` | `crossasset.Align` + `cmd/macro.CrossAsset` | 宏观按公布时点对齐到锚资产交易日的最近 20 行、每条宏观序列最近 8 期的公布时点与生效日、排除原因、市场时区与日历说明；宏观值标 `point_in_time: false` |
 | `compare_cn_us_macro` | `macrodata.ComparisonPairs` + `cmd/macro.Compare` | 每组配对的口径差异说明、可比标记、两侧摘要；只有可比配对有后端计算的中美差值 |

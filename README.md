@@ -15,6 +15,7 @@ SEC（Security Information Client）是一个查询证券与宏观数据的工�
 | 财务报表 | 资产负债表、利润表、现金流量表，CSV／JSON 导出；Desktop 有桑基图、瀑布图、趋势图 | `financials`、`annual-report` |
 | 公告与申报 | 巨潮公告（A 股、港股）、增减持公告、美股 SEC EDGAR 申报及 10-K 风险因素对比 | `announcements`、`insider`、`filings` |
 | IPO | 新股上市、发行公告日期、招股说明书查询与下载 | `ipo` |
+| 质量 | 近 10 年 ROE 与杠杆、毛利率／净利率稳定性、现金含量、资本支出、1 元留存检验（A 股、美股） | `quality` |
 | 估值 | PE／PB／PS 历史分位、股息率、PEG、格雷厄姆数、同行业对比（A 股）、DCF | `valuation` |
 | 技术分析 | 双均线、MACD、RSI、布林带信号，沪深 A 股日线回测 | `strategy` |
 | 宏观 | 中国 25 个、美国 36 个官方指标，统一 JSON 导出，前值与近期变化，中美对照，跨资产对齐 | `macro` |
@@ -94,7 +95,7 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 
 | 类别 | 命令 |
 | --- | --- |
-| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`industry list／members／show`、`financials`、`annual-report`、`valuation`、`strategy ma／macd／rsi／boll` |
+| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`industry list／members／show`、`financials`、`annual-report`、`valuation`、`quality`、`strategy ma／macd／rsi／boll` |
 | 自选 | `watch`、`watch add`、`watch remove` |
 | 公告与 IPO | `announcements`、`insider`、`filings`、`ipo list／calendar／prospectus／download／ask` |
 | 宏观 | `macro cn <指标>`、`macro us <指标>`、`macro cn／us overview`、`macro compare`、`macro cross-asset` |
@@ -141,7 +142,7 @@ CLI 终端 K 线（`sec kline`）：
 ## 文档
 
 - 使用：[命令与 Desktop 对照](docs/commands.md) · [JSON 输出约定](docs/json.md) · [复权口径](docs/adjust.md) · [K 线](docs/kline.md) · [行情](docs/quote.md) · [自选](docs/watch.md) · [升级](docs/upgrade.md)
-- 研究：[财报](docs/balance-sheet.md) · [估值](docs/valuation.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
+- 研究：[财报](docs/balance-sheet.md) · [估值](docs/valuation.md) · [质量面板](docs/quality.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
 - 宏观与市场：[宏观指标一览](docs/macro-coverage.md) · [统一导出](docs/macro-standard.md) · [跨资产对齐](docs/cross-asset.md) · [汇率](docs/forex.md) · [美债](docs/bond.md) · [数据源](docs/data-sources.md)
 - AI：[AI/LLM 设计](docs/ai.md) · [MCP Server](docs/mcp.md) · [Agent Skill](docs/agent-skill.md)
 - 开发：[Desktop 构建与发布](docs/desktop.md) · [AGENTS.md](AGENTS.md) · [变更日志](CHANGELOG.md)
