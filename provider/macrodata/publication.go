@@ -29,6 +29,8 @@ const (
 	RuleNextObservation = "next_observation"
 	// RuleAuctionDate 取观测关联拍卖事件的拍卖日为公布日。
 	RuleAuctionDate = "auction_date"
+	// RuleAsOfDate 按惯例取观测的 as_of_date（如月末最后一个交易日，当日收盘后公布）为公布日；缺少时未知。
+	RuleAsOfDate = "as_of_date"
 )
 
 // 可得时点依据（Observation.AvailableAtBasis）：说明 available_at 如何得出，供跨资产对齐判断公布当日收盘前是否可用。
@@ -112,6 +114,7 @@ var indicatorPublicationPolicies = map[string]PublicationPolicy{
 	"cn:trade":                mofcomPolicy,
 	"cn:goods-trade":          mofcomPolicy,
 	"cn:services-trade":       mofcomPolicy,
+	"cn:market-cap-gdp":       {Rule: RuleAsOfDate, Zone: "Asia/Shanghai", Basis: "交易所在交易日收盘后公布当日市场统计，公布日取月末最后一个交易日（as_of_date）；分母只用该日前按惯例已公布的季度 GDP（季后首月 25 日起），比值在该日收盘后可得", UnknownReason: "未取得月末最后一个交易日"},
 
 	// US
 	"us:gdp":                   fredPolicy,
@@ -163,6 +166,7 @@ var indicatorPublicationPolicies = map[string]PublicationPolicy{
 	"us:real-exports":          fredPolicy,
 	"us:real-imports":          fredPolicy,
 	"us:real-net-exports":      fredPolicy,
+	"us:market-cap-gdp":        {Rule: RuleSource, Zone: "America/New_York", Basis: "Z.1 金融账户与 BEA 名义 GDP 经 FRED 分发的当前可见修订值，无逐期公布日期，未接入发布日历，标记为未知", UnknownReason: "FRED 图表 CSV 不含 Z.1 与 GDP 的逐期公布日期（Z.1 通常在季后约 10 周发布），不估算"},
 }
 
 // CatalogPublicationPolicy 查询目录指标 (region, command) 的公布日规则；用于回归断言全部目录指标均已配置。
@@ -303,6 +307,12 @@ func resolveObservation(o *Observation, policy PublicationPolicy, periods []stri
 	case RuleAuctionDate:
 		if date, ok := isoDate(auctionDates[o.EventID]); ok && o.EventID != "" {
 			derived = date
+		}
+	case RuleAsOfDate:
+		if o.AsOfDate != nil {
+			if date, ok := isoDate(*o.AsOfDate); ok {
+				derived = date
+			}
 		}
 	}
 	if derived != "" {

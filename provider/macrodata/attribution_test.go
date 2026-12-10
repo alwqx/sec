@@ -30,7 +30,7 @@ func stripOriginalAndDecode(t *testing.T, d *Dataset) *Dataset {
 	return &out
 }
 
-func TestAll61MacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
+func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 	type indicatorCase struct {
 		key             string
 		region          string
@@ -92,7 +92,7 @@ func TestAll61MacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T)
 	}
 
 	cases := []indicatorCase{
-		// 25 个中国宏观指标（与 cmd/macro/catalog.go 一一对应）
+		// 26 个中国宏观指标（与 cmd/macro/catalog.go 一一对应，总市值/GDP 在列表末尾）
 		{"cn.gdp", "CN", func(t *testing.T) *Dataset { d, err := CNGDP(cnGDPSample()); require.NoError(t, err); return d }, publisherNBS, "", copyrightNBS, false},
 		{"cn.industrial", "CN", func(t *testing.T) *Dataset {
 			d, err := Industrial([]nbs.IndustrialObservation{industrialItem("202609")}, "202609", "202609")
@@ -216,7 +216,7 @@ func TestAll61MacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T)
 			return d
 		}, publisherMOFCOM, "", copyrightMOFCOM, false},
 
-		// 36 个美国宏观指标（与 cmd/macro/catalog.go 一一对应）
+		// 37 个美国宏观指标（与 cmd/macro/catalog.go 一一对应，总市值/GDP 在列表末尾）
 		{"us.gdp", "US", func(t *testing.T) *Dataset { d, err := USGDP(gdpSample()); require.NoError(t, err); return d }, publisherBEA, distributorFRED, copyrightPublicDomain, false},
 		{"us.industrial-production", "US", func(t *testing.T) *Dataset {
 			d, err := Production(productionSample(false))
@@ -329,9 +329,20 @@ func TestAll61MacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T)
 			require.NoError(t, err)
 			return d
 		}, publisherBEA, distributorFRED, copyrightPublicDomain, false},
+		// 总市值/GDP：分子、分母和比值分别署名交易所、统计机构和两者。
+		{"cn.market-cap-gdp", "CN", func(t *testing.T) *Dataset {
+			d, err := MarketCapGDP(cnMarketCapGDPSample(t))
+			require.NoError(t, err)
+			return d
+		}, "", "", "", true},
+		{"us.market-cap-gdp", "US", func(t *testing.T) *Dataset {
+			d, err := MarketCapGDP(usMarketCapGDPSample(t))
+			require.NoError(t, err)
+			return d
+		}, "", distributorFRED, copyrightPublicDomain, true},
 	}
 
-	require.Len(t, cases, 61, "必须完整覆盖全部 61 个宏观指标（25 CN + 36 US）")
+	require.Len(t, cases, 63, "必须完整覆盖全部 63 个宏观指标（26 CN + 37 US）")
 	cnCount, usCount := 0, 0
 	seenKeys := map[string]bool{}
 	for _, tc := range cases {
@@ -362,8 +373,8 @@ func TestAll61MacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T)
 			}
 		})
 	}
-	require.Equal(t, 25, cnCount)
-	require.Equal(t, 36, usCount)
+	require.Equal(t, 26, cnCount)
+	require.Equal(t, 37, usCount)
 }
 
 func TestAttributionSeparatesMixedSeriesAndRejectsDrift(t *testing.T) {

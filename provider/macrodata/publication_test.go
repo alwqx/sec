@@ -23,7 +23,7 @@ func TestPublicationPolicyCoversEveryIndicator(t *testing.T) {
 
 func requireValidPublicationPolicy(t *testing.T, key string, policy PublicationPolicy) {
 	t.Helper()
-	require.Contains(t, []string{RuleSource, RuleSameDay, RuleNextObservation, RuleAuctionDate}, policy.Rule, key)
+	require.Contains(t, []string{RuleSource, RuleSameDay, RuleNextObservation, RuleAuctionDate, RuleAsOfDate}, policy.Rule, key)
 	require.NotEmpty(t, policy.Basis, "%s 必须写明公布日依据", key)
 	require.NotEmpty(t, policy.Zone, "%s 必须声明发布机构时区", key)
 	if policy.Rule != RuleSameDay {

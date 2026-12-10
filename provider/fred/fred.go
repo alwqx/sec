@@ -33,6 +33,8 @@ type Client struct {
 	housePriceEndpoint          string
 	enterpriseEndpoints         map[string]string
 	creditEndpoints             map[string]string
+	equityEndpoint              string
+	nominalGDPEndpoint          string
 }
 
 func NewClient(cacheDir string) *Client {
@@ -48,7 +50,9 @@ func NewClient(cacheDir string) *Client {
 		housingSalesEndpoint:        housingSalesCSVURL,
 		housePriceEndpoint:          housePriceCSVURL,
 		enterpriseEndpoints:         map[string]string{"profit": enterpriseCSVURL("CPROFIT"), "inventory": enterpriseCSVURL("BUSINV"), "new-orders": enterpriseCSVURL("AMTMNO")},
-		creditEndpoints:             map[string]string{"bank": creditCSVURL("LOANINV"), "standards": creditCSVURL("DRTSCILM"), "debt-service": creditCSVURL("TDSP")}}
+		creditEndpoints:             map[string]string{"bank": creditCSVURL("LOANINV"), "standards": creditCSVURL("DRTSCILM"), "debt-service": creditCSVURL("TDSP")},
+		equityEndpoint:              fredSeriesCSVURL(EquitySeriesID),
+		nominalGDPEndpoint:          fredSeriesCSVURL(NominalGDPSeriesID)}
 }
 
 type csvCache struct {
