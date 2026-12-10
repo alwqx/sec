@@ -9,11 +9,11 @@ import (
 )
 
 func TestCompanyTypeOfBoard(t *testing.T) {
-	require.Equal(t, CompanyBank, companyTypeOfBoard("银行Ⅱ"))
-	require.Equal(t, CompanySecurities, companyTypeOfBoard("证券Ⅱ"))
-	require.Equal(t, CompanyInsurance, companyTypeOfBoard("保险Ⅱ"))
-	require.Equal(t, CompanyGeneral, companyTypeOfBoard("白酒Ⅱ"))
-	require.Equal(t, CompanyGeneral, companyTypeOfBoard(""))
+	require.Equal(t, CompanyBank, CompanyTypeOfBoard("银行Ⅱ"))
+	require.Equal(t, CompanySecurities, CompanyTypeOfBoard("证券Ⅱ"))
+	require.Equal(t, CompanyInsurance, CompanyTypeOfBoard("保险Ⅱ"))
+	require.Equal(t, CompanyGeneral, CompanyTypeOfBoard("白酒Ⅱ"))
+	require.Equal(t, CompanyGeneral, CompanyTypeOfBoard(""))
 }
 
 func TestGetStatementsSplitsDates(t *testing.T) {

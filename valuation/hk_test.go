@@ -138,10 +138,35 @@ func TestComputeHKGeneralCNY(t *testing.T) {
 	require.False(t, res.Dividends.History.Short)
 	require.NotNil(t, res.Dividends.History.Percentile)
 
-	// 人民币列报、IFRS、非金融盈利公司适用 DCF。
-	require.True(t, res.DCF.Applicable)
+	// 港股未显式指定现金基数时自动回退为 profit 并注明，保持默认 DCF 可用。
+	require.True(t, res.DCF.Applicable, res.DCF.Note)
+	require.Equal(t, BaseProfit, res.DCF.Params.Base)
 	require.NotNil(t, res.DCF.FairPrice)
+	require.Contains(t, res.DCF.BasePeriod, "港股暂只支持 profit")
+	require.Contains(t, res.DCF.Note, "港股暂只支持 profit")
 	require.Contains(t, res.Disclaimer, "巨潮港股业绩公告日")
+
+	// 显式指定 owner 或 fcf 时，港股 DCF 不适用并说明原因。
+	for _, base := range []string{BaseOwner, BaseFCF} {
+		explicit := DefaultDCFParams()
+		explicit.Base, explicit.BaseExplicit = base, true
+		resExplicit, err := computeHK("HK00700", "软件服务", fin, quotes, dividends, nil, curPE, curPB, 3000e8, annItems, fx, explicit, lastDate)
+		require.NoError(t, err)
+		require.False(t, resExplicit.DCF.Applicable, base)
+		require.Contains(t, resExplicit.DCF.Note, "港股暂不支持所有者收益", base)
+	}
+
+	// 人民币列报、IFRS、非金融盈利公司显式按净利润口径适用 DCF 且无回退说明；国债收益率折现回退为固定折现率。
+	params := DefaultDCFParams()
+	params.Base, params.BaseExplicit, params.WACCMode = BaseProfit, true, WACCTreasury
+	res, err = computeHK("HK00700", "软件服务", fin, quotes, dividends, nil, curPE, curPB, 3000e8, annItems, fx, params, lastDate)
+	require.NoError(t, err)
+	require.True(t, res.DCF.Applicable)
+	require.Empty(t, res.DCF.Note)
+	require.NotNil(t, res.DCF.FairPrice)
+	require.Equal(t, 8.0, res.DCF.Params.WACC)
+	require.Contains(t, res.DCF.WACCSource, "港股暂不支持按国债收益率折现，回退为固定 8%")
+	require.Nil(t, res.DCF.Treasury)
 }
 
 func TestComputeHKShortHistoryNoPercentile(t *testing.T) {

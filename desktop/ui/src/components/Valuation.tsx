@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { valuation } from '../api'
 import { useResource } from '../hooks/useResource'
-import type { ValuationDividends, ValuationHistory, ValuationMultiple, ValuationPeers, ValuationResult } from '../types'
+import type { ValuationDCF, ValuationDividends, ValuationHistory, ValuationMultiple, ValuationPeers, ValuationResult } from '../types'
 import { money } from '../format'
 import ResourceState from './ResourceState'
 import ValuationExplanation from './ValuationExplanation'
@@ -11,7 +11,10 @@ type MultipleKey = keyof typeof multiples
 const levels = { low: '偏低', neutral: '中性', high: '偏高' }
 // 留空时由后端决定默认值，实际使用的参数显示在结果里。
 const dcfFields = [['growth', '增长率 %', '自动'], ['terminal', '永续增长率 %', '默认'], ['wacc', '折现率 %', '默认'], ['margin', '安全边际 %', '默认']] as const
-const defaultParams: Record<string, string> = { growth: '', terminal: '', wacc: '', margin: '' }
+const defaultParams: Record<string, string> = { growth: '', terminal: '', wacc: '', margin: '', base: '', wacc_source: '' }
+// 现金基数与 sec valuation --dcf-base 一致，留空为所有者收益。
+const baseOptions = [['', '所有者收益（默认）'], ['fcf', '自由现金流'], ['profit', '净利润 × 70%']] as const
+const waccOptions = [['', '固定折现率'], ['treasury', '10 年期国债收益率']] as const
 
 const fixed = (value: number | null | undefined, digits = 2) => value === null || value === undefined ? '—' : value.toFixed(digits)
 const percent = (value: number | null | undefined, digits = 1) => value === null || value === undefined ? '—' : `${value.toFixed(digits)}%`
@@ -173,20 +176,32 @@ function Dividends({ dividends, note, currency }: { dividends: ValuationDividend
   </section>
 }
 
+// DCFBaseYears 列出所有者收益和自由现金流用到的逐年科目，便于和现金流量表核对。
+function DCFBaseYears({ dcf, unit }: { dcf: ValuationDCF; unit: string }) {
+  const years = dcf.base_years ?? []
+  if (!years.length) return null
+  return <><div className="table-scroll valuation-annuals"><table className="data-table"><thead><tr><th>年度</th><th>归母净利润</th><th>折旧摊销</th><th>资本支出</th><th>维持性资本支出</th><th>所有者收益</th><th>经营现金流</th><th>自由现金流</th><th>说明</th></tr></thead>
+    <tbody>{years.map(row => <tr key={row.year}><td>{row.year}</td><td>{money(row.net_profit, unit)}</td><td>{money(row.da, unit)}</td><td>{money(row.capex, unit)}</td><td>{money(row.maintenance_capex, unit)}</td><td>{money(row.owner_earnings, unit)}</td><td>{money(row.ocf, unit)}</td><td>{money(row.fcf, unit)}</td><td>{row.note ?? ''}</td></tr>)}</tbody></table></div>
+    <p className="data-note">最近一年 {money(dcf.base_latest, unit)}，3 年平均 {money(dcf.base_average, unit)}，所用期间：{dcf.base_period}。维持性资本支出以折旧摊销近似，不超过实际资本支出；折旧摊销、资本支出和经营现金流来自合并现金流量表，含少数股东部分。</p></>
+}
+
 function DCFResult({ data, loading, error, errorStatus, retry }: { data: ValuationResult; loading: boolean; error: string; errorStatus?: number | null; retry: () => void }) {
   const dcf = data.dcf
   if (loading || error) return <ResourceState loading={loading} error={error} errorStatus={errorStatus} retry={retry} />
-  if (!dcf.applicable) return <div className="empty-state">{dcf.note}</div>
+  const unit = unitOf(data)
+  if (!dcf.applicable) return <><DCFBaseYears dcf={dcf} unit={unit} /><div className="empty-state">{dcf.note}</div></>
   return <>
     <dl className="quote-grid metrics-grid">
       <div><dt>每股价值</dt><dd>{fixed(dcf.per_share)}</dd></div>
       <div><dt>扣除安全边际后</dt><dd>{fixed(dcf.fair_price)}</dd></div>
       <div><dt>相对收盘价</dt><dd>{dcf.upside === null ? '—' : signed(dcf.upside)}</dd></div>
-      <div><dt>当前现金流（净利润 × 70%）</dt><dd>{money(dcf.base_cash, unitOf(data))}</dd></div>
-      <div><dt>增长期现值</dt><dd>{money(dcf.growth_pv, unitOf(data))}</dd></div>
-      <div><dt>终值现值（占 {dcf.terminal_share?.toFixed(0) ?? '—'}%）</dt><dd>{money(dcf.terminal_pv, unitOf(data))}</dd></div>
+      <div><dt>反向 DCF 隐含 5 年增长率</dt><dd>{dcf.implied_growth === null ? '无解' : percent(dcf.implied_growth)}</dd></div>
+      <div><dt>现金基数（{dcf.base_period}）</dt><dd>{money(dcf.base_cash, unit)}</dd></div>
+      <div><dt>增长期现值</dt><dd>{money(dcf.growth_pv, unit)}</dd></div>
+      <div><dt>终值现值（占 {dcf.terminal_share?.toFixed(0) ?? '—'}%）</dt><dd>{money(dcf.terminal_pv, unit)}</dd></div>
     </dl>
-    <p className="data-note">增长率 {percent(dcf.params.growth)}：{dcf.growth_source}。永续增长率 {percent(dcf.params.terminal_growth)}，折现率 {percent(dcf.params.wacc)}，安全边际 {percent(dcf.params.margin_of_safety)}。</p>
+    <DCFBaseYears dcf={dcf} unit={unit} />
+    <p className="data-note">现金基数：{dcf.base_label}。增长率 {percent(dcf.params.growth)}：{dcf.growth_source}。永续增长率 {percent(dcf.params.terminal_growth)}{dcf.terminal_growth_source ? `（${dcf.terminal_growth_source}）` : ''}，折现率 {percent(dcf.params.wacc, 2)}（{dcf.wacc_source}），安全边际 {percent(dcf.params.margin_of_safety)}。{dcf.note ? `${dcf.note}。` : ''}{dcf.implied_growth === null && dcf.implied_growth_note ? `反向 DCF：${dcf.implied_growth_note}。` : ''}</p>
   </>
 }
 
@@ -215,12 +230,14 @@ export default function Valuation({ code }: { code: string }) {
         <p className="data-note">按上述规则的偏低、偏高个数比较得出，少于两条规则时显示数据不足；同行业参与比较的公司少于 10 家时不计入行业规则。这只是机械汇总，未考虑公司基本面。{data.peers_note && ` ${data.peers_note}。`}{data.dividends_note && ` ${data.dividends_note}。`}</p></section>
       <section aria-label="DCF"><div className="section-caption"><h3>DCF 折现</h3></div>
         <form className="section-toolbar strategy-form" onSubmit={submit}>
+          <label>现金基数<select aria-label="现金基数" value={draft.base} onChange={event => setDraft({ ...draft, base: event.target.value })}>{baseOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label>折现率来源<select aria-label="折现率来源" value={draft.wacc_source} onChange={event => setDraft({ ...draft, wacc_source: event.target.value })}>{waccOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           {dcfFields.map(([name, label, placeholder]) => <label key={name}>{label}<input aria-label={label} inputMode="decimal" placeholder={placeholder} value={draft[name]} onChange={event => setDraft({ ...draft, [name]: event.target.value })} /></label>)}
           <button type="submit">应用</button><button type="button" onClick={reset}>恢复默认</button>
         </form>
         {data.dcf.warning && <p className="error" role="note">{data.dcf.warning}</p>}
         <DCFResult data={data} loading={resource.loading} error={resource.error} errorStatus={resource.errorStatus} retry={resource.reload} />
-        <p className="data-note">两阶段股权现金流折现：5 年增长期加永续期。现金流用近四个季度归母净利润的 70% 近似，折现结果视为股权价值，未单独扣除净负债。增长率留空时取近 5 年净利润 CAGR，限制在 ±15%；填 0 表示零增长。结果对参数高度敏感。</p></section>
+        <p className="data-note">两阶段股权现金流折现：5 年增长期加永续期，折现结果视为股权价值，未单独扣除净负债。现金基数默认为所有者收益（归母净利润 + 折旧摊销 − 维持性资本支出），可选自由现金流（经营现金流 − 全部资本支出）或旧口径（近四个季度归母净利润 × 70%）；所有者收益和自由现金流取近 3 个年报平均，港股暂只支持旧口径（未指定时自动回退为旧口径）。折现率可选 10 年期国债收益率（A 股中债，美股美国财政部），取不到时回退为固定折现率，此时折现率一栏是回退值；永续增长率留空且国债收益率低于 4% 时，会自动下调至不高于国债收益率 − 1 个百分点。增长率留空时取近 5 年净利润 CAGR，限制在 ±15%；填 0 表示零增长。反向 DCF 沿用其他参数，求每股价值等于收盘价的 5 年增长率。结果对参数高度敏感。</p></section>
       <Annuals data={data} />
       {data.shares_note && <p className="data-note">股数说明：{data.shares_note}</p>}
       <p className="data-note">{data.disclaimer} 命令行：sec valuation。</p>

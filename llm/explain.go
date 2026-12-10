@@ -28,7 +28,7 @@ var (
 )
 
 // ValuationPromptVersion 是估值解读提示词的版本，写进结果和缓存键。
-const ValuationPromptVersion = "valuation-explain-v1"
+const ValuationPromptVersion = "valuation-explain-v2"
 
 // explainMaxTokens 是解读的输出上限：300 字的中文约 600 个 token，要给思考模型留出推理的余量。
 const explainMaxTokens = 4000

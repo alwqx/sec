@@ -23,13 +23,23 @@ type aiValuationInput struct {
 	TerminalGrowth *float64 `json:"terminal_growth"`
 	WACC           *float64 `json:"wacc"`
 	MarginOfSafety *float64 `json:"margin_of_safety"`
+	DCFBase        string   `json:"dcf_base"`
+	WACCSource     string   `json:"wacc_source"`
 }
 
 func (in aiValuationInput) params() valuation.DCFParams {
 	p := valuation.DefaultDCFParams()
 	p.Growth = in.Growth
+	if in.DCFBase != "" {
+		p.Base = in.DCFBase
+		p.BaseExplicit = true
+	}
+	if in.WACCSource != "" {
+		p.WACCMode = in.WACCSource
+	}
 	if in.TerminalGrowth != nil {
 		p.TerminalGrowth = *in.TerminalGrowth
+		p.TerminalGrowthExplicit = true
 	}
 	if in.WACC != nil {
 		p.WACC = *in.WACC
@@ -48,6 +58,11 @@ func (in aiValuationInput) toolInput() (json.RawMessage, error) {
 	} {
 		if value != nil {
 			input[key] = *value
+		}
+	}
+	for key, value := range map[string]string{"dcf_base": in.DCFBase, "wacc_source": in.WACCSource} {
+		if value != "" {
+			input[key] = value
 		}
 	}
 	return json.Marshal(input)

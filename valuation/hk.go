@@ -771,6 +771,7 @@ func buildHKMultiple(dates []string, series []*float64, price float64, raw *floa
 }
 
 func computeHKDCF(r *Result, fin *eastmoney.HKFinancials, params DCFParams) DCF {
+	params.Base = params.CashBase()
 	if isHKFinancial(fin.OrgType) {
 		return DCF{Params: params, Note: "金融机构（银行、保险）只参考 PB 和股息率，不做 DCF"}
 	}
@@ -784,7 +785,22 @@ func computeHKDCF(r *Result, fin *eastmoney.HKFinancials, params DCFParams) DCF 
 	if strings.Contains(fin.Standard, "美国") {
 		return DCF{Params: params, Note: "港股 DCF 暂只支持按国际会计准则（IFRS）或香港会计准则（HKFRS）编制的公司（当前为美国会计准则）"}
 	}
-	return computeDCF(r, params)
+	// 港股的年报现金流和港元无风险利率暂未接入：未显式指定现金基数时回退为 profit 并注明，显式指定 owner/fcf 时不计算；国债收益率折现回退为固定折现率。
+	fallbackProfit := !params.BaseExplicit && params.Base == BaseOwner
+	if fallbackProfit {
+		params.Base = BaseProfit
+	}
+	in := DCFInputs{CashFlowsNote: "港股暂不支持所有者收益和自由现金流口径", TreasuryNote: "港股暂不支持按国债收益率折现"}
+	dcf := computeDCF(r, params, in)
+	if fallbackProfit {
+		dcf.BasePeriod = "最近四个季度（TTM，港股暂只支持 profit）"
+		if dcf.Applicable {
+			dcf.Note = "港股暂只支持 profit 口径，已按 TTM 归母净利润 × 70% 计算"
+		} else if dcf.Note != "" {
+			dcf.Note = "港股暂只支持 profit 口径；" + dcf.Note
+		}
+	}
+	return dcf
 }
 
 // computeHKImpliedShares 由每期「股东应占溢利 ÷ 每股基本盈利」推算加权平均股本。

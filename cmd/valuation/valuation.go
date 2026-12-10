@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/alwqx/sec/cmd/internal/termtable"
@@ -41,7 +42,8 @@ func NewValuationCLI() *cobra.Command {
 	defaults := shared.DefaultDCFParams()
 	cmd.Flags().Float64("growth-rate", 0, "DCF: growth rate %, omit to use the 5-year CAGR, limited to ±15%")
 	cmd.Flags().Float64("terminal-growth", defaults.TerminalGrowth, "DCF: terminal growth rate %")
-	cmd.Flags().Float64("wacc", defaults.WACC, "DCF: discount rate %")
+	cmd.Flags().String("wacc", strconv.FormatFloat(defaults.WACC, 'f', -1, 64), "DCF: discount rate %, or \"treasury\" to use the current 10-year government bond yield (ChinaBond for A shares, US Treasury for US stocks)")
+	cmd.Flags().String("dcf-base", defaults.Base, "DCF: cash base, owner (owner earnings: net profit + D&A - maintenance capex), fcf (operating cash flow - capex) or profit (TTM net profit × 70%)")
 	cmd.Flags().Float64("margin-of-safety", defaults.MarginOfSafety, "DCF: margin of safety %")
 	return cmd
 }
@@ -63,7 +65,14 @@ func ValuationHandler(cmd *cobra.Command, args []string) error {
 		params.Growth = &growth
 	}
 	params.TerminalGrowth, _ = cmd.Flags().GetFloat64("terminal-growth")
-	params.WACC, _ = cmd.Flags().GetFloat64("wacc")
+	params.TerminalGrowthExplicit = cmd.Flags().Changed("terminal-growth")
+	waccText, _ := cmd.Flags().GetString("wacc")
+	var err error
+	if params.WACCMode, params.WACC, err = parseWACC(waccText); err != nil {
+		return err
+	}
+	params.Base, _ = cmd.Flags().GetString("dcf-base")
+	params.BaseExplicit = cmd.Flags().Changed("dcf-base")
 	params.MarginOfSafety, _ = cmd.Flags().GetFloat64("margin-of-safety")
 	if err := params.Validate(); err != nil {
 		return err
@@ -71,7 +80,6 @@ func ValuationHandler(cmd *cobra.Command, args []string) error {
 	var explainer *llm.ValuationExplainer
 	var cfg *config.Config
 	if explainFlag {
-		var err error
 		if explainer, cfg, err = openExplainer(cmd); err != nil {
 			return err
 		}
@@ -291,28 +299,58 @@ func printGraham(out io.Writer, r *shared.Result) {
 	}
 }
 
+// parseWACC 解析 --wacc：数字是固定折现率，treasury 是按 10 年期国债收益率折现，此时取不到收益率回退为默认 8%。
+func parseWACC(text string) (string, float64, error) {
+	text = strings.TrimSpace(text)
+	if strings.EqualFold(text, shared.WACCTreasury) {
+		return shared.WACCTreasury, shared.DefaultDCFParams().WACC, nil
+	}
+	value, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return "", 0, fmt.Errorf("--wacc 须为数字（单位 %%）或 %s", shared.WACCTreasury)
+	}
+	return shared.WACCFixed, value, nil
+}
+
 func printDCF(out io.Writer, r *shared.Result) {
 	dcf := r.DCF
-	fmt.Fprintln(out, "方法: 两阶段股权现金流折现。现金流近似为归母净利润 × 70%，折现结果视为股权价值，不再扣净负债")
-	fmt.Fprintln(out)
+	fmt.Fprintf(out, "方法: 两阶段股权现金流折现，现金基数为%s，折现结果视为股权价值，不再扣净负债\n\n", dcf.BaseLabel)
 	if dcf.Warning != "" {
 		fmt.Fprintf(out, "注意: %s\n\n", dcf.Warning)
 	}
+	printDCFBaseYears(out, dcf)
 	if !dcf.Applicable {
 		fmt.Fprintf(out, "【评估】%s\n", dcf.Note)
 		return
 	}
+	if dcf.Note != "" {
+		fmt.Fprintf(out, "说明: %s\n\n", dcf.Note)
+	}
+	waccFlag := "--wacc"
+	if dcf.Params.WACCMode == shared.WACCTreasury {
+		waccFlag = "--wacc treasury"
+	}
+	terminalNote := "--terminal-growth"
+	if dcf.TerminalGrowthSource != "" {
+		terminalNote += "，" + dcf.TerminalGrowthSource
+	}
 	richTable(out, []string{"参数", "数值", "说明"}, [][]string{
-		{"当前现金流 (近似)", humanMoney(*dcf.BaseCash), "TTM 归母净利润 × 70%"},
+		{"现金基数", humanMoney(*dcf.BaseCash), fmt.Sprintf("--dcf-base %s，%s", dcf.Params.Base, dcf.BasePeriod)},
 		{"增长期", "5 年", ""},
 		{"增长率", fpct(dcf.Params.Growth), dcf.GrowthSource},
-		{"永续增长率", fmt.Sprintf("%.1f%%", dcf.Params.TerminalGrowth), "--terminal-growth"},
-		{"折现率", fmt.Sprintf("%.1f%%", dcf.Params.WACC), "--wacc"},
+		{"永续增长率", fmt.Sprintf("%.1f%%", dcf.Params.TerminalGrowth), terminalNote},
+		{"折现率", fmt.Sprintf("%.2f%%", dcf.Params.WACC), waccFlag + "，" + dcf.WACCSource},
 		{"安全边际", fmt.Sprintf("%.1f%%", dcf.Params.MarginOfSafety), "--margin-of-safety"},
 	})
 	upside := "-"
 	if dcf.Upside != nil {
 		upside = fmt.Sprintf("%+.1f%%", *dcf.Upside)
+	}
+	implied := "-"
+	if dcf.ImpliedGrowth != nil {
+		implied = fmt.Sprintf("%.1f%%", *dcf.ImpliedGrowth)
+	} else if dcf.ImpliedGrowthNote != "" {
+		implied = dcf.ImpliedGrowthNote
 	}
 	fmt.Fprintln(out, "\n【DCF 估值结果】")
 	richTable(out, []string{"项目", "数值"}, [][]string{
@@ -323,8 +361,31 @@ func printDCF(out io.Writer, r *shared.Result) {
 		{"扣除安全边际后", fmt.Sprintf("%.2f", *dcf.FairPrice)},
 		{"收盘价", fmt.Sprintf("%.2f", r.Price)},
 		{"相对收盘价", upside},
+		{"反向 DCF 隐含 5 年增长率", implied},
 	})
-	fmt.Fprintln(out, "\nDCF 对参数高度敏感，可通过 --growth-rate、--wacc、--terminal-growth 调整")
+	fmt.Fprintln(out, "\n反向 DCF：沿用上面的现金基数、永续增长率和折现率，求每股价值（未扣安全边际）等于收盘价时的 5 年增长率。")
+	fmt.Fprintln(out, "DCF 对参数高度敏感，可通过 --dcf-base、--growth-rate、--wacc、--terminal-growth 调整")
+}
+
+// printDCFBaseYears 列出所有者收益、自由现金流用到的逐年科目，便于和现金流量表核对。
+func printDCFBaseYears(out io.Writer, dcf shared.DCF) {
+	if len(dcf.BaseYears) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "【现金基数逐年科目】")
+	rows := [][]string{}
+	for _, y := range dcf.BaseYears {
+		rows = append(rows, []string{y.Year, moneyOrDash(y.NetProfit), moneyOrDash(y.DA), moneyOrDash(y.Capex), moneyOrDash(y.Maintenance),
+			moneyOrDash(y.Owner), moneyOrDash(y.OCF), moneyOrDash(y.FCF), y.Note})
+	}
+	richTable(out, []string{"年度", "归母净利润", "折旧摊销", "资本支出", "维持性资本支出", "所有者收益", "经营现金流", "自由现金流", "说明"}, rows)
+	average := "-"
+	if dcf.BaseAverage != nil {
+		average = humanMoney(*dcf.BaseAverage)
+	}
+	fmt.Fprintf(out, "最近一年: %s  3 年平均: %s  所用期间: %s\n", moneyOrDash(dcf.BaseLatest), average, dcf.BasePeriod)
+	fmt.Fprintln(out, "维持性资本支出以折旧摊销近似，不超过实际资本支出；折旧摊销、资本支出和经营现金流来自合并现金流量表，含少数股东部分。")
+	fmt.Fprintln(out)
 }
 
 // --- Helpers ---

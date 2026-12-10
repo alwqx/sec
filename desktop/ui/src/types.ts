@@ -534,10 +534,17 @@ export interface ValuationHistory { since: string; samples: number; min: number;
 export interface ValuationScenario { label: string; multiple: number; price: number; change: number }
 export interface ValuationMultiple { current: number | null; raw: number | null; note?: string; history: ValuationHistory | null; series: (number | null)[]; scenarios: ValuationScenario[] }
 export interface ValuationAnnual { year: string; eps: number | null; bps: number | null; roe: number | null; revenue: number | null; profit: number | null }
+export interface ValuationCashFlowYear {
+  year: string; net_profit: number | null; da: number | null; capex: number | null; ocf: number | null
+  maintenance_capex: number | null; owner_earnings: number | null; fcf: number | null; note?: string
+}
 export interface ValuationDCF {
   applicable: boolean; note: string; warning: string; growth_source: string
-  params: { growth: number | null; terminal_growth: number; wacc: number; margin_of_safety: number }
+  params: { growth: number | null; terminal_growth: number; wacc: number; margin_of_safety: number; base: string; wacc_mode: string }
+  base_label: string; base_period: string; base_years: ValuationCashFlowYear[] | null; base_latest: number | null; base_average: number | null
+  wacc_source: string; treasury: { rate: number; date: string; source: string } | null; terminal_growth_source?: string
   base_cash: number | null; growth_pv: number | null; terminal_pv: number | null; terminal_share: number | null; value: number | null; per_share: number | null; fair_price: number | null; upside: number | null
+  implied_growth: number | null; implied_growth_note: string
 }
 export interface ValuationPeerMetric {
   current: number | null; samples: number; excluded: number; short: boolean; median: number | null; rank: number | null; percentile: number | null; premium: number | null

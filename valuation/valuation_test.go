@@ -27,6 +27,13 @@ func flat(n int, pe, pb, ps float64) []*eastmoney.ValuationPoint {
 	return points
 }
 
+// profitParams 是按旧口径（TTM 归母净利润 × 70%）计算 DCF 的默认参数，不需要年报现金流。
+func profitParams() DCFParams {
+	params := DefaultDCFParams()
+	params.Base = BaseProfit
+	return params
+}
+
 func annual(year string, profit float64) *eastmoney.PerformanceReport {
 	return &eastmoney.PerformanceReport{Date: year + "-12-31", EPS: num(1), BPS: num(2), ROE: num(10), Revenue: num(1000), Profit: num(profit)}
 }
@@ -94,7 +101,9 @@ func TestLossCompany(t *testing.T) {
 	points := flat(3, 10, 2, 5)
 	points = append(points, point("2026-01-04", num(-20), num(2), num(5)))
 	reports := []*eastmoney.PerformanceReport{annual("2025", 100), annual("2023", 50)}
-	r := Compute(points, reports, DefaultDCFParams())
+	params := DefaultDCFParams()
+	params.Base = BaseProfit
+	r := Compute(points, reports, params)
 	require.Nil(t, r.PE.Current)
 	require.Equal(t, -20.0, *r.PE.Raw)
 	require.Nil(t, r.PE.History.Percentile, "历史还在，但当前值没有分位")
@@ -168,7 +177,7 @@ func TestAnnualsIgnoreQuarterlyReports(t *testing.T) {
 }
 
 func TestDCF(t *testing.T) {
-	params := DCFParams{Growth: num(10), TerminalGrowth: 3, WACC: 8, MarginOfSafety: 20}
+	params := DCFParams{Growth: num(10), TerminalGrowth: 3, WACC: 8, MarginOfSafety: 20, Base: BaseProfit}
 	r := Compute(flat(3, 10, 2, 5), nil, params)
 	dcf := r.DCF
 	require.True(t, dcf.Applicable)
@@ -192,7 +201,9 @@ func TestDCF(t *testing.T) {
 
 func TestDCFWithoutPriceHasNoUpside(t *testing.T) {
 	r := &Result{Shares: 1e8, ProfitTTM: num(5e8)}
-	dcf := computeDCF(r, DefaultDCFParams())
+	params := DefaultDCFParams()
+	params.Base = BaseProfit
+	dcf := computeDCF(r, params, DCFInputs{})
 	require.True(t, dcf.Applicable)
 	require.NotNil(t, dcf.FairPrice)
 	require.Nil(t, dcf.Upside, "没有收盘价时不能报 0%")
@@ -211,7 +222,7 @@ func TestDCFGrowthSource(t *testing.T) {
 		{nil, 5, "默认 5%"},
 	}
 	for _, tc := range cases {
-		dcf := Compute(flat(1, 10, 2, 5), tc.reports, DefaultDCFParams()).DCF
+		dcf := Compute(flat(1, 10, 2, 5), tc.reports, profitParams()).DCF
 		require.InDelta(t, tc.growth, *dcf.Params.Growth, 1e-9)
 		require.Contains(t, dcf.GrowthSource, tc.source)
 	}
@@ -219,7 +230,7 @@ func TestDCFGrowthSource(t *testing.T) {
 
 // 手动输入 0 是零增长，不能换成历史增长率。
 func TestDCFZeroGrowthIsNotAuto(t *testing.T) {
-	params := DefaultDCFParams()
+	params := profitParams()
 	params.Growth = num(0)
 	reports := []*eastmoney.PerformanceReport{annual("2025", 121), annual("2023", 100)}
 	dcf := Compute(flat(1, 10, 2, 5), reports, params).DCF
@@ -236,13 +247,13 @@ func TestDCFZeroGrowthIsNotAuto(t *testing.T) {
 func TestDCFFinancialWarning(t *testing.T) {
 	points := flat(1, 10, 2, 5)
 	points[0].Board = "银行Ⅱ"
-	require.Contains(t, Compute(points, nil, DefaultDCFParams()).DCF.Warning, "金融行业")
+	require.Contains(t, Compute(points, nil, profitParams()).DCF.Warning, "金融行业")
 }
 
 func TestDCFMissingShares(t *testing.T) {
 	points := flat(1, 10, 2, 5)
 	points[0].Shares = 0
-	require.False(t, Compute(points, nil, DefaultDCFParams()).DCF.Applicable)
+	require.False(t, Compute(points, nil, profitParams()).DCF.Applicable)
 }
 
 func TestValidate(t *testing.T) {
@@ -252,6 +263,7 @@ func TestValidate(t *testing.T) {
 		{}, {WACC: math.NaN()}, {WACC: 8, Growth: num(math.NaN())}, {WACC: 8, TerminalGrowth: math.NaN()}, {WACC: 8, MarginOfSafety: math.NaN()},
 		{WACC: 8, MarginOfSafety: 95}, {WACC: 8, MarginOfSafety: -1}, {WACC: 60}, {WACC: 8, Growth: num(200)}, {TerminalGrowth: 30, WACC: 40},
 		{WACC: 8, TerminalGrowth: 8}, {WACC: 3, TerminalGrowth: 8}, {WACC: 8, TerminalGrowth: 7.5}, {WACC: math.Inf(1)},
+		{WACC: 8, Base: "cash"}, {WACC: 8, WACCMode: "bond"},
 	} {
 		require.Error(t, bad.Validate(), "%+v", bad)
 	}

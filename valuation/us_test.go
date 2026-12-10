@@ -132,7 +132,7 @@ func pointAt(t *testing.T, r *Result, date string) int {
 func TestComputeUS(t *testing.T) {
 	now, _ := time.Parse(time.DateOnly, "2026-11-01")
 	bars := usBars("2025-01-01", "2026-10-30", "2026-06-01", 40, 10)
-	r, err := computeUS("$TEST", "Banks", "6021", usFacts(t), nil, nil, bars, 0, DefaultDCFParams(), now)
+	r, err := computeUS("$TEST", "Banks", "6021", usFacts(t), nil, nil, bars, 0, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.Equal(t, "USD", r.Currency)
 	require.Equal(t, "Banks（金融业）", r.Industry)
@@ -180,7 +180,7 @@ func TestDetectSplitsChecksShares(t *testing.T) {
 }
 
 func TestComputeUSNoData(t *testing.T) {
-	_, err := computeUS("$TEST", "", "", usFacts(t), nil, nil, nil, 0, DefaultDCFParams(), time.Now())
+	_, err := computeUS("$TEST", "", "", usFacts(t), nil, nil, nil, 0, DefaultDCFParams(), DCFInputs{}, time.Now())
 	require.ErrorIs(t, err, ErrNoData)
 }
 
@@ -203,7 +203,7 @@ func TestComputeUSDividendStopped(t *testing.T) {
 			{"2026-01-01", "2026-12-31", 50, "FY", "10-K", "2027-01-30", "e"},
 		},
 	})
-	r, err := computeUS("$TEST", "", "", facts, nil, nil, usBars("2025-01-01", "2027-02-26", "", 40, 40), 0, DefaultDCFParams(), now)
+	r, err := computeUS("$TEST", "", "", facts, nil, nil, usBars("2025-01-01", "2027-02-26", "", 40, 40), 0, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.NotNil(t, r.Dividends)
 	require.Equal(t, 0.0, *r.Dividends.Yield)
@@ -219,11 +219,11 @@ func TestComputeUSCalibratesShareClasses(t *testing.T) {
 	now, _ := time.Parse(time.DateOnly, "2026-11-01")
 	facts := usFactsWith(t, nil, testFact{"", "2026-10-20", 1, "Q", "10-Q", "2026-10-25", "f"}, testFact{"", "2026-10-20", 99, "Q", "10-Q", "2026-10-25", "f"})
 	bars := usBars("2026-10-01", "2026-10-30", "", 10, 10)
-	r, err := computeUS("$TEST", "", "", facts, nil, nil, bars, 1600, DefaultDCFParams(), now)
+	r, err := computeUS("$TEST", "", "", facts, nil, nil, bars, 1600, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.InDelta(t, 1600.0, r.Shares, 1e-9)
 	// 只有一类股票时不校准。
-	r, err = computeUS("$TEST", "", "", usFacts(t), nil, nil, bars, 1600, DefaultDCFParams(), now)
+	r, err = computeUS("$TEST", "", "", usFacts(t), nil, nil, bars, 1600, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.InDelta(t, 400.0, r.Shares, 1e-9)
 }
@@ -241,7 +241,7 @@ func TestComputeUSWeightedShares(t *testing.T) {
 			{"2025-01-01", "2025-12-31", 7, "FY", "10-K", "2026-01-30", "a"},
 		},
 	}, testFact{})
-	r, err := computeUS("$TEST", "", "", facts, nil, nil, usBars("2026-01-02", "2026-10-30", "2026-06-01", 40, 10), 0, DefaultDCFParams(), now)
+	r, err := computeUS("$TEST", "", "", facts, nil, nil, usBars("2026-01-02", "2026-10-30", "2026-06-01", 40, 10), 0, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.Equal(t, "2026-01-30", r.Dates[0], "第一个加权股数在 2026-01-30 申报")
 	i := pointAt(t, r, "2026-06-02")
@@ -250,7 +250,7 @@ func TestComputeUSWeightedShares(t *testing.T) {
 	require.InDelta(t, 4000.0, r.MarketCap, 1e-9)
 
 	// 封面和加权股数都超过 15 个月没有更新时不估值。
-	_, err = computeUS("$TEST", "", "", usFactsWith(t, nil, testFact{}), nil, nil, usBars("2026-01-02", "2026-10-30", "", 40, 40), 0, DefaultDCFParams(), now)
+	_, err = computeUS("$TEST", "", "", usFactsWith(t, nil, testFact{}), nil, nil, usBars("2026-01-02", "2026-10-30", "", 40, 40), 0, DefaultDCFParams(), DCFInputs{}, now)
 	require.ErrorIs(t, err, ErrStaleShares)
 }
 
@@ -297,16 +297,16 @@ func TestComputeUSClassShares(t *testing.T) {
 	}
 	facts := usFactsWith(t, nil, testFact{})
 	bars := usBars("2026-05-01", "2026-10-30", "", 10, 10)
-	_, err := computeUS("$TEST.B", "", "", facts, nil, nil, bars, 100, DefaultDCFParams(), now)
+	_, err := computeUS("$TEST.B", "", "", facts, nil, nil, bars, 100, DefaultDCFParams(), DCFInputs{}, now)
 	require.ErrorIs(t, err, ErrStaleShares)
-	r, err := computeUS("$TEST.B", "", "", facts, covers, nil, bars, 100, DefaultDCFParams(), now)
+	r, err := computeUS("$TEST.B", "", "", facts, covers, nil, bars, 100, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.Equal(t, "2026-05-01", r.Dates[0])
 	require.InDelta(t, 90.0*10/1000, *r.PB.Series[0], 1e-9, "1 股 A 折 40 股 B，市值 = 10 × (50 + 40 × 1)")
 	require.Contains(t, r.SharesNote, "按申报封面上各类别的股数折算")
 
 	// 新浪的当前股本不大于这类股票自身的股数时无法折算，错误里说明原因。
-	_, err = computeUS("$TEST.B", "", "", facts, covers, nil, bars, 50, DefaultDCFParams(), now)
+	_, err = computeUS("$TEST.B", "", "", facts, covers, nil, bars, 50, DefaultDCFParams(), DCFInputs{}, now)
 	require.ErrorIs(t, err, ErrStaleShares)
 	require.ErrorContains(t, err, "不大于申报封面上这类股票的股数")
 	require.InDelta(t, 100.0, r.Shares, 1e-9)
@@ -316,7 +316,7 @@ func TestComputeUSClassShares(t *testing.T) {
 		{End: "2025-12-31", Filed: "2026-01-30", Member: "A", EPS: 20, Shares: 2},
 		{End: "2025-12-31", Filed: "2026-01-30", Member: "B", EPS: 0.5, Shares: 80},
 	}
-	r, err = computeUS("$TEST.B", "", "", facts, covers, earnings, bars, 100, DefaultDCFParams(), now)
+	r, err = computeUS("$TEST.B", "", "", facts, covers, earnings, bars, 100, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	byYear := map[string]Annual{}
 	for _, a := range r.Annuals {
@@ -329,7 +329,7 @@ func TestComputeUSClassShares(t *testing.T) {
 
 	// 这类股票的股数不是折算后的（每股收益 × 股数和净利润 40 对不上）时只用每股收益，每股净资产留空。
 	earnings[1].Shares = 20
-	r, err = computeUS("$TEST.B", "", "", facts, covers, earnings, bars, 100, DefaultDCFParams(), now)
+	r, err = computeUS("$TEST.B", "", "", facts, covers, earnings, bars, 100, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	for _, a := range r.Annuals {
 		if a.Year == "2025" {
@@ -374,7 +374,7 @@ func TestComputeUSClassSharesOnly(t *testing.T) {
 	covers := []edgar.ClassShares{
 		{Date: "2026-04-20", Filed: "2026-04-30", Classes: []edgar.ShareClass{{Member: "A", Symbol: "TEST.A", Shares: 1}, {Member: "B", Symbol: "TEST.B", Shares: 50}}},
 	}
-	r, err := computeUS("$TEST.B", "", "", facts, covers, nil, usBars("2026-02-02", "2026-10-30", "", 10, 10), 90, DefaultDCFParams(), now)
+	r, err := computeUS("$TEST.B", "", "", facts, covers, nil, usBars("2026-02-02", "2026-10-30", "", 10, 10), 90, DefaultDCFParams(), DCFInputs{}, now)
 	require.NoError(t, err)
 	require.Equal(t, "2026-04-30", r.Dates[0], "封面申报之前只有加权股数的日子不计算")
 }
