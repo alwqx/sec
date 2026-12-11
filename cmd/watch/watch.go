@@ -8,6 +8,8 @@
 //	sec watch note [code]  view or edit investment thesis and notes
 //	sec watch tag [code]   view or edit circle-of-competence tags
 //	sec watch check [code] view or edit business checklist with quality references
+//	sec watch position [code] [shares]  view or set the number of shares held
+//	sec watch earnings     look-through earnings of the holdings
 package watch
 
 import (
@@ -34,7 +36,7 @@ func NewWatchCLI() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "watch",
 		Aliases:       []string{"w"},
-		Short:         "Manage stock watchlist, investment thesis, tags and business checklist",
+		Short:         "Manage stock watchlist, investment thesis, tags, business checklist, holdings and look-through earnings",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
@@ -62,6 +64,8 @@ func NewWatchCLI() *cobra.Command {
 		newWatchNoteCLI(),
 		newWatchTagCLI(),
 		newWatchCheckCLI(),
+		newWatchPositionCLI(),
+		newWatchEarningsCLI(),
 	)
 	return cmd
 }

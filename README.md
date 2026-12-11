@@ -98,7 +98,7 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 | 类别 | 命令 |
 | --- | --- |
 | 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`industry list／members／show`、`financials`、`annual-report`、`valuation`、`quality`、`strategy ma／macd／rsi／boll` |
-| 自选 | `watch`、`watch add`、`watch remove`、`watch note`、`watch tag`、`watch check` |
+| 自选 | `watch`、`watch add`、`watch remove`、`watch note`、`watch tag`、`watch check`、`watch position`、`watch earnings` |
 | 公告与 IPO | `announcements`、`insider`、`filings`、`ipo list／calendar／prospectus／download／ask` |
 | 宏观 | `macro cn <指标>`、`macro us <指标>`、`macro cn／us overview`、`macro compare`、`macro cross-asset` |
 | 汇率 | `fx quote／history／fixing／reference／cross／spread` |
@@ -137,7 +137,7 @@ CLI 终端 K 线（`sec kline`）：
 | --- | --- |
 | `~/.sec/config.json` | CLI 与 Desktop 共用配置：SEC 联系邮箱、AI 模型配置 |
 | `~/.sec/secret.key` | AI API Key 的加密密钥，不要和 `config.json` 一起同步 |
-| `~/.sec/watchlist.json` | CLI 与 Desktop 共享的自选列表、投资逻辑、能力圈标签与检查清单（最多 500 只，带文件锁） |
+| `~/.sec/watchlist.json` | CLI 与 Desktop 共享的自选列表、投资逻辑、能力圈标签、检查清单与持仓股数（最多 500 只，带文件锁） |
 | `~/.sec/cache/` | 证券列表、宏观历史、SEC 数据等缓存 |
 | `~/.sec/desktop/` | Desktop 界面偏好 |
 

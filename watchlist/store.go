@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +27,8 @@ const (
 	MaxThesisRunes = 4000
 	MaxTagsPerItem = 20
 	MaxTagRunes    = 40
+	// MaxShares 是持仓股数上限，防止误输入（比如把金额当股数）。
+	MaxShares = 1e12
 )
 
 var (
@@ -46,7 +49,10 @@ type Item struct {
 	Thesis       string             `json:"thesis,omitempty"`
 	Tags         []string           `json:"tags,omitempty"`
 	Checklist    []ChecklistState   `json:"checklist,omitempty"`
-	UpdatedAt    string             `json:"updated_at,omitempty"`
+	// Shares 是用户维护的当前持仓股数快照，允许小数（美股零股）；为 nil 时只是观察，不计入看透盈余。
+	// 发生拆股、送转或加减仓后需要用户手动更新，sec 不记录交易流水。
+	Shares    *float64 `json:"shares,omitempty"`
+	UpdatedAt string   `json:"updated_at,omitempty"`
 }
 
 // Patch 描述对单只自选证券元数据的局部修改；为 nil 的指针字段保持原值不变，避免并发操作互相覆盖。
@@ -58,6 +64,8 @@ type Patch struct {
 	RemoveTags     []string
 	SetChecklist   *[]ChecklistState
 	PatchChecklist []ChecklistPatch
+	Shares         *float64 // 设置持仓股数，须为正数
+	ClearShares    bool     // 清除持仓股数，与 Shares 同时指定时报错
 }
 
 // TagSummary 汇总一个标签关联的自选证券。
@@ -223,8 +231,27 @@ func normalizeItem(item Item, strictChecklist bool) (Item, error) {
 		return item, err
 	}
 	item.Checklist = checklist
+	if item.Shares != nil {
+		// 指数不能持有；手工编辑文件留下的股数忽略，不影响读取。
+		if item.SecurityType == types.SecurityTypeIndex {
+			item.Shares = nil
+		} else if err := validateShares(*item.Shares); err != nil {
+			return item, err
+		}
+	}
 	item.UpdatedAt = strings.TrimSpace(item.UpdatedAt)
 	return item, nil
+}
+
+// validateShares 校验持仓股数：有限的正数，不超过 MaxShares。
+func validateShares(shares float64) error {
+	if math.IsNaN(shares) || math.IsInf(shares, 0) || shares <= 0 {
+		return fmt.Errorf("%w：持仓股数须为正数", ErrInvalid)
+	}
+	if shares > MaxShares {
+		return fmt.Errorf("%w：持仓股数不能超过 %g", ErrInvalid, float64(MaxShares))
+	}
+	return nil
 }
 
 func normalize(item Item) (Item, error) {
@@ -402,6 +429,7 @@ func (s Store) readLocked(ctx context.Context) ([]Item, error) {
 				item.Thesis = prev.Thesis
 				item.Tags = prev.Tags
 				item.Checklist = prev.Checklist
+				item.Shares = prev.Shares
 				item.UpdatedAt = prev.UpdatedAt
 				merged[index] = item
 			} else {
@@ -517,6 +545,22 @@ func (s Store) Remove(ctx context.Context, keys ...string) ([]Item, []Item, erro
 }
 
 func applyPatch(item Item, patch Patch) (Item, error) {
+	if patch.ClearShares && patch.Shares != nil {
+		return item, fmt.Errorf("%w：不能同时设置和清除持仓股数", ErrInvalid)
+	}
+	if patch.Shares != nil {
+		if item.SecurityType == types.SecurityTypeIndex {
+			return item, fmt.Errorf("%w：指数不能设置持仓股数", ErrInvalid)
+		}
+		if err := validateShares(*patch.Shares); err != nil {
+			return item, err
+		}
+		shares := *patch.Shares
+		item.Shares = &shares
+	}
+	if patch.ClearShares {
+		item.Shares = nil
+	}
 	if patch.Note != nil {
 		item.Note = *patch.Note
 	}
@@ -606,7 +650,7 @@ func applyPatch(item Item, patch Patch) (Item, error) {
 	if err != nil {
 		return item, err
 	}
-	if normalized.Note == "" && normalized.Thesis == "" && len(normalized.Tags) == 0 && len(normalized.Checklist) == 0 {
+	if normalized.Note == "" && normalized.Thesis == "" && len(normalized.Tags) == 0 && len(normalized.Checklist) == 0 && normalized.Shares == nil {
 		normalized.UpdatedAt = ""
 	} else {
 		normalized.UpdatedAt = time.Now().Format("2006-01-02")

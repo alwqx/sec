@@ -676,6 +676,20 @@ func computeUS(code, industry, sic string, facts *edgar.Facts, covers []edgar.Cl
 	result := ComputeWith(points, reports, params, in)
 	result.Code = code
 	result.Currency = "USD"
+	// 年报的报告期按财年编号拼成，非自然年财年（比如截至次年 1 月）的实际截止日以 SEC 申报为准。
+	ends := map[string]string{}
+	for _, p := range annualIncome {
+		ends[strconv.Itoa(p.FiscalYear)] = p.End
+	}
+	for i := range result.Annuals {
+		if end := ends[result.Annuals[i].Year]; end != "" {
+			result.Annuals[i].End = end
+		}
+	}
+	result.ProfitTTMEnd = ""
+	if p := profit.at(bars[len(bars)-1].Date); p != nil && result.ProfitTTM != nil {
+		result.ProfitTTMEnd = p.end
+	}
 	result.Disclaimer = "美股估值由 SEC XBRL 财务数据和新浪不复权日线计算：市值 = 收盘价 × 当时申报的流通股数（封面股数；只按类别申报时从申报封面页读取各类股数，按新浪的当前股数折算成所查这类股票；都没有时用季度稀释加权股数；拆股后按比例调整），PE、PS 用最近四个季度，PB 用最近一期股东权益，股息率用最近一个完整财年支付的现金股息，都只用当天之前已经申报的数值；报告期后来被重述时，历史估值也用重述后的数字。" + result.Disclaimer
 	result.PeersNote = "美股暂无同行业对比，规则汇总未计入行业规则"
 	result.SharesNote = sharesNote
