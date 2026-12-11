@@ -42,6 +42,25 @@ func TestLookup(t *testing.T) {
 	require.True(t, gock.IsDone())
 }
 
+func TestCompaniesDeduplicatesByCIK(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").Reply(200).BodyString(
+		`{"0":{"cik_str":320193,"ticker":"AAPL","title":"Apple Inc."},"1":{"cik_str":1652044,"ticker":"GOOGL","title":"Alphabet Inc."},"2":{"cik_str":1652044,"ticker":"GOOG","title":"Alphabet Inc."},"3":{"cik_str":789019,"ticker":"MSFT","title":"Microsoft Corp"}}`)
+	c := client(t)
+	list, err := c.Companies(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []Company{
+		{CIK: 320193, Ticker: "AAPL", Name: "Apple Inc."},
+		{CIK: 1652044, Ticker: "GOOGL", Name: "Alphabet Inc."},
+		{CIK: 789019, Ticker: "MSFT", Name: "Microsoft Corp"},
+	}, list)
+	// Lookup 仍能查到同一 CIK 的第二类股票代码 GOOG。
+	goog, err := c.Lookup(context.Background(), "GOOG")
+	require.NoError(t, err)
+	require.Equal(t, 1652044, goog.CIK)
+	require.True(t, gock.IsDone())
+}
+
 func TestFilings(t *testing.T) {
 	defer gock.Off()
 	gock.New("https://data.sec.gov").Get("/submissions/CIK0000320193.json").Reply(200).BodyString(submissionsBody)
@@ -152,9 +171,10 @@ func TestParseTickersOrder(t *testing.T) {
 	}
 	body += "}"
 	for range 20 {
-		companies, err := parseTickers([]byte(body))
+		companies, ordered, err := parseTickers([]byte(body))
 		require.NoError(t, err)
 		require.Equal(t, 1, companies["DUP"].CIK)
+		require.Equal(t, 1, ordered[0].CIK)
 	}
 }
 

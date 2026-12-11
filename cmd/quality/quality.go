@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/alwqx/sec/cmd/industry"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/provider/edgar"
@@ -18,24 +19,44 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// peerListSize 是文本模式最多展示的同行明细行数（另始终保留本公司），--json 输出全部。
+const peerListSize = 10
+
 func NewQualityCLI() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "quality <code>",
-		Short:         "Show 10-year business quality: ROE and leverage, margins, cash conversion, capital needs, the retained-earnings test, share count changes and buybacks",
+		Short:         "Show 10-year business quality: ROE and leverage, margins, cash conversion, capital needs, the retained-earnings test, share count changes, buybacks, and industry peer percentiles",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.ExactArgs(1),
 		RunE:          handler,
 	}
 	cmd.Flags().Bool("json", false, "Output the full quality panel as JSON")
+	cmd.Flags().Bool("peers", true, "Include industry peer quality percentiles (申万二级 for A-shares, GICS Level 1 for US stocks; --peers=false to skip)")
+	cmd.Flags().String("date", "", "Query date for industry membership and disclosed annual reports (YYYYMMDD or YYYY-MM-DD), defaults to today")
 	return cmd
 }
 
-// analyze 计算质量面板，测试时替换。
-var analyze = shared.Analyze
+// analyze 与 loadPeers 计算质量面板和同行业分位，测试时替换。
+var (
+	analyze   = shared.Analyze
+	loadPeers = shared.LoadPeers
+)
 
 func handler(cmd *cobra.Command, args []string) error {
 	asJSON, _ := cmd.Flags().GetBool("json")
+	withPeers, _ := cmd.Flags().GetBool("peers")
+	dateText, _ := cmd.Flags().GetString("date")
+	var (
+		date string
+		err  error
+	)
+	if strings.TrimSpace(dateText) != "" || withPeers {
+		date, err = industry.ParseDate(dateText)
+		if err != nil {
+			return err
+		}
+	}
 	out := cmd.OutOrStdout()
 	secs, err := sina.Resolve(cmd.Context(), args[0])
 	if err != nil {
@@ -48,13 +69,20 @@ func handler(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "未找到证券: %s\n", args[0])
 		return nil
 	}
-	// 美股访问 SEC 需要共享配置里的联系邮箱，只在查询美股时读取。
+	// 美股访问 SEC 需要共享配置里的联系邮箱，只在查询美股时读取；复用同一 Client 和 FactsCache 避免同行比较时重复下载本公司数据。
+	var (
+		usClient *edgar.Client
+		usFacts  edgar.FactsCache
+	)
 	us := func(ctx context.Context) (*edgar.Client, func(context.Context, int) (*edgar.Facts, error), error) {
-		cfg, err := config.LoadOrWarn(ctx, cmd.ErrOrStderr())
-		if err != nil {
-			return nil, nil, err
+		if usClient == nil {
+			cfg, err := config.LoadOrWarn(ctx, cmd.ErrOrStderr())
+			if err != nil {
+				return nil, nil, err
+			}
+			usClient = &edgar.Client{Email: cfg.SECEmail}
 		}
-		return &edgar.Client{Email: cfg.SECEmail}, nil, nil
+		return usClient, usFacts.Loader(usClient), nil
 	}
 	var noData error
 	for _, sec := range valuation.Candidates(secs, args[0]) {
@@ -71,6 +99,9 @@ func handler(cmd *cobra.Command, args []string) error {
 		if result.Name == "" {
 			result.Name = sec.Name
 		}
+		if withPeers {
+			loadPeers(cmd.Context(), result, shared.PeerOptions{Date: date, US: us})
+		}
 		if asJSON {
 			return utils.PrintJSON(out, result)
 		}
@@ -84,7 +115,7 @@ func handler(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// Render 输出质量面板：逐年数值表、各项汇总和留存检验。
+// Render 输出质量面板：逐年数值表、各项汇总、留存检验、股本回购以及同行业质量分位。
 func Render(out io.Writer, r *shared.Result) {
 	unit := "元"
 	if r.Currency == "USD" {
@@ -149,6 +180,7 @@ func Render(out io.Writer, r *shared.Result) {
 	}
 
 	renderShares(out, r.Shares, r.Market == "cn")
+	renderPeers(out, r.Peers, r.PeersNote)
 
 	if len(r.Notes) > 0 {
 		fmt.Fprintln(out, "\n口径说明：")
@@ -157,6 +189,69 @@ func Render(out io.Writer, r *shared.Result) {
 		}
 	}
 	fmt.Fprintf(out, "\n%s\n\n", r.Disclaimer)
+}
+
+// renderPeers 输出同行业质量分位比较。
+func renderPeers(out io.Writer, p *shared.Peers, note string) {
+	if p == nil {
+		if note != "" {
+			fmt.Fprintln(out, "\n【行业内质量分位】")
+			fmt.Fprintf(out, "说明：%s\n", note)
+		}
+		return
+	}
+	fmt.Fprintf(out, "\n【行业内质量分位】%s：%s（%s）  归属日期: %s", p.SchemeLabel, p.Industry, p.IndustryCode, dash(p.Date))
+	if p.DataDate != "" {
+		fmt.Fprintf(out, "（分类更新 %s）", p.DataDate)
+	}
+	fmt.Fprintf(out, "  数据年份: %s  样本: 共 %d 家（%d 家有该年年报）\n", dash(p.Year), p.Total, p.Available)
+
+	table := termtable.New(out, []string{"指标", "本公司", "行业中位数", "排名(高到低)", "行业分位", "有效样本", "说明"}, termtable.Compact)
+	for _, m := range p.Metrics {
+		format := times
+		if m.Unit == "%" {
+			format = pct
+		}
+		median := format(m.Median)
+		if m.Short {
+			median = "样本不足"
+		}
+		rank := "-"
+		if m.Rank != nil {
+			rank = fmt.Sprintf("%d / %d", *m.Rank, m.Samples)
+		}
+		text := m.Rule
+		if m.Note != "" {
+			text = strings.TrimPrefix(text+"；"+m.Note, "；")
+		}
+		samples := fmt.Sprintf("%d 家（排除 %d 家）", m.Samples, m.Excluded)
+		table.Append([]string{m.Name, format(m.Value), median, rank, pct0(m.Percentile), samples, text})
+	}
+	table.Render()
+
+	if len(p.Items) > 0 {
+		shown := make([]shared.PeerItem, 0, min(len(p.Items), peerListSize+1))
+		for i, item := range p.Items {
+			if i < peerListSize || item.Self {
+				shown = append(shown, item)
+			}
+		}
+		if len(p.Items) > len(shown) {
+			fmt.Fprintf(out, "同行明细（按 ROE 降序展示前 %d 家及本公司，共 %d 家，--json 查看全部）：\n", peerListSize, len(p.Items))
+		}
+		detail := termtable.New(out, []string{"代码", "名称", "财年", "ROE", "毛利率", "净利率", "现金/净利", "说明"}, termtable.Compact)
+		for _, item := range shown {
+			name := item.Name
+			if item.Self {
+				name = "▶ " + name
+			}
+			detail.Append([]string{item.Code, dash(name), dash(item.Year), pct(item.ROE), pct(item.GrossMargin), pct(item.NetMargin), times(item.CashToProfit), item.Note})
+		}
+		detail.Render()
+	}
+	for _, n := range p.Notes {
+		fmt.Fprintf(out, "- %s\n", n)
+	}
 }
 
 // renderShares 输出股本变化与回购。

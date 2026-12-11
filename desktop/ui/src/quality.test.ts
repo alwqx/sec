@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pct, percentileText, qualityColumns, qualityUnit, shareChangeText, shareCount, signedPct, summaryText, summaryValue, times } from './quality.ts'
-import type { QualitySummary } from './types.ts'
+import {
+  pct, peerMedianText, peerMetricDescription, peerMetricValue, peerRankText,
+  percentileText, qualityColumns, qualityUnit, shareChangeText, shareCount,
+  signedPct, summaryText, summaryValue, times, visiblePeerItems,
+} from './quality.ts'
+import type { QualityPeerItem, QualitySummary } from './types.ts'
 
 test('quality formatting keeps null as a dash', () => {
   assert.equal(pct(null), '—')
@@ -41,4 +45,31 @@ test('share change shows sign and direction', () => {
   assert.equal(shareCount(25000), '2.50 万股')
   assert.equal(shareCount(null), '—')
   assert.equal(percentileText(37.5), '38%')
+})
+
+test('peer quality metrics handle short samples, missing values, and self visibility', () => {
+  assert.equal(peerMetricValue({ unit: '%' }, 28.44), '28.4%')
+  assert.equal(peerMetricValue({ unit: '倍' }, 1.086), '1.09')
+  assert.equal(peerMedianText({ unit: '%', short: true, median: null }), '样本不足')
+  assert.equal(peerMedianText({ unit: '%', short: false, median: 18.2 }), '18.2%')
+  assert.equal(peerRankText({ rank: 2, samples: 18, short: false }), '2 / 18')
+  assert.equal(peerRankText({ rank: null, samples: 18, short: false }), '—')
+  assert.equal(peerRankText({ rank: 1, samples: 3, short: true }), '—')
+  assert.equal(peerMetricDescription({ rule: '', note: '有效样本仅 3 家' }), '有效样本仅 3 家')
+  assert.equal(peerMetricDescription({ rule: '中位数 18.2%', note: '排除 1 家' }), '中位数 18.2%；排除 1 家')
+
+  const peers: QualityPeerItem[] = Array.from({ length: 12 }, (_, idx) => ({
+    code: `SH6000${String(idx).padStart(2, '0')}`,
+    name: `公司${idx}`,
+    self: idx === 11,
+    year: '2025',
+    roe: 20 - idx,
+    gross_margin: 40,
+    net_margin: 15,
+    cash_to_profit: 1.1,
+  }))
+  const collapsed = visiblePeerItems(peers, false, 10)
+  assert.equal(collapsed.length, 11)
+  assert.equal(collapsed[collapsed.length - 1].code, 'SH600011')
+  assert.equal(visiblePeerItems(peers, true, 10).length, 12)
 })

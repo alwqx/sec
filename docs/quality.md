@@ -10,10 +10,12 @@
 所有数值都由年报按固定规则机械计算，只陈述事实，不打“巴菲特评分”，不给买卖建议。无法计算的指标为 `null`，原因写在 `note` 或 `notes` 里，不用 0 代替。
 
 ```bash
-sec quality SH600519          # A 股
-sec quality 600036            # 纯数字代码依次试沪深北结果，和 sec valuation 一样
-sec quality AAPL              # 美国本土上市美股
-sec quality SH600519 --json   # 完整结果
+sec quality SH600519                    # A 股（默认含申万二级行业内质量分位）
+sec quality 600036                      # 纯数字代码依次试沪深北结果，和 sec valuation 一样
+sec quality AAPL                        # 美国本土上市美股（含 GICS 一级板块内质量分位）
+sec quality SH600519 --date 2023-12-31  # 按指定日期的行业归属和已披露年报比较同行
+sec quality SH600519 --peers=false      # 跳过同行业分位比较
+sec quality SH600519 --json             # 完整结果
 ```
 
 ### 覆盖范围
@@ -78,18 +80,31 @@ sec quality SH600519 --json   # 完整结果
 - **估值对照**：`pe` = 市值 ÷ 归母净利润（利润不为正时为 `null`），`pb` = 市值 ÷ 归母股东权益，市值和留存检验相同（A 股是财年末，美股是封面统计日）。`pe_percentile`、`pb_percentile` 是这一年的倍数在面板各年中的分位（不高于它的年份占比，和 `sec valuation` 的历史分位同一算法），有效年份少于 5 年时不计算。`buyback_rule` 列出每个有回购的财年当年的 PE、PB 分位，用来对照“是否在估值较低的年份回购”。
   - 这是年末时点的估值在近 10 年中的位置，不是回购期间的平均估值，也不是 `sec valuation` 按交易日计算的历史分位；只作对照，不判断回购是否划算。
 
+### 行业内质量分位
+
+把本公司的 **ROE**（`roe`）、**毛利率**（`gross_margin`）、**净利率**（`net_margin`）和 **经营现金流 ÷ 净利润**（`cash_to_profit`）4 项指标放在同一行业里做横向对照，作为竞争优势（护城河）的相对证据。结果在 `peers`（同行业获取失败或无法映射行业时 `peers` 为 `null`，原因写在 `peers_note`，不影响面板其余部分）。CLI 默认开启，`--peers=false` 可跳过；`--date YYYY-MM-DD` 指定行业归属和年报披露截止日期（默认今天）。
+
+- **行业口径与样本范围**：
+  - **A 股**：按查询日期的**申万 2021 二级行业**（含下属三级行业）取成分股（复用 `classify`，数据保存在本机 `~/.sec/classify/`）。查询今天时用中证在市证券列表剔除已退市公司；指定历史 `--date` 时按当日申万历史归属（行业调整后按查询日期生效），并只取首次披露日（无披露日时看报告期末）不晚于 `--date` 的年报，避免前视偏差。同行指标来自东方财富 F10 年报主要财务指标（`RPT_F10_FINANCE_MAINFINADATA`，`REPORT_TYPE="年报"`），其中加权 ROE、毛利率、合并口径净利率（含金融子公司业务总营收时还原为营业总收入口径）、经营现金流 ÷ 净利润与面板逐年数据同口径。
+  - **美国本土上市美股**：按本公司的 SEC SIC 代码映射到 **GICS 一级板块**（`classify/gics.go` 近似映射，非 MSCI／标普官方归属）。样本来自本机 `~/.sec/classify/us_sic.json` 以及按 SEC `company_tickers.json` 顺序增量补查的头部在市公司（单次最多补查 100 家或 12 秒，凑够同板块候选后按 CIK 去重，按 SEC 代码表顺序先取前 25 家候选（含本公司），再排除其中 `20-F`／`40-F`、IFRS 或非美元列报的外国发行人。先截取再排除，无论外国公司是否已有缓存，比较的都是同一批公司，结果可复现。同行指标复用 `financials.FromSEC` 从 SEC EDGAR XBRL 年报计算。
+- **数据年份（`year`）与年报季回退**：默认取本公司截至查询日期最新已披露年报的财年。处于年报披露季或美股不同财年截止月（如 9 月、6 月与 12 月财年并存）时，如果上一财年已披露同行数多于最新财年，且最新财年已披露同行少于 5 家或不足上一财年的一半，自动回退到披露更完整的上一财年，并在 `peers.notes` 写明两年的已披露家数。
+- **统计规则与样本不足**：
+  - 无法计算或不适用该指标的同行（如金融企业的毛利率和经营现金流 ÷ 净利润、净利润不为正时的经营现金流 ÷ 净利润、期末或平均净资产不为正时的计算 ROE、缺少当年年报）保持 `null`，计入 `excluded`，不用 0 代替。
+  - **排名**（`rank`）按从高到低排列，`1` 为最高，并列取最高名次；**行业分位**（`percentile`）采用中位秩 `（低于本公司的有效同行数 + 并列公司数 ÷ 2）÷ 有效样本数 × 100%`；**中位数**（`median`）为有效样本的中位数。
+  - 某项指标的有效样本少于 **5 家** 时，`short` 为 `true`，`median`、`rank`、`percentile` 均为 `null`，在 `note` 标明有效样本不足 5 家；本公司自身该指标缺失或不适用时，仍照常给出行业有效样本的中位数（满 5 家时），本公司的 `rank` 和 `percentile` 为 `null` 并说明原因。
+- **缓存与限流**：单只同行证券的历年年报质量序列在本机 `~/.sec/cache/quality/cn/` 和 `~/.sec/cache/quality/us/` 缓存 24 小时（原子写入）。A 股同行请求限制并发数为 4（偶发网络错误重试 1 次），美股同行 XBRL 下载限制并发数为 3 并复用 `edgar.Client` 的每秒 10 次全局限流器与本地 `FactsCache`。输出写明行业口径、查询日期、数据年份、总样本数、有效样本数与排除家数。缓存文件名只接受 A 股代码（如 `SH600519`）或 SEC CIK 这类字母数字键，其他输入不读写缓存。同行取数中途超时或被取消时不输出 `peers`（只用部分同行算出的分位有偏），`peers_note` 说明原因；已取到的同行已缓存，重试即可补齐。同行的经营现金流 ÷ 净利润在净利润不为正时一律为 `null`，不采信上游给出的比值。
+
 ### 输出
 
-`--json` 输出 `quality.Result`：`years` 是逐年原始数值和派生比率（按财年升序），`summaries` 是各指标的汇总，每项有 `rule`（事实说明）和 `note`（不适用的原因），`retention` 是留存检验，`shares` 是股本变化与回购，`notes` 是口径说明，`disclaimer` 是免责声明。金额单位是元（美股为美元），比率单位是 %，倍数没有单位。
+`--json` 输出 `quality.Result`：`years` 是逐年原始数值和派生比率（按财年升序），`summaries` 是各指标的汇总，每项有 `rule`（事实说明）和 `note`（不适用的原因），`retention` 是留存检验，`shares` 是股本变化与回购，`peers` 是同行业质量分位比较（跳过或不可用时省略，失败原因在 `peers_note`），`notes` 是口径说明，`disclaimer` 是免责声明。金额单位是元（美股为美元），比率单位是 %，倍数没有单位。
 
 同一份结果也用于：
 
-- Desktop／`sec web`：研究页个股的「质量」栏目，接口 `GET /api/v1/quality?code=SH600519`（美股 `$AAPL`）；港股显示暂不支持，没有年报返回 404，外国公司返回 422。
-- MCP／AI 问答：只读工具 `get_quality`（见 [MCP 文档](mcp.md)）。
+- Desktop／`sec web`：研究页个股的「质量」栏目，接口 `GET /api/v1/quality?code=SH600519`（美股 `$AAPL`，可选 `date=YYYY-MM-DD`、`peers=false`）；港股显示暂不支持，没有年报返回 404，外国公司返回 422。
+- MCP／AI 问答：只读工具 `get_quality`（调用 `quality.Analyze` 返回单公司面板，默认不展开全行业同行拉取，见 [MCP 文档](mcp.md)）。
 
 ### 实现
 
-- `quality/`：`Compute` 做全部计算，和数据来源无关；`AnalyzeA`、`AnalyzeUS` 取数并整理成 `Input`，`Analyze` 按代码分派。年报和财务数据失败时返回错误；业绩报表、分红、行情、估值历史失败时只让对应指标为 `null`，并在 `notes` 说明。
-- 复用 `financials.Build`／`financials.FromSEC` 的比率口径和 `valuation.Candidates`、`valuation.ForeignReason`，不改动估值和 DCF。
-- 股本与回购在 `quality/shares.go`（`shareChange` 只做计算），A 股取数在 `ashare.go`（`applyShares`、`applyBuybacks`，回购数据 `eastmoney.GetBuybacks`），美股在 `us.go`（`usShares`，回购股数 `edgar.Facts.AnnualRepurchasedShares`）。
-- 后续：行业内质量分位见 SEC-49。
+- `quality/`：`Compute` 和 `ComputePeers` 做全部纯计算，和数据来源无关；`AnalyzeA`、`AnalyzeUS` 取单公司数据并整理成 `Input`，`Analyze` 按代码分派；`LoadPeers`（`quality/peers.go`）按市场加载同行样本、读写 `~/.sec/cache/quality/` 缓存并调用 `ComputePeers`。年报和财务数据失败时返回错误；业绩报表、分红、行情、估值历史或同行业数据失败时只让对应指标或 `peers` 为 `null`，并在 `notes`／`peers_note` 说明。
+- 复用 `financials.Build`／`financials.FromSEC` 的比率口径、`classify` 的申万 2021 与 SIC→GICS 映射，以及 `valuation.Candidates`、`valuation.ForeignReason`，不改动估值和 DCF。
+- 股本与回购在 `quality/shares.go`（`shareChange` 只做计算），A 股取数在 `ashare.go`（`applyShares`、`applyBuybacks`，回购数据 `eastmoney.GetBuybacks`），美股在 `us.go`（`usShares`，回购股数 `edgar.Facts.AnnualRepurchasedShares`）；同行主要财务指标取数在 `provider/eastmoney/mainfinance.go`（`eastmoney.GetMainFinance`），美股代码表顺序列表在 `provider/edgar/edgar.go`（`edgar.Client.Companies`）。

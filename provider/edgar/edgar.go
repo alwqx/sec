@@ -152,63 +152,85 @@ var tickerCache struct {
 	dir       string
 	loadedAt  time.Time
 	companies map[string]Company
+	ordered   []Company
 }
 
-// tickers 读取代码对照表：进程内和磁盘都缓存 24 小时。缓存过期时重新下载，下载失败时用旧缓存；
+// loadTickers 读取代码对照表：进程内和磁盘都缓存 24 小时。缓存过期时重新下载，下载失败时用旧缓存；
 // 磁盘缓存解析失败（比如写到一半）时也重新下载。
-func (c *Client) tickers(ctx context.Context) (map[string]Company, error) {
+func (c *Client) loadTickers(ctx context.Context) (map[string]Company, []Company, error) {
 	dir, err := c.cacheDir()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tickerCache.Lock()
 	defer tickerCache.Unlock()
 	if tickerCache.dir == dir && tickerCache.companies != nil && time.Since(tickerCache.loadedAt) < tickersTTL {
-		return tickerCache.companies, nil
+		return tickerCache.companies, tickerCache.ordered, nil
 	}
 	path := filepath.Join(dir, "company_tickers.json")
-	var cached map[string]Company
+	var (
+		cached        map[string]Company
+		cachedOrdered []Company
+	)
 	info, statErr := os.Stat(path)
 	if data, err := os.ReadFile(path); err == nil {
-		cached, _ = parseTickers(data)
+		cached, cachedOrdered, _ = parseTickers(data)
 	}
-	companies, loadedAt := cached, time.Time{}
+	companies, ordered, loadedAt := cached, cachedOrdered, time.Time{}
 	if statErr == nil {
 		loadedAt = info.ModTime()
 	}
 	if cached == nil || time.Since(loadedAt) > tickersTTL {
 		fresh, err := c.get(ctx, tickersURL)
-		var parsed map[string]Company
+		var (
+			parsed        map[string]Company
+			parsedOrdered []Company
+		)
 		if err == nil {
-			parsed, err = parseTickers(fresh)
+			parsed, parsedOrdered, err = parseTickers(fresh)
 		}
 		switch {
 		case err == nil:
-			companies, loadedAt = parsed, time.Now()
+			companies, ordered, loadedAt = parsed, parsedOrdered, time.Now()
 			if mkErr := os.MkdirAll(dir, 0700); mkErr == nil {
 				_ = watchlist.AtomicWrite(path, fresh)
 			}
 		case cached == nil:
-			return nil, fmt.Errorf("下载 SEC 股票代码对照表失败：%w", err)
+			return nil, nil, fmt.Errorf("下载 SEC 股票代码对照表失败：%w", err)
 		}
 	}
-	tickerCache.dir, tickerCache.loadedAt, tickerCache.companies = dir, loadedAt, companies
-	return companies, nil
+	tickerCache.dir, tickerCache.loadedAt, tickerCache.companies, tickerCache.ordered = dir, loadedAt, companies, ordered
+	return companies, ordered, nil
+}
+
+func (c *Client) tickers(ctx context.Context) (map[string]Company, error) {
+	companies, _, err := c.loadTickers(ctx)
+	return companies, err
+}
+
+// Companies 按 SEC 代码对照表的排列顺序（大致按市值从大到小）返回不重复的公司列表。
+// 同一 CIK 对应多类股票代码（如 GOOGL 与 GOOG、BRK-B 与 BRK-A）时只保留排在前面的一条，避免同行统计重复计数。
+func (c *Client) Companies(ctx context.Context) ([]Company, error) {
+	_, ordered, err := c.loadTickers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return append([]Company(nil), ordered...), nil
 }
 
 // parseTickers 解析对照表。文件是以 "0"、"1"… 为键的对象，按 SEC 的排列顺序处理：
 // 同一个代码对应多家公司时保留排在前面的，结果不随 map 的遍历顺序变化。
-func parseTickers(data []byte) (map[string]Company, error) {
+func parseTickers(data []byte) (map[string]Company, []Company, error) {
 	var raw map[string]struct {
 		CIK    int    `json:"cik_str"`
 		Ticker string `json:"ticker"`
 		Title  string `json:"title"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("SEC 股票代码对照表格式无效：%w", err)
+		return nil, nil, fmt.Errorf("SEC 股票代码对照表格式无效：%w", err)
 	}
 	if len(raw) == 0 {
-		return nil, errors.New("SEC 股票代码对照表为空")
+		return nil, nil, errors.New("SEC 股票代码对照表为空")
 	}
 	keys := make([]string, 0, len(raw))
 	for key := range raw {
@@ -223,14 +245,21 @@ func parseTickers(data []byte) (map[string]Company, error) {
 		return a < b
 	})
 	companies := make(map[string]Company, len(raw))
+	seenCIK := make(map[int]bool, len(raw))
+	ordered := make([]Company, 0, len(raw))
 	for _, key := range keys {
 		item := raw[key]
 		ticker := NormalizeTicker(item.Ticker)
+		company := Company{CIK: item.CIK, Ticker: ticker, Name: item.Title}
 		if _, ok := companies[ticker]; !ok {
-			companies[ticker] = Company{CIK: item.CIK, Ticker: ticker, Name: item.Title}
+			companies[ticker] = company
+		}
+		if item.CIK > 0 && !seenCIK[item.CIK] {
+			seenCIK[item.CIK] = true
+			ordered = append(ordered, company)
 		}
 	}
-	return companies, nil
+	return companies, ordered, nil
 }
 
 // Lookup 按股票代码查找公司。
