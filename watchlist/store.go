@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/types"
@@ -18,10 +20,20 @@ import (
 	"github.com/gofrs/flock"
 )
 
-const Limit = 500
+const (
+	Limit          = 500
+	MaxNoteRunes   = 2000
+	MaxThesisRunes = 4000
+	MaxTagsPerItem = 20
+	MaxTagRunes    = 40
+)
 
-var ErrInvalid = errors.New("自选证券无效")
-var ErrLimit = errors.New("已达到自选数量上限")
+var (
+	ErrInvalid   = errors.New("自选证券无效")
+	ErrLimit     = errors.New("已达到自选数量上限")
+	ErrNotFound  = errors.New("证券不在自选列表中")
+	ErrAmbiguous = errors.New("自选中存在多只匹配证券")
+)
 
 type Item struct {
 	Code         string             `json:"code"`
@@ -30,6 +42,29 @@ type Item struct {
 	AddedAt      string             `json:"added_at"`
 	Exchange     string             `json:"exchange"`
 	SecurityType types.SecurityType `json:"security_type"`
+	Note         string             `json:"note,omitempty"`
+	Thesis       string             `json:"thesis,omitempty"`
+	Tags         []string           `json:"tags,omitempty"`
+	Checklist    []ChecklistState   `json:"checklist,omitempty"`
+	UpdatedAt    string             `json:"updated_at,omitempty"`
+}
+
+// Patch 描述对单只自选证券元数据的局部修改；为 nil 的指针字段保持原值不变，避免并发操作互相覆盖。
+type Patch struct {
+	Note           *string
+	Thesis         *string
+	SetTags        *[]string
+	AddTags        []string
+	RemoveTags     []string
+	SetChecklist   *[]ChecklistState
+	PatchChecklist []ChecklistPatch
+}
+
+// TagSummary 汇总一个标签关联的自选证券。
+type TagSummary struct {
+	Tag        string   `json:"tag"`
+	Count      int      `json:"count"`
+	Securities []string `json:"securities"`
 }
 
 type Store struct{ Path, WorkspacePath string }
@@ -88,7 +123,43 @@ func AtomicWrite(path string, data []byte) error {
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9$._-]{1,40}$`)
 
-func normalize(item Item) (Item, error) {
+func normalizeTags(tags []string, rejectEmpty bool) ([]string, error) {
+	if len(tags) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(tags))
+	out := make([]string, 0, len(tags))
+	for _, raw := range tags {
+		tag := strings.TrimSpace(raw)
+		if tag == "" {
+			if rejectEmpty {
+				return nil, fmt.Errorf("%w：标签不能为空", ErrInvalid)
+			}
+			continue
+		}
+		if strings.ContainsAny(tag, "\r\n\t") {
+			return nil, fmt.Errorf("%w：标签不能包含换行或制表符", ErrInvalid)
+		}
+		if utf8.RuneCountInString(tag) > MaxTagRunes {
+			return nil, fmt.Errorf("%w：单个标签不能超过 %d 字", ErrInvalid, MaxTagRunes)
+		}
+		fold := strings.ToLower(tag)
+		if seen[fold] {
+			continue
+		}
+		seen[fold] = true
+		out = append(out, tag)
+	}
+	if len(out) > MaxTagsPerItem {
+		return nil, fmt.Errorf("%w：单只证券最多添加 %d 个标签", ErrInvalid, MaxTagsPerItem)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func normalizeItem(item Item, strictChecklist bool) (Item, error) {
 	item.ExCode = strings.ToUpper(strings.TrimSpace(item.ExCode))
 	item.Code = strings.TrimSpace(item.Code)
 	item.Name = strings.TrimSpace(item.Name)
@@ -133,7 +204,31 @@ func normalize(item Item) (Item, error) {
 	if item.SecurityType != types.SecurityTypeStock && item.SecurityType != types.SecurityTypeFund && item.SecurityType != types.SecurityTypeIndex {
 		return item, fmt.Errorf("%w：证券类型无效", ErrInvalid)
 	}
+
+	item.Note = strings.TrimSpace(item.Note)
+	if utf8.RuneCountInString(item.Note) > MaxNoteRunes {
+		return item, fmt.Errorf("%w：备注不能超过 %d 字", ErrInvalid, MaxNoteRunes)
+	}
+	item.Thesis = strings.TrimSpace(item.Thesis)
+	if utf8.RuneCountInString(item.Thesis) > MaxThesisRunes {
+		return item, fmt.Errorf("%w：投资逻辑不能超过 %d 字", ErrInvalid, MaxThesisRunes)
+	}
+	tags, err := normalizeTags(item.Tags, false)
+	if err != nil {
+		return item, err
+	}
+	item.Tags = tags
+	checklist, err := normalizeChecklist(item.Checklist, strictChecklist)
+	if err != nil {
+		return item, err
+	}
+	item.Checklist = checklist
+	item.UpdatedAt = strings.TrimSpace(item.UpdatedAt)
 	return item, nil
+}
+
+func normalize(item Item) (Item, error) {
+	return normalizeItem(item, false)
 }
 
 func FromSecurity(sec sina.BasicSecurity) Item {
@@ -141,6 +236,86 @@ func FromSecurity(sec sina.BasicSecurity) Item {
 }
 func (i Item) Security() sina.BasicSecurity {
 	return sina.BasicSecurity{Code: i.Code, ExCode: i.ExCode, Name: i.Name, ExChange: i.Exchange, SecurityType: i.SecurityType}
+}
+
+// HasTag 判断证券是否带有指定标签（忽略英文大小写）。
+func (i Item) HasTag(tag string) bool {
+	target := strings.TrimSpace(tag)
+	if target == "" {
+		return false
+	}
+	for _, existing := range i.Tags {
+		if strings.EqualFold(existing, target) {
+			return true
+		}
+	}
+	return false
+}
+
+// FindItem 在自选列表中按完整代码（如 SH600519、$AAPL）、简码（如 600519、AAPL）或精确名称定位证券。
+func FindItem(items []Item, key string) (int, error) {
+	q := strings.TrimSpace(key)
+	if q == "" {
+		return -1, fmt.Errorf("%w：证券标识不能为空", ErrInvalid)
+	}
+	upper := strings.ToUpper(q)
+	for i, item := range items {
+		if item.ExCode == upper {
+			return i, nil
+		}
+	}
+	var matches []int
+	for i, item := range items {
+		if strings.EqualFold(item.Code, q) || item.Name == q {
+			matches = append(matches, i)
+		}
+	}
+	if len(matches) == 1 {
+		return matches[0], nil
+	}
+	if len(matches) > 1 {
+		codes := make([]string, 0, len(matches))
+		for _, idx := range matches {
+			codes = append(codes, items[idx].ExCode)
+		}
+		return -1, fmt.Errorf("%w：%q 匹配到 %s，请使用完整代码", ErrAmbiguous, key, strings.Join(codes, "、"))
+	}
+	return -1, fmt.Errorf("%w：%s（请先使用 sec watch add 添加）", ErrNotFound, key)
+}
+
+// SummarizeTags 汇总自选列表中的全部标签及关联证券。
+func SummarizeTags(items []Item) []TagSummary {
+	type bucket struct {
+		label      string
+		securities []string
+	}
+	byFold := make(map[string]*bucket)
+	for _, item := range items {
+		for _, tag := range item.Tags {
+			fold := strings.ToLower(tag)
+			b, ok := byFold[fold]
+			if !ok {
+				b = &bucket{label: tag}
+				byFold[fold] = b
+			}
+			b.securities = append(b.securities, item.ExCode)
+		}
+	}
+	out := make([]TagSummary, 0, len(byFold))
+	for _, b := range byFold {
+		out = append(out, TagSummary{
+			Tag:        b.label,
+			Count:      len(b.securities),
+			Securities: b.securities,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Tag < out[j].Tag
+	})
+	return out
 }
 
 func backup(path string, data []byte) error {
@@ -166,7 +341,7 @@ func (s Store) readLocked(ctx context.Context) ([]Item, error) {
 	doc := document{Items: []Item{}}
 	migrated := false
 	if exists {
-		if json.Unmarshal(data, &doc) == nil && doc.Version == 1 {
+		if json.Unmarshal(data, &doc) == nil && doc.Version >= 1 {
 			migrated = true
 		} else {
 			if err = json.Unmarshal(data, &doc.Items); err != nil {
@@ -221,7 +396,13 @@ func (s Store) readLocked(ctx context.Context) ([]Item, error) {
 				return nil, err
 			}
 			if index, found := indices[item.ExCode]; found {
-				item.AddedAt = merged[index].AddedAt
+				prev := merged[index]
+				item.AddedAt = prev.AddedAt
+				item.Note = prev.Note
+				item.Thesis = prev.Thesis
+				item.Tags = prev.Tags
+				item.Checklist = prev.Checklist
+				item.UpdatedAt = prev.UpdatedAt
 				merged[index] = item
 			} else {
 				indices[item.ExCode] = len(merged)
@@ -333,4 +514,124 @@ func (s Store) Remove(ctx context.Context, keys ...string) ([]Item, []Item, erro
 		return kept, nil
 	})
 	return items, removed, err
+}
+
+func applyPatch(item Item, patch Patch) (Item, error) {
+	if patch.Note != nil {
+		item.Note = *patch.Note
+	}
+	if patch.Thesis != nil {
+		item.Thesis = *patch.Thesis
+	}
+	if patch.SetTags != nil {
+		tags, err := normalizeTags(*patch.SetTags, true)
+		if err != nil {
+			return item, err
+		}
+		item.Tags = tags
+	}
+	if len(patch.AddTags) > 0 {
+		added, err := normalizeTags(patch.AddTags, true)
+		if err != nil {
+			return item, err
+		}
+		merged, err := normalizeTags(append(append([]string(nil), item.Tags...), added...), false)
+		if err != nil {
+			return item, err
+		}
+		item.Tags = merged
+	}
+	if len(patch.RemoveTags) > 0 {
+		drop := make(map[string]bool, len(patch.RemoveTags))
+		for _, raw := range patch.RemoveTags {
+			tag := strings.TrimSpace(raw)
+			if tag == "" {
+				return item, fmt.Errorf("%w：要移除的标签不能为空", ErrInvalid)
+			}
+			drop[strings.ToLower(tag)] = true
+		}
+		var kept []string
+		for _, existing := range item.Tags {
+			if !drop[strings.ToLower(existing)] {
+				kept = append(kept, existing)
+			}
+		}
+		item.Tags = kept
+	}
+	if patch.SetChecklist != nil {
+		checklist, err := normalizeChecklist(*patch.SetChecklist, true)
+		if err != nil {
+			return item, err
+		}
+		item.Checklist = checklist
+	}
+	if len(patch.PatchChecklist) > 0 {
+		byID := make(map[string]ChecklistState, len(item.Checklist))
+		var order []string
+		for _, entry := range item.Checklist {
+			byID[entry.ID] = entry
+			order = append(order, entry.ID)
+		}
+		for _, p := range patch.PatchChecklist {
+			id, err := ResolveChecklistID(p.ID)
+			if err != nil {
+				return item, err
+			}
+			cur, exists := byID[id]
+			if !exists {
+				cur = ChecklistState{ID: id}
+				order = append(order, id)
+			}
+			if p.Checked != nil {
+				cur.Checked = *p.Checked
+			}
+			if p.Note != nil {
+				cur.Note = *p.Note
+			}
+			byID[id] = cur
+		}
+		merged := make([]ChecklistState, 0, len(order))
+		for _, id := range order {
+			merged = append(merged, byID[id])
+		}
+		// 本次补丁的标识已在上面严格校验；合并结果按宽松模式规范化，保留文件中未来版本的检查项。
+		checklist, err := normalizeChecklist(merged, false)
+		if err != nil {
+			return item, err
+		}
+		item.Checklist = checklist
+	}
+
+	normalized, err := normalizeItem(item, false)
+	if err != nil {
+		return item, err
+	}
+	if normalized.Note == "" && normalized.Thesis == "" && len(normalized.Tags) == 0 && len(normalized.Checklist) == 0 {
+		normalized.UpdatedAt = ""
+	} else {
+		normalized.UpdatedAt = time.Now().Format("2006-01-02")
+	}
+	return normalized, nil
+}
+
+// Update 在同一把文件锁内按 key 定位自选证券并执行局部修改，返回更新后的单只记录和完整列表。
+func (s Store) Update(ctx context.Context, key string, patch Patch) (Item, []Item, error) {
+	var updated Item
+	items, err := s.transaction(ctx, func(items []Item) ([]Item, error) {
+		index, err := FindItem(items, key)
+		if err != nil {
+			return nil, err
+		}
+		next, err := applyPatch(items[index], patch)
+		if err != nil {
+			return nil, err
+		}
+		items[index] = next
+		updated = next
+		return items, nil
+	})
+	if err != nil {
+		return Item{}, nil, err
+	}
+	return updated, items, nil
 }

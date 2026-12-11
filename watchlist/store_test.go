@@ -213,11 +213,32 @@ func TestMigrationPreservesOverLimitAndAllowsRemoval(t *testing.T) {
 }
 
 func TestWatchProcess(t *testing.T) {
-	if os.Getenv("SEC_WATCH_CHILD") != "1" {
-		return
+	switch os.Getenv("SEC_WATCH_CHILD") {
+	case "1":
+		_, _, err := (Store{Path: os.Getenv("SEC_WATCH_PATH")}).Add(context.Background(), security(os.Getenv("SEC_WATCH_CODE")))
+		require.NoError(t, err)
+	case "patch":
+		s := Store{Path: os.Getenv("SEC_WATCH_PATH")}
+		kind := os.Getenv("SEC_WATCH_KIND")
+		val := os.Getenv("SEC_WATCH_VAL")
+		var patch Patch
+		switch kind {
+		case "thesis":
+			patch.Thesis = &val
+		case "note":
+			patch.Note = &val
+		case "tag":
+			patch.AddTags = []string{val}
+		case "check":
+			tr := true
+			note := "已核查 " + val
+			patch.PatchChecklist = []ChecklistPatch{{ID: val, Checked: &tr, Note: &note}}
+		default:
+			t.Fatalf("unknown kind: %s", kind)
+		}
+		_, _, err := s.Update(context.Background(), "SH600519", patch)
+		require.NoError(t, err)
 	}
-	_, _, err := (Store{Path: os.Getenv("SEC_WATCH_PATH")}).Add(context.Background(), security(os.Getenv("SEC_WATCH_CODE")))
-	require.NoError(t, err)
 }
 
 func TestConcurrentProcessesDoNotLoseUpdates(t *testing.T) {
@@ -241,4 +262,221 @@ func TestConcurrentProcessesDoNotLoseUpdates(t *testing.T) {
 	items, err := s.List(context.Background())
 	require.NoError(t, err)
 	require.Len(t, items, 6)
+}
+
+func TestLegacyCompatibilityAndUpgradeWithThesisTagsChecklist(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 最早的纯数组格式 watchlist.json 读取后自动升级为 version 1，随后可正常写入逻辑、标签与检查清单。
+	legacyArray := testStore(t)
+	require.NoError(t, os.WriteFile(legacyArray.Path, []byte(`[{"code":"600519","excode":"sh600519","name":"贵州茅台","added_at":"2025-03-01"}]`), 0600))
+	items, err := legacyArray.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "SH600519", items[0].ExCode)
+	require.Empty(t, items[0].Thesis)
+	require.Empty(t, items[0].Tags)
+	require.Empty(t, items[0].Checklist)
+
+	// 2. 不含新字段的旧版 version 1 文件可直接读取，更新后保留原有 added_at 和证券类型。
+	v1Old := testStore(t)
+	require.NoError(t, os.WriteFile(v1Old.Path, []byte(`{"version":1,"items":[{"code":"600519","excode":"SH600519","name":"贵州茅台","added_at":"2025-03-01","exchange":"sse","security_type":"stock"}]}`), 0600))
+	thesis := "高端白酒品牌与渠道壁垒，高自由现金流"
+	note := "年报披露后复核特别分红"
+	tr := true
+	updated, all, err := v1Old.Update(ctx, "600519", Patch{
+		Thesis:         &thesis,
+		Note:           &note,
+		AddTags:        []string{"能力圈内", "消费"},
+		PatchChecklist: []ChecklistPatch{{ID: "1", Checked: &tr}, {ID: "fin_roe", Checked: &tr}},
+	})
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, "2025-03-01", updated.AddedAt)
+	require.Equal(t, thesis, updated.Thesis)
+	require.Equal(t, note, updated.Note)
+	require.Equal(t, []string{"能力圈内", "消费"}, updated.Tags)
+	require.Equal(t, 2, updated.CheckedCount())
+	require.NotEmpty(t, updated.UpdatedAt)
+
+	// 清空全部新字段后，落盘 JSON 不留下空数组或空字符串。
+	empty := ""
+	emptyTags := []string{}
+	emptyChecks := []ChecklistState{}
+	cleared, _, err := v1Old.Update(ctx, "SH600519", Patch{
+		Thesis:       &empty,
+		Note:         &empty,
+		SetTags:      &emptyTags,
+		SetChecklist: &emptyChecks,
+	})
+	require.NoError(t, err)
+	require.Empty(t, cleared.UpdatedAt)
+	raw, err := os.ReadFile(v1Old.Path)
+	require.NoError(t, err)
+	for _, field := range []string{`"note"`, `"thesis"`, `"tags"`, `"checklist"`, `"updated_at"`} {
+		require.NotContains(t, string(raw), field)
+	}
+}
+
+func TestDefaultChecklistTemplateAndResolution(t *testing.T) {
+	cats := ChecklistCategories()
+	require.Equal(t, []ChecklistCategory{
+		{Key: "business", Name: "企业"},
+		{Key: "management", Name: "管理"},
+		{Key: "financial", Name: "财务"},
+		{Key: "market", Name: "市场"},
+	}, cats)
+
+	tpl := DefaultChecklistTemplate()
+	require.Len(t, tpl, 12)
+	seenIDs := map[string]bool{}
+	catCounts := map[string]int{}
+	for idx, q := range tpl {
+		require.Equal(t, idx+1, q.Index)
+		require.NotEmpty(t, q.ID)
+		require.False(t, seenIDs[q.ID], "重复的检查项 ID: %s", q.ID)
+		seenIDs[q.ID] = true
+		require.NotEmpty(t, q.Question)
+		require.NotEmpty(t, q.Source)
+		catCounts[q.Category]++
+	}
+	for _, cat := range cats {
+		require.Positive(t, catCounts[cat.Key], cat.Key)
+	}
+
+	id, err := ResolveChecklistID("1")
+	require.NoError(t, err)
+	require.Equal(t, "business_circle", id)
+
+	id, err = ResolveChecklistID("FIN_ROE")
+	require.NoError(t, err)
+	require.Equal(t, "fin_roe", id)
+
+	for _, bad := range []string{"", "0", "13", "-1", "unknown_item"} {
+		_, err := ResolveChecklistID(bad)
+		require.ErrorIs(t, err, ErrInvalid, bad)
+	}
+
+	view := BuildChecklistView(Item{
+		ExCode:    "SH600519",
+		Name:      "贵州茅台",
+		Checklist: []ChecklistState{{ID: "fin_roe", Checked: true, Note: "长期大于 25%"}},
+	})
+	require.Equal(t, 1, view.CheckedCount)
+	require.Equal(t, 12, view.TotalCount)
+	require.Contains(t, view.Disclaimer, "不构成投资建议")
+	var found bool
+	for _, entry := range view.Items {
+		if entry.ID == "fin_roe" {
+			found = true
+			require.True(t, entry.Checked)
+			require.Equal(t, "长期大于 25%", entry.Note)
+		} else {
+			require.False(t, entry.Checked, "sec 不自动勾选未勾选项: %s", entry.ID)
+		}
+	}
+	require.True(t, found)
+}
+
+func TestUpdateValidationTagsAndAmbiguousLookup(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	_, _, err := s.Add(ctx, sina.BasicSecurity{Code: "000001", ExCode: "SH000001", Name: "上证指数", SecurityType: types.SecurityTypeIndex})
+	require.NoError(t, err)
+	_, _, err = s.Add(ctx, sina.BasicSecurity{Code: "000001", ExCode: "SZ000001", Name: "平安银行", SecurityType: types.SecurityTypeStock})
+	require.NoError(t, err)
+	_, _, err = s.Add(ctx, sina.BasicSecurity{Code: "AAPL", ExCode: "$AAPL", Name: "苹果", SecurityType: types.SecurityTypeStock})
+	require.NoError(t, err)
+
+	// 简码 000001 同时匹配上证指数和平安银行，必须提示歧义。
+	note := "测试"
+	_, _, err = s.Update(ctx, "000001", Patch{Note: &note})
+	require.ErrorIs(t, err, ErrAmbiguous)
+
+	// 按名称或无前缀美股代码可唯一定位。
+	_, _, err = s.Update(ctx, "平安银行", Patch{AddTags: []string{"金融", "银行"}})
+	require.NoError(t, err)
+	updated, items, err := s.Update(ctx, "AAPL", Patch{AddTags: []string{"US-Tech", "us-tech", "金融"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"US-Tech", "金融"}, updated.Tags, "英文大小写去重保留首次写法")
+	require.True(t, updated.HasTag("us-tech"))
+
+	summaries := SummarizeTags(items)
+	require.Equal(t, "金融", summaries[0].Tag)
+	require.Equal(t, 2, summaries[0].Count)
+
+	// 未加入自选的证券返回 ErrNotFound。
+	_, _, err = s.Update(ctx, "SH601318", Patch{Note: &note})
+	require.ErrorIs(t, err, ErrNotFound)
+
+	// 非法输入返回 ErrInvalid。
+	badTag := "含换行\n标签"
+	_, _, err = s.Update(ctx, "$AAPL", Patch{AddTags: []string{badTag}})
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestConcurrentProcessFieldUpdatesDoNotClobberEachOther(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	_, _, err := s.Add(ctx, sina.BasicSecurity{Code: "600519", ExCode: "SH600519", Name: "贵州茅台", SecurityType: types.SecurityTypeStock})
+	require.NoError(t, err)
+
+	binary, err := os.Executable()
+	require.NoError(t, err)
+
+	jobs := [][2]string{
+		{"thesis", "高端白酒护城河稳固"},
+		{"note", "跟踪批价与分红率"},
+		{"tag", "能力圈内"},
+		{"tag", "消费"},
+		{"tag", "高ROE"},
+		{"check", "business_circle"},
+		{"check", "fin_roe"},
+		{"check", "fin_retention"},
+	}
+	var group sync.WaitGroup
+	for _, job := range jobs {
+		group.Add(1)
+		go func(kind, val string) {
+			defer group.Done()
+			command := exec.Command(binary, "-test.run=^TestWatchProcess$")
+			command.Env = append(os.Environ(),
+				"SEC_WATCH_CHILD=patch",
+				"SEC_WATCH_PATH="+s.Path,
+				"SEC_WATCH_KIND="+kind,
+				"SEC_WATCH_VAL="+val,
+			)
+			output, err := command.CombinedOutput()
+			if err != nil {
+				t.Errorf("child (%s=%s): %v %s", kind, val, err, output)
+			}
+		}(job[0], job[1])
+	}
+	group.Wait()
+
+	items, err := s.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	got := items[0]
+	require.Equal(t, "高端白酒护城河稳固", got.Thesis)
+	require.Equal(t, "跟踪批价与分红率", got.Note)
+	require.ElementsMatch(t, []string{"能力圈内", "消费", "高ROE"}, got.Tags)
+	require.Equal(t, 3, got.CheckedCount())
+}
+
+func TestPatchChecklistKeepsUnknownFutureIDs(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	// 文件中带有将来版本模板的检查项，旧程序仍能勾选内置项，并原样保留未知项。
+	require.NoError(t, os.WriteFile(s.Path, []byte(`{"version":1,"items":[{"code":"600519","excode":"SH600519","name":"贵州茅台","added_at":"2025-03-01","exchange":"sse","security_type":"stock","checklist":[{"id":"future.extra","checked":true,"note":"新版本的问题"}]}]}`), 0600))
+	tr := true
+	id := defaultTemplate[0].ID
+	updated, _, err := s.Update(ctx, "600519", Patch{PatchChecklist: []ChecklistPatch{{ID: id, Checked: &tr}}})
+	require.NoError(t, err)
+	require.Equal(t, []ChecklistState{{ID: id, Checked: true}, {ID: "future.extra", Checked: true, Note: "新版本的问题"}}, updated.Checklist)
+	require.Equal(t, 1, updated.CheckedCount())
+
+	// 补丁本身的标识仍严格校验。
+	_, _, err = s.Update(ctx, "600519", Patch{PatchChecklist: []ChecklistPatch{{ID: "future.other", Checked: &tr}}})
+	require.ErrorIs(t, err, ErrInvalid)
 }

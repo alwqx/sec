@@ -1,4 +1,4 @@
-import type { BasicSecurity, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
+import type { BasicSecurity, WatchlistEntry, WatchlistPatch, ChecklistView, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
 
@@ -147,16 +147,28 @@ export function downloadProspectus(code: string, url: string, signal?: AbortSign
   })
 }
 
-export async function loadWatchlist(signal?: AbortSignal): Promise<BasicSecurity[]> {
-  const data = await request<{ results: BasicSecurity[] }>('/api/v1/watchlist', signal)
+export async function loadWatchlist(signal?: AbortSignal): Promise<WatchlistEntry[]> {
+  const data = await request<{ results: WatchlistEntry[] }>('/api/v1/watchlist', signal)
   return data.results
 }
-export async function changeWatchlist(action: 'add' | 'remove', security: BasicSecurity): Promise<BasicSecurity[]> {
-  const data = await request<{ results: BasicSecurity[] }>('/api/v1/watchlist', undefined, {
+export async function changeWatchlist(action: 'add' | 'remove', security: BasicSecurity): Promise<WatchlistEntry[]> {
+  const data = await request<{ results: WatchlistEntry[] }>('/api/v1/watchlist', undefined, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(action === 'add' ? { action, security } : { action, code: security.ex_code }),
   })
   return data.results
+}
+export async function updateWatchlistItem(patch: WatchlistPatch, signal?: AbortSignal): Promise<WatchlistEntry[]> {
+  const data = await request<{ results: WatchlistEntry[] }>('/api/v1/watchlist', signal, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'update', ...patch }),
+  })
+  return data.results
+}
+export function watchlistChecklist(code: string, withQuality: boolean, signal?: AbortSignal): Promise<ChecklistView> {
+  const params = new URLSearchParams({ code })
+  if (withQuality) params.set('quality', '1')
+  return request(`/api/v1/watchlist/checklist?${params}`, signal)
 }
 
 export function aiSettings(signal?: AbortSignal): Promise<import('./types').AISettings> {

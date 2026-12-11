@@ -6,6 +6,75 @@ export interface BasicSecurity {
   exchange: string
 }
 
+export interface ChecklistState {
+  id: string
+  checked: boolean
+  note?: string
+}
+
+export interface WatchlistEntry extends BasicSecurity {
+  added_at?: string
+  updated_at?: string
+  note?: string
+  thesis?: string
+  tags?: string[]
+  checklist?: ChecklistState[]
+  checklist_checked?: number
+  checklist_total?: number
+}
+
+export interface ChecklistMetric {
+  key: string
+  label: string
+  value: number | null
+  unit?: string
+  note?: string
+}
+
+export interface ChecklistReference {
+  short?: boolean
+  summary: string
+  metrics: ChecklistMetric[]
+  note?: string
+}
+
+export interface ChecklistViewItem {
+  index: number
+  id: string
+  category: string
+  category_name: string
+  question: string
+  source: string
+  checked: boolean
+  note?: string
+  reference: ChecklistReference | null
+}
+
+export interface ChecklistView {
+  ex_code: string
+  name: string
+  checked_count: number
+  total_count: number
+  quality_supported: boolean | null
+  quality_short?: boolean
+  quality_from_year?: string
+  quality_to_year?: string
+  quality_note?: string
+  items: ChecklistViewItem[]
+  disclaimer: string
+}
+
+export interface WatchlistPatch {
+  code: string
+  note?: string
+  thesis?: string
+  tags?: string[]
+  add_tags?: string[]
+  remove_tags?: string[]
+  checklist?: ChecklistState[]
+  check?: { id: string; checked?: boolean; note?: string }
+}
+
 export interface SecurityQuote {
   trade_date: string
   code: string
@@ -53,7 +122,7 @@ export interface WorkspaceSettings {
 }
 
 export interface WorkspaceState {
-  watchlist: BasicSecurity[]
+  watchlist: WatchlistEntry[]
   settings: WorkspaceSettings
 }
 
