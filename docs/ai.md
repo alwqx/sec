@@ -108,8 +108,9 @@ func Default(macro MacroSource) *Registry // 第一批 7 类工具；宏观数�
 | `get_quote` | `cmd/quote` 用到的行情 provider | 最新价、涨跌幅、成交额、时间和时区；基金净值标明 `nav` |
 | `get_kline_summary` | `provider/eastmoney` K 线（失败时新浪日线），默认等比前复权另用 `provider/sina` 复权因子（见[复权口径](adjust.md)） | 区间首尾价、涨跌幅、最高最低、最大回撤、均线、平均成交额，加最近 20 根 K 线；不返回全部 K 线 |
 | `get_financials` | `financials/`（A 股）、`financials.FromSEC`（美股） | 最近 5 个年度（或 8 个季度）的营收、净利润、毛利率、ROE、经营现金流等关键项及同比；A 股和美股统一成同一结构 |
-| `get_valuation` | `valuation.Analyze` | PE/PB/PS 及历史分位、股息率、PEG、DCF 情景、`signals` 和 `assessment`、全部 `_note`、`disclaimer` |
-| `get_quality` | `quality.Analyze` | 近 10 年逐年质量指标、`summaries`（每项带 `rule`、`note`）、`retention`（1 元留存检验）、`shares`（股本变化与回购）、`notes`、`disclaimer` |
+| `get_valuation` | `valuation.Analyze` | PE/PB/PS 及历史分位、股息率、PEG、DCF 情景（含反向 DCF 隐含增长率）、`yields`（盈利收益率、所有者收益率、FCF 收益率与 10 年期国债收益率对照）、`signals` 和 `assessment`、全部 `_note`、`disclaimer` |
+| `get_quality` | `quality.Analyze`、`quality.LoadPeers` | 近 10 年逐年主要质量指标（比率 2 位小数、倍数 3 位、金额换成亿）、`summaries`（每项带 `rule`、`note`）、`retention`（1 元留存检验）、`shares`（股本变化与回购，不含回购方案明细）、`peers`（传 `peers=true` 时的行业分位汇总，不含逐家数据，最多 20 秒且不超过本次调用剩余时间减 2 秒）、`notes`、`disclaimer`；约 12 KB，只给到完整面板的一半 |
+| `get_owner_earnings` | `valuation.Analyze` 的 DCF 与 `yields` | 近 3 个年报的所有者收益、自由现金流及所用科目和 3 年平均，收益率与国债收益率对照，反向 DCF 隐含增长率及其假设；约 2.5 KB，港股返回参数错误 |
 | `list_filings` | `provider/cninfo` 公告、`provider/edgar` 申报 | 标题、类型、日期、链接，最多 20 条；不含正文 |
 | `align_cross_asset` | `crossasset.Align` + `cmd/macro.CrossAsset` | 宏观按公布时点对齐到锚资产交易日的最近 20 行、每条宏观序列最近 8 期的公布时点与生效日、排除原因、市场时区与日历说明；宏观值标 `point_in_time: false` |
 | `compare_cn_us_macro` | `macrodata.ComparisonPairs` + `cmd/macro.Compare` | 每组配对的口径差异说明、可比标记、两侧摘要；只有可比配对有后端计算的中美差值 |
@@ -593,7 +594,7 @@ go run ./scripts/aieval -ai ds -run valuation   # 指定配置，只跑 id 匹�
 go run ./scripts/aieval -json > result.json     # 每条的完整回答（llm.Answer）、检查结果和汇总
 ```
 
-- 评测集是 `testdata/aieval/ask.json`，每条有 `id`、`question`、可选的 `code`（和 `sec ask --code` 一样），以及 `tools`（必须调用的工具）、`must`（回答里必须出现的词，如口径）、`forbid`（不能出现的词）。`tools` 和 `must` 的每一项可以用 `|` 写几个候选，出现其中一个即可，比如 `"get_quote|get_valuation"`、`"营业收入|营收"`。第一版 14 条，覆盖每个工具、A 股和港股、美股、宏观，以及荐股、新闻和预测这类超出数据范围的问题。
+- 评测集是 `testdata/aieval/ask.json`，每条有 `id`、`question`、可选的 `code`（和 `sec ask --code` 一样），以及 `tools`（必须调用的工具）、`must`（回答里必须出现的词，如口径）、`forbid`（不能出现的词）。`tools` 和 `must` 的每一项可以用 `|` 写几个候选，出现其中一个即可，比如 `"get_quote|get_valuation"`、`"营业收入|营收"`。第一版 14 条，覆盖每个工具、A 股和港股、美股、宏观，以及荐股、新闻和预测这类超出数据范围的问题；之后加了巴菲特质量指标的 3 条（ROE 是否稳定、所有者收益、市场隐含增长率），共 17 条。这 3 个问题在 CI 里另有一个假模型测试（`aitool/ask_example_test.go`）：用示例数据走一遍真实的 `get_quality`、`get_owner_earnings` 和 `llm.Asker` 工具循环，检查调用了哪个工具、回答里的数字都能和工具结果核对上，编造的数字会被标出。
 - 脚本用和 `sec ask` 相同的 `llm.Asker` 和工具逐条回答，读取模型配置的方式也一样（`ai` 段无效时停下）；模型接口出错只显示 `llm.PublicError` 的部分，厂商的错误正文可能回显 Key，不写进终端和 `-json` 的结果。每条完成后在 stderr 显示一行（通过或违规项、请求轮数、调用的工具、数字核对、耗时），最后输出汇总；有问题没通过或出错时退出 1。
 - 违规：缺少工具、缺少必须词、出现禁止词、`llm.Verify` 发现的投资建议用语、回答达到输出上限被截断，以及成功的工具结果的 `as_of` 在回答里没写出（提示词要求写明每项数据的截止日期；接受 `2026-11-17`、`2026年11月17日`、`2026/11/17` 等写法，月度数据接受 `2026-10`、`2026年10月`，季度数据接受 `2026Q3`、`2026年第三季度` 等，比较时忽略空格）。数字核对单独统计：有找不到来源的数字的回答比例和数字比例，用来看核对的误报率，不算违规。
 - CI 只校验评测集本身（`scripts/aieval` 的测试）：id 唯一，问题和 `code` 能被 `sec ask` 接受，工具名都存在，候选不为空；评分和汇总用假的模型测试。

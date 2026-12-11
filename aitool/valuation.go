@@ -27,7 +27,7 @@ const valuationSchema = `{
     },
     "wacc": {
       "type": "number",
-      "description": "DCF 固定折现率，单位 %，1 到 50，默认 8；wacc_source 为 treasury 时只在取不到国债收益率时作为回退值"
+      "description": "DCF 固定折现率，单位 %，1 到 50，默认 8。wacc_source 为 treasury 时只在取不到国债收益率时作为回退值，但传了仍须在 1 到 50 之间（否则是参数错误），不需要回退值时不要传"
     },
     "wacc_source": {
       "type": "string",
@@ -175,6 +175,7 @@ type valuationData struct {
 	Dividends    *dividendSummary   `json:"dividends"`     // 不可用时为 null，原因见 notes
 	Peers        *peersSummary      `json:"peers"`         // 不可用时为 null，原因见 notes
 	DCF          dcfSummary         `json:"dcf"`
+	Yields       *yieldsSummary     `json:"yields"` // 不可用时为 null
 	Signals      []valuation.Signal `json:"signals"`
 	Assessment   string             `json:"assessment"`
 }
@@ -198,35 +199,52 @@ func callValuation(ctx context.Context, input json.RawMessage) (*Result, error) 
 	if code == "" {
 		return nil, Inputf("code 不能为空，请给出一只 A 股或美股的代码或名称")
 	}
+	params, err := dcfParams(in.Growth, in.WACC, in.WACCSource, in.DCFBase, in.TerminalGrowth, in.MarginOfSafety)
+	if err != nil {
+		return nil, err
+	}
+	sec, r, err := analyzeValuation(ctx, code, params, true)
+	if err != nil {
+		return nil, err
+	}
+	return ValuationResult(sec, r), nil
+}
+
+// dcfParams 按工具参数组装 DCF 参数并校验，没传的用默认值。
+func dcfParams(growth, wacc *float64, waccSource, base string, terminalGrowth, marginOfSafety *float64) (valuation.DCFParams, error) {
 	params := valuation.DefaultDCFParams()
-	params.Growth = in.Growth
-	if in.WACC != nil {
-		params.WACC = *in.WACC
+	params.Growth = growth
+	if wacc != nil {
+		params.WACC = *wacc
 	}
-	if in.WACCSource != "" {
-		params.WACCMode = in.WACCSource
+	if waccSource != "" {
+		params.WACCMode = waccSource
 	}
-	if in.DCFBase != "" {
-		params.Base = in.DCFBase
+	if base != "" {
+		params.Base = base
 		params.BaseExplicit = true
 	}
-	if in.TerminalGrowth != nil {
-		params.TerminalGrowth = *in.TerminalGrowth
+	if terminalGrowth != nil {
+		params.TerminalGrowth = *terminalGrowth
 		params.TerminalGrowthExplicit = true
 	}
-	if in.MarginOfSafety != nil {
-		params.MarginOfSafety = *in.MarginOfSafety
+	if marginOfSafety != nil {
+		params.MarginOfSafety = *marginOfSafety
 	}
 	if err := params.Validate(); err != nil {
-		return nil, Inputf("DCF 参数不合法：%v", err)
+		return params, Inputf("DCF 参数不合法：%v", err)
 	}
+	return params, nil
+}
 
+// analyzeValuation 解析代码并计算估值，get_valuation 和 get_owner_earnings 共用。allowHK 为 false 时港股返回参数错误。
+func analyzeValuation(ctx context.Context, code string, params valuation.DCFParams, allowHK bool) (*sina.BasicSecurity, *valuation.Result, error) {
 	secs, err := sina.Resolve(ctx, code)
 	if err != nil {
-		return nil, fmt.Errorf("搜索证券失败：%w", err)
+		return nil, nil, fmt.Errorf("搜索证券失败：%w", err)
 	}
 	if len(secs) == 0 {
-		return nil, Inputf("没有找到证券 %s，请检查代码，或先用 search_security 搜索", code)
+		return nil, nil, Inputf("没有找到证券 %s，请检查代码，或先用 search_security 搜索", code)
 	}
 	// 和 sec valuation 一样：纯数字代码依次试所有沪深北结果（000001 是上证指数也是平安银行），其他只试第一条。
 	var noData error
@@ -235,29 +253,35 @@ func callValuation(ctx context.Context, input json.RawMessage) (*Result, error) 
 		if strings.HasPrefix(sec.ExCode, "$") {
 			r, err = analyzeUS(ctx, sec.ExCode, params)
 		} else if types.IsHCode(sec.ExCode) {
+			if !allowHK {
+				return nil, nil, Inputf("%s：港股暂不支持所有者收益和收益率对照（缺少折旧摊销和资本支出口径），可以用 get_valuation 查看估值", securityLabel(sec.ExCode, sec.Name))
+			}
 			r, err = analyzeHK(ctx, sec.ExCode, params)
 		} else {
 			r, err = analyzeA(ctx, sec.ExCode, params)
 		}
 		switch {
 		case errors.Is(err, utils.ErrPanic):
-			return nil, fmt.Errorf("估值计算失败：%w", err)
+			return nil, nil, fmt.Errorf("估值计算失败：%w", err)
 		// 美股读取申报封面超时时，错误同时包着 ErrNoData（ErrStaleShares）和 ctx 的错误，要先当作超时，让模型重试而不是换代码。
 		case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
-			return nil, fmt.Errorf("估值计算超时或被取消：%w", err)
+			return nil, nil, fmt.Errorf("估值计算超时或被取消：%w", err)
 		case errors.Is(err, valuation.ErrNoData):
 			if noData == nil {
 				noData = Inputf("%s：%v", securityLabel(sec.ExCode, sec.Name), err)
 			}
 			continue
 		case errors.Is(err, valuation.ErrForeign):
-			return nil, Inputf("%s：%v", securityLabel(sec.ExCode, sec.Name), err)
+			return nil, nil, Inputf("%s：%v", securityLabel(sec.ExCode, sec.Name), err)
 		case err != nil:
-			return nil, fmt.Errorf("估值计算失败：%w", err)
+			return nil, nil, fmt.Errorf("估值计算失败：%w", err)
 		}
-		return ValuationResult(sec, r), nil
+		return sec, r, nil
 	}
-	return nil, noData
+	if noData == nil {
+		noData = Inputf("没有找到可以估值的证券 %s，请检查代码，或先用 search_security 搜索", code)
+	}
+	return nil, nil, noData
 }
 
 // ValuationResult 把完整估值精简成给模型的结果：去掉逐日序列、历史情景价格、年报明细和同行业逐家数据。
@@ -279,7 +303,7 @@ func ValuationResult(sec *sina.BasicSecurity, r *valuation.Result) *Result {
 			PerShare: rounded(r.DCF.PerShare, 2), FairPrice: rounded(r.DCF.FairPrice, 2), Upside: rounded(r.DCF.Upside, 2),
 			TerminalShare: rounded(r.DCF.TerminalShare, 2), ImpliedGrowth: rounded(r.DCF.ImpliedGrowth, 2), ImpliedNote: r.DCF.ImpliedGrowthNote,
 		},
-		Signals: r.Signals, Assessment: r.Assessment,
+		Signals: r.Signals, Assessment: r.Assessment, Yields: summarizeYields(r.Yields),
 	}
 	// 和其他工具一样用新浪的名称；新浪搜索失败、按代码返回时用估值数据里的名称。
 	if data.Name == "" {
@@ -302,7 +326,7 @@ func ValuationResult(sec *sina.BasicSecurity, r *valuation.Result) *Result {
 	result.AsOf = r.TradeDate
 	result.Disclaimer = r.Disclaimer
 	result.Notes = append(result.Notes, fmt.Sprintf("金额单位是亿%s，比率和分位单位是 %%；PE、PS 用最近四个季度（TTM），PB 用最近一期净资产", currencyLabel(r.Currency)))
-	for _, note := range []string{r.SharesNote, r.DividendsNote, r.PeersNote, r.Growth.Note, r.DCF.Note, r.DCF.Warning} {
+	for _, note := range []string{r.SharesNote, r.DividendsNote, r.PeersNote, r.Growth.Note, r.DCF.Note, r.DCF.Warning, yieldsNote(r.Yields)} {
 		if note != "" {
 			result.Notes = append(result.Notes, note)
 		}

@@ -101,7 +101,7 @@ sec quality SH600519 --json             # 完整结果
 同一份结果也用于：
 
 - Desktop／`sec web`：研究页个股的「质量」栏目，接口 `GET /api/v1/quality?code=SH600519`（美股 `$AAPL`，可选 `date=YYYY-MM-DD`、`peers=false`）；港股显示暂不支持，没有年报返回 404，外国公司返回 422。
-- MCP／AI 问答：只读工具 `get_quality`（调用 `quality.Analyze` 返回单公司面板，默认不展开全行业同行拉取，见 [MCP 文档](mcp.md)）。
+- MCP／AI 问答：只读工具 `get_quality`（调用 `quality.Analyze` 返回精简后的单公司面板：比率保留 2 位小数、倍数 3 位、金额换成亿，去掉资产权益等原始科目和回购方案明细；默认不拉取同行，传 `peers: true` 时调用 `quality.LoadPeers` 给出行业分位汇总，最多 20 秒，见 [MCP 文档](mcp.md)）。所有者收益、收益率对照和反向 DCF 用 `get_owner_earnings`。
 
 ### 实现
 

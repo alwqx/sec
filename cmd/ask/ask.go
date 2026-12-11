@@ -26,10 +26,11 @@ func NewAskCLI() *cobra.Command {
 		Use:   "ask <question>",
 		Short: "Ask an AI model a question, answered with sec's read-only data tools",
 		Long: "The AI model calls sec's read-only tools (search, quote, K-line summary, financials, valuation, " +
-			"filings, macro data) to answer the question. Tool calls are shown on stderr; the answer, the data dates " +
+			"business quality, owner earnings and implied growth, filings, macro data) to answer the question. Tool calls are shown on stderr; the answer, the data dates " +
 			"and the number check go to stdout. Press Ctrl-C to cancel.",
 		Example: `  sec ask "贵州茅台最近 5 年的营业收入和净利润"
   sec ask 现在的估值处于历史什么位置 --code 600519
+  sec ask "ROE 稳定吗？所有者收益是多少？" --code 600519
   sec ask "美国最新的 CPI 同比是多少" --ai local --json`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: runAsk,
