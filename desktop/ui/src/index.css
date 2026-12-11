@@ -530,3 +530,24 @@ h1, h2, h3 { font-weight: 600; }
 .us-company-table th { width: 140px; color: var(--muted); font-weight: 400; }
 .hk-company-table td { white-space: normal; line-height: 1.6; }
 .company-description { margin: 16px 0 0; line-height: 1.7; max-width: 72ch; }
+.watch-shares-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 2px 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.watch-shares-btn svg { color: var(--muted); }
+.watch-shares-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 200px; }
+.watch-shares-form input { width: 110px; padding: 3px 6px; font-size: 12px; }
+.watch-shares-form button { padding: 3px 8px; font-size: 12px; }
+.watch-shares-form .error { flex-basis: 100%; font-size: 12px; }
+.lookthrough-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.lookthrough-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.lookthrough-header h3 { margin: 0 0 4px; font-size: 15px; }
+.lookthrough-header p { margin: 0; }
+.lookthrough-header .scope-bar button { padding: 4px 10px; font-size: 12px; }
+.lookthrough-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.lookthrough-bucket { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+.lookthrough-bucket-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.lookthrough-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px 14px; margin: 0; }
+.lookthrough-metrics dt { font-size: 11px; color: var(--muted); }
+.lookthrough-metrics dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.lookthrough-notes { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.lookthrough-notes summary { cursor: pointer; }
+.lookthrough-notes ul { margin: 6px 0; padding-left: 18px; }
+.lookthrough-card.is-stale .lookthrough-buckets, .lookthrough-card.is-stale .lookthrough-notes { opacity: 0.45; transition: opacity 0.15s; }

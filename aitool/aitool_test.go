@@ -63,7 +63,7 @@ func TestNewRegistry(t *testing.T) {
 
 func TestDefault(t *testing.T) {
 	r := Default(nil)
-	for _, name := range []string{"search_security", "get_quote", "get_quality", "get_owner_earnings"} {
+	for _, name := range []string{"search_security", "get_quote", "get_quality", "get_owner_earnings", "get_portfolio_lookthrough"} {
 		_, ok := r.Lookup(name)
 		require.True(t, ok, name)
 	}

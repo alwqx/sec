@@ -342,3 +342,37 @@ func TestBasicsWithoutPrice(t *testing.T) {
 	require.Equal(t, []YearMix{{"2025 年报", 1}}, r.FiscalYears)
 	require.Contains(t, r.Notes, "1 只持仓没有价格，不计入持仓市值和分币种汇总（含其应占盈余），见逐只说明。")
 }
+
+func TestBoundedFetchTimesOutOneHolding(t *testing.T) {
+	slow := func(ctx context.Context, _ watchlist.Item) (*valuation.Basics, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	_, err := BoundedFetch(slow, 20*time.Millisecond, 0)(context.Background(), watchlist.Item{})
+	require.ErrorContains(t, err, "取数超过")
+
+	// 父 ctx 剩余时间不够预留时不取数。
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err = BoundedFetch(slow, time.Minute, time.Hour)(ctx, watchlist.Item{})
+	require.ErrorContains(t, err, "剩余时间不够")
+
+	// 其他错误原样返回。
+	failing := func(context.Context, watchlist.Item) (*valuation.Basics, error) { return nil, valuation.ErrNoData }
+	_, err = BoundedFetch(failing, time.Minute, 0)(context.Background(), watchlist.Item{})
+	require.ErrorIs(t, err, valuation.ErrNoData)
+
+	// 整次计算里一只持仓超时，其余持仓照常汇总，Load 不返回错误。
+	fetch := BoundedFetch(func(ctx context.Context, item watchlist.Item) (*valuation.Basics, error) {
+		if item.ExCode == "SZ000001" {
+			return slow(ctx, item)
+		}
+		return moutai(), nil
+	}, 30*time.Millisecond, 0)
+	report, err := Load(context.Background(), []watchlist.Item{stock("SH600519", "贵州茅台", types.ExChangeSse, 100), stock("SZ000001", "平安银行", types.ExChangeSzse, 100)},
+		Options{Fetch: fetch, Quotes: func(context.Context, []string) ([]*sina.SecurityQuote, error) { return nil, nil }})
+	require.NoError(t, err)
+	require.NotNil(t, report.Rows[0].LookProfit)
+	require.Nil(t, report.Rows[1].LookProfit)
+	require.Contains(t, report.Rows[1].Notes[0], "取数超过")
+}

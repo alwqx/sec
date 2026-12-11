@@ -21,6 +21,7 @@ export interface WatchlistEntry extends BasicSecurity {
   checklist?: ChecklistState[]
   checklist_checked?: number
   checklist_total?: number
+  shares?: number
 }
 
 export interface ChecklistMetric {
@@ -73,6 +74,73 @@ export interface WatchlistPatch {
   remove_tags?: string[]
   checklist?: ChecklistState[]
   check?: { id: string; checked?: boolean; note?: string }
+  shares?: number
+  clear_shares?: boolean
+}
+
+// LookThroughRow 等是 GET /api/v1/watchlist/lookthrough 的结果（lookthrough.Report），与 sec watch earnings --json 相同。金额是各行币种原币，比率单位 %。
+export interface LookThroughRow {
+  ex_code: string
+  name: string
+  security_type: string
+  currency: string
+  shares: number
+  price: number | null
+  trade_date?: string
+  market_value: number | null
+  total_shares: number | null
+  ownership: number | null
+  period: string
+  fiscal_year?: string
+  report_end?: string
+  net_profit: number | null
+  look_profit: number | null
+  dividend_per_share: number | null
+  dividend_pending?: boolean
+  look_dividend: number | null
+  look_retained: number | null
+  owner_year?: string
+  owner_earnings: number | null
+  look_owner: number | null
+  owner_average: number | null
+  owner_average_for: string
+  look_owner_average: number | null
+  source?: string
+  notes: string[] | null
+}
+
+export interface LookThroughBucket {
+  currency: string
+  holdings: number
+  market_value: number
+  no_price: number
+  profit_covered_market_value: number
+  profit_coverage: number | null
+  look_profit: number | null
+  pe: number | null
+  earnings_yield: number | null
+  dividend_covered_market_value: number
+  look_dividend: number | null
+  look_retained: number | null
+  payout_ratio: number | null
+  owner_covered_market_value: number
+  owner_coverage: number | null
+  look_owner: number | null
+  owner_yield: number | null
+  owner_average_covered_market_value: number
+  look_owner_average: number | null
+  owner_average_yield: number | null
+}
+
+export interface LookThroughReport {
+  period: 'annual' | 'ttm'
+  tag?: string
+  rows: LookThroughRow[]
+  buckets: LookThroughBucket[]
+  total: { currency: string; rates: { from: string; to: string; rate: number; formula: string }[]; fx: { source: string; date: string } | null; bucket: LookThroughBucket; note: string } | null
+  fiscal_years: { label: string; count: number }[]
+  notes: string[] | null
+  disclaimer: string
 }
 
 export interface SecurityQuote {

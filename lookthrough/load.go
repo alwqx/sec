@@ -155,6 +155,37 @@ func Load(ctx context.Context, positions []watchlist.Item, opts Options) (*Repor
 	return report, nil
 }
 
+// BoundedFetch 给每只持仓的取数加上时限：不超过 timeout，父 ctx 有截止时间时还要给汇总、行情兜底和编码留出 reserve。
+// 超时的持仓只在该行写原因，其余持仓照常汇总，不会因为一只慢的持仓让整次计算超时。
+func BoundedFetch(fetch Fetcher, timeout, reserve time.Duration) Fetcher {
+	return func(ctx context.Context, item watchlist.Item) (*valuation.Basics, error) {
+		budget := timeout
+		if deadline, ok := ctx.Deadline(); ok {
+			budget = min(budget, time.Until(deadline)-reserve)
+		}
+		if budget <= 0 {
+			return nil, errors.New("剩余时间不够，未取数")
+		}
+		fctx, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		b, err := fetch(fctx, item)
+		if err != nil && fctx.Err() != nil && ctx.Err() == nil {
+			return nil, fmt.Errorf("取数超过 %d 秒，未计算", int(budget.Round(time.Second).Seconds()))
+		}
+		return b, err
+	}
+}
+
+// HasUS 判断持仓中是否有美股：美股数据来自 SEC，需要联系邮箱，只在有美股持仓时读取配置。
+func HasUS(positions []watchlist.Item) bool {
+	for _, item := range positions {
+		if item.Exchange == types.ExChangeNyse || item.Exchange == types.ExChangeNasdaq {
+			return true
+		}
+	}
+	return false
+}
+
 // unsupported 返回不取数的原因：基金没有企业利润表。
 func unsupported(item watchlist.Item) string {
 	switch item.SecurityType {
@@ -222,7 +253,14 @@ func fillQuotes(ctx context.Context, inputs []Input, query func(context.Context,
 
 // DefaultFetcher 按市场读取：A 股走轻量取数，美股和港股复用估值（都不请求同行业估值）。
 func DefaultFetcher(client *edgar.Client) Fetcher {
-	facts := &edgar.FactsCache{}
+	return NewFetcher(client, &edgar.FactsCache{})
+}
+
+// NewFetcher 和 DefaultFetcher 相同，但美股复用调用方的 XBRL 缓存（Desktop、sec mcp 是长期运行的进程）。
+func NewFetcher(client *edgar.Client, facts *edgar.FactsCache) Fetcher {
+	if facts == nil {
+		facts = &edgar.FactsCache{}
+	}
 	return func(ctx context.Context, item watchlist.Item) (*valuation.Basics, error) {
 		switch item.Exchange {
 		case types.ExChangeSse, types.ExChangeSzse, types.ExChangeBse:
