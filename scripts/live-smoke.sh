@@ -37,6 +37,8 @@ commands=(
 	"valuation sh600519 -m yield --json"
 	"quality sh600519 --json"
 	"quality AAPL --json"
+	"annual-report sh600519 -y 2024 --mda --json"
+	"annual-report sh600519 --plan -y 2024 --json"
 	"announcements sh600519 --json"
 	"announcements HK00700 --json"
 	"filings AAPL --json"
