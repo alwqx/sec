@@ -20,3 +20,9 @@ func StubBuffettTools(t *testing.T) {
 	}
 	suggestKey(".*").Persist().Reply(200).BodyString(`var suggestvalue="贵州茅台,11,600519,sh600519,贵州茅台,,贵州茅台,99,1,ESG,,,";`)
 }
+
+// StubPortfolio 给外部测试包用：共享自选换成临时文件，贵州茅台 100 股（有财报）、沪深300ETF 1000 股（未覆盖），取数换成示例数据。
+func StubPortfolio(t *testing.T) {
+	t.Helper()
+	stubPortfolio(t, map[string]float64{"SH600519": 100, "SH510300": 1000})
+}

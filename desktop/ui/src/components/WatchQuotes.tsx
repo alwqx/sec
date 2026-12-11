@@ -3,8 +3,10 @@ import { ClipboardCheck, RefreshCw } from 'lucide-react'
 import { priceDigits, quoteChange, type QuotesState } from '../hooks/useQuotes'
 import type { BasicSecurity, WatchlistEntry, WatchlistPatch } from '../types'
 import { tradeAmount } from '../format'
-import { checklistProgressText, collectWatchTags, filterWatchlistByTag, thesisPreview } from '../watchlist'
+import { checklistProgressText, collectWatchTags, filterWatchlistByTag, positionsKey, thesisPreview } from '../watchlist'
+import LookThroughSummary from './LookThroughSummary'
 import WatchLogicPanel from './WatchLogicPanel'
+import WatchShares from './WatchShares'
 
 export interface CompareState { checked: string[]; only: boolean }
 
@@ -41,11 +43,14 @@ export default function WatchQuotes({ items, state, onSelect, onUpdate, compare,
   const tagFiltered = useMemo(() => filterWatchlistByTag(items, activeTag), [items, activeTag])
   const rows = onlyChecked ? tagFiltered.filter(item => checked.includes(item.ex_code)) : tagFiltered
   const activeItem = items.find(item => item.ex_code === activeCode) ?? null
+  const positions = useMemo(() => positionsKey(items), [items])
 
   return <div className="watch-quotes">
     <div className="section-toolbar"><label><input type="checkbox" checked={onlyChecked} disabled={!checked.length} onChange={event => onCompare({ ...compare, only: event.target.checked })} />只看选中（{checked.length}）</label>
       <span className="watch-quotes-status"><span className="data-note">{state.updatedAt ? `更新于 ${state.updatedAt.toLocaleTimeString('zh-CN', { hour12: false })}` : '正在读取行情…'}</span>
       <button className="watchlist-refresh icon-button" aria-label="刷新自选" title="刷新自选" disabled={refreshDisabled} onClick={onRefresh}><RefreshCw size={15} aria-hidden="true" /></button></span></div>
+
+    <LookThroughSummary positions={positions} />
 
     {allTags.length > 0 && <div className="scope-bar watch-tag-filters" role="group" aria-label="按能力圈标签筛选">
       <span>能力圈标签</span>
@@ -58,7 +63,7 @@ export default function WatchQuotes({ items, state, onSelect, onUpdate, compare,
     </div>}
 
     {state.error && <div className="error" role="alert">行情刷新失败，显示的是上一次结果：{state.error}<button onClick={state.reload}>重试</button></div>}
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>对比</th><th>证券</th><th>最新</th><th>涨跌</th><th>涨跌幅</th><th>今开</th><th>最高</th><th>最低</th><th>昨收</th><th>成交额</th><th>行情时间</th><th>能力圈 / 投资逻辑</th><th>检查清单</th></tr></thead>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>对比</th><th>证券</th><th>持仓股数</th><th>最新</th><th>涨跌</th><th>涨跌幅</th><th>今开</th><th>最高</th><th>最低</th><th>昨收</th><th>成交额</th><th>行情时间</th><th>能力圈 / 投资逻辑</th><th>检查清单</th></tr></thead>
       <tbody>{rows.map(item => {
         const quote = state.quotes.get(item.ex_code.toUpperCase())
         const change = quote && quoteChange(quote)
@@ -68,6 +73,7 @@ export default function WatchQuotes({ items, state, onSelect, onUpdate, compare,
         return <tr key={item.ex_code} className={expanded ? 'watch-row-active' : undefined}>
           <td><input type="checkbox" aria-label={`对比 ${item.name}`} checked={checked.includes(item.ex_code)} onChange={() => toggle(item.ex_code)} /></td>
           <td><button className="text-link" onClick={() => onSelect(item)}>{item.name}</button><div className="data-note">{item.ex_code}</div></td>
+          <td><WatchShares item={item} onUpdate={onUpdate} /></td>
           {quote && change ? <>
             <td className={change.direction}>{price(quote.current, priceDigits(quote))}</td><td className={change.direction}>{change.changeText}</td><td className={change.direction}>{change.percentText}</td>
             <td>{price(quote.open, priceDigits(quote))}</td><td>{price(quote.high, priceDigits(quote))}</td><td>{price(quote.low, priceDigits(quote))}</td><td>{price(quote.yclose, priceDigits(quote))}</td><td>{tradeAmount(quote.volume)}</td><td>{quote.trade_date} {quote.nav ? '净值' : quote.time}</td>
@@ -90,7 +96,7 @@ export default function WatchQuotes({ items, state, onSelect, onUpdate, compare,
           </td>
         </tr>
       })}</tbody></table></div>
-    <p className="data-note">红涨绿跌。行情来自新浪，按设置中的刷新间隔更新；港股、美股的币种和延迟与 A 股不同，不换算。点击“逻辑与清单”可记录买入理由、能力圈标签与四类检查清单（与 CLI 共享 ~/.sec/watchlist.json）。</p>
+    <p className="data-note">红涨绿跌。行情来自新浪，按设置中的刷新间隔更新；港股、美股的币种和延迟与 A 股不同，不换算。点击“逻辑与清单”可记录买入理由、能力圈标签与四类检查清单；“持仓股数”是当前持仓快照，留空表示只观察，填写后顶部显示组合看透盈余（与 CLI 共享 ~/.sec/watchlist.json，对应 sec watch position / earnings）。</p>
 
     {activeItem && (
       <WatchLogicPanel

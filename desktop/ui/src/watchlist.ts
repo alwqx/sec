@@ -102,3 +102,36 @@ export function textDraftPatch(draft: TextDraft, synced: TextDraft): Partial<Tex
   for (const field of TEXT_FIELDS) if (draft[field] !== synced[field]) patch[field] = draft[field].trim()
   return patch
 }
+
+// MAX_SHARES 与后端 watchlist.MaxShares 一致，防止把金额误填成股数。
+export const MAX_SHARES = 1e12
+
+export type SharesInput = { ok: true; patch: { shares: number } | { clear_shares: true } } | { ok: false; error: string }
+
+// parseSharesInput 解析持仓股数输入：留空表示清空（回到只观察），允许千分位逗号和小数（美股零股）。
+export function parseSharesInput(raw: string): SharesInput {
+  const clean = raw.replace(/[,，\s]/g, '')
+  if (!clean) return { ok: true, patch: { clear_shares: true } }
+  if (!/^\d+(\.\d+)?$/.test(clean)) return { ok: false, error: '持仓股数须为正数' }
+  const shares = Number(clean)
+  if (!Number.isFinite(shares) || shares <= 0) return { ok: false, error: '持仓股数须为正数' }
+  if (shares > MAX_SHARES) return { ok: false, error: '持仓股数不能超过 1 万亿股' }
+  return { ok: true, patch: { shares } }
+}
+
+// formatShares 显示持仓股数，保留至多 4 位小数，加千分位。
+export function formatShares(shares: number | undefined): string {
+  if (shares === undefined || shares === null) return ''
+  return shares.toLocaleString('zh-CN', { maximumFractionDigits: 4 })
+}
+
+// positionsKey 是持仓股数的指纹：任何一只的股数变化（含 CLI 修改后刷新）都会改变它，用于重新计算看透盈余；没有持仓时为空串。
+export function positionsKey(items: WatchlistEntry[]): string {
+  return items.filter(item => item.shares !== undefined && item.shares !== null)
+    .map(item => `${item.ex_code}:${item.shares}`).sort().join(',')
+}
+
+// currencyUnit 是看透盈余金额的币种单位。
+export function currencyUnit(currency: string): string {
+  return ({ CNY: '元', USD: '美元', HKD: '港元' } as Record<string, string>)[currency] ?? currency
+}

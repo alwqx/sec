@@ -258,7 +258,7 @@ provider 在保持原有数值字段的同时，通过 `MissingTenors` 记录上
 
 ### 自选与设置持久化
 
-自选通过「加入自选 / 已加入自选」按钮增删，CLI 与 Desktop 共享 `watchlist` 包和 `~/.sec/watchlist.json`。共享记录包含代码、带市场前缀标识、名称、证券类型、交易所、添加时间，以及可选的投资逻辑（`thesis`）、备注（`note`）、能力圈标签（`tags`）和检查清单（`checklist`）；按标准标识去重，最多新增到 500 只。Desktop「自选」页支持按能力圈标签筛选，并可对任意自选证券展开「逻辑与清单」面板编辑买入理由、备注、标签和四类（企业 / 管理 / 财务 / 市场）检查清单；清单由用户自行勾选，后台调用 `/api/v1/watchlist/checklist?code=...&quality=1` 在支持沪深北 A 股和美国本土美股的条目下附上 `sec quality` 年报事实数值（港股、外国公司显示“暂不支持”）。旧数据超过上限时不截断，仍允许删除。跨进程操作使用 `gofrs/flock` 文件锁，读改写在同一锁内完成，局部字段更新互不覆盖，以同目录临时文件、同步写入和原子替换发布。锁文件保留，进程退出由操作系统释放锁。
+自选通过「加入自选 / 已加入自选」按钮增删，CLI 与 Desktop 共享 `watchlist` 包和 `~/.sec/watchlist.json`。共享记录包含代码、带市场前缀标识、名称、证券类型、交易所、添加时间，以及可选的投资逻辑（`thesis`）、备注（`note`）、能力圈标签（`tags`）和检查清单（`checklist`）；按标准标识去重，最多新增到 500 只。Desktop「自选」页支持按能力圈标签筛选，并可对任意自选证券展开「逻辑与清单」面板编辑买入理由、备注、标签和四类（企业 / 管理 / 财务 / 市场）检查清单。表格的「持仓股数」列可直接编辑（留空保存即清空，回到只观察；指数不能填写），写入共享记录的 `shares`，与 `sec watch position` 双向同步；至少有一只持仓时，页面顶部显示「组合看透盈余」摘要（`GET /api/v1/watchlist/lookthrough`，可切换最近年报 / 近四季度）：按币种分别显示持仓市值、应占净利润、所有者收益、应占分红与留存、净利润覆盖率、组合 PE、盈利收益率、所有者收益率和分红比例，展开「口径说明」可看报告期分布、未覆盖持仓的原因和免责声明，没有持仓时不显示。金额和比率都由后端 `lookthrough` 包计算，前端只展示，口径见[自选](watch.md)；清单由用户自行勾选，后台调用 `/api/v1/watchlist/checklist?code=...&quality=1` 在支持沪深北 A 股和美国本土美股的条目下附上 `sec quality` 年报事实数值（港股、外国公司显示“暂不支持”）。旧数据超过上限时不截断，仍允许删除。跨进程操作使用 `gofrs/flock` 文件锁，读改写在同一锁内完成，局部字段更新互不覆盖，以同目录临时文件、同步写入和原子替换发布。锁文件保留，进程退出由操作系统释放锁。
 
 首次访问共享存储时合并旧 CLI 数组与 Desktop 自选，原文件生成同目录 `*.pre-shared-*.bak` 备份；版本化共享文档作为一次性迁移标记，随后删除 workspace 的旧 watchlist 字段。中断重试不会把已删除证券重新导入。迁移不依赖网络；旧 CLI 缺少类型时按代码补齐常见基金和指数类型，其余默认股票，重复记录优先保留 Desktop 的完整证券信息及 CLI 原有添加时间。损坏文件返回错误并保留原文。旧版 CLI 不能读取新格式，两端应同步使用新版。
 
@@ -306,8 +306,9 @@ macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Window
 | GET | `/api/v1/version` | 当前版本、构建时间、提交号、平台与官方 Release 地址，无外部网络请求 |
 | GET | `/api/v1/updates` | 手动查询最新正式版本、比较状态及匹配当前平台的 Desktop 安装包；GitHub 错误返回 502 |
 | GET | `/api/v1/watchlist` | 读取 CLI／Desktop 共享自选（含投资逻辑、备注、标签与清单勾选摘要），返回 results |
-| POST | `/api/v1/watchlist` | JSON `action=add` 与 `security`、`action=remove` 与 `code`，或 `action=update` 与 `code` 及局部修改字段（`thesis`/`note`/`tags`/`add_tags`/`remove_tags`/`checklist`/`check`）；按文件锁内最新列表执行读改写，要求鉴权与同源 |
+| POST | `/api/v1/watchlist` | JSON `action=add` 与 `security`、`action=remove` 与 `code`，或 `action=update` 与 `code` 及局部修改字段（`thesis`/`note`/`tags`/`add_tags`/`remove_tags`/`checklist`/`check`/`shares`/`clear_shares`；`shares` 须为不超过 1e12 的正数，指数不能设置，与 `clear_shares` 同时指定返回 400）；按文件锁内最新列表执行读改写，要求鉴权与同源 |
 | GET | `/api/v1/watchlist/checklist` | 不传 `code` 返回内置四类检查清单模板；传 `code` 返回该自选证券的检查清单视图，`quality=1` 时附带 `sec quality` 事实参考指标（港股、美股外国公司标注暂不支持） |
+| GET | `/api/v1/watchlist/lookthrough` | 已填持仓股数自选的看透盈余，结构与 `sec watch earnings --json` 相同；`period=annual|ttm`（默认 annual）、可选 `currency=CNY|USD|HKD`、`tag`；参数无效返回 400，没有持仓时返回空报告且不访问上游；每只持仓取数最多 45 秒（给整次请求留 8 秒），超时的持仓只在该行写原因，整次请求 60 秒超时返回 504，有美股持仓但读不了共享配置返回 500 |
 | GET | `/api/v1/workspace` | 本地自选与设置；无文件时返回默认值 |
 | PUT | `/api/v1/workspace` | 仅保存 settings 并返回最新共享自选与设置，不应用请求中的 watchlist 快照；要求 JSON、有效参数及生产同源请求 |
 | GET | `/api/v1/metrics?code=SH600036` | 沪深北 A 股行业、PE（TTM）、PB、总市值、流通市值与快照时间；未知数值为 null |

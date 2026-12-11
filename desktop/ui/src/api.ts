@@ -1,4 +1,4 @@
-import type { BasicSecurity, WatchlistEntry, WatchlistPatch, ChecklistView, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
+import type { BasicSecurity, WatchlistEntry, WatchlistPatch, ChecklistView, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, LookThroughReport, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
 
@@ -164,6 +164,10 @@ export async function updateWatchlistItem(patch: WatchlistPatch, signal?: AbortS
     body: JSON.stringify({ action: 'update', ...patch }),
   })
   return data.results
+}
+// watchlistLookThrough 读取已填持仓股数自选的看透盈余；没有持仓时返回空报告。
+export function watchlistLookThrough(period: 'annual' | 'ttm', signal?: AbortSignal): Promise<LookThroughReport> {
+  return request(`/api/v1/watchlist/lookthrough?${new URLSearchParams({ period })}`, signal)
 }
 export function watchlistChecklist(code: string, withQuality: boolean, signal?: AbortSignal): Promise<ChecklistView> {
   const params = new URLSearchParams({ code })

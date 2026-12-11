@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ChecklistViewItem, WatchlistEntry } from './types'
-import { checklistProgressText, collectWatchTags, filterWatchlistByTag, groupChecklistByCategory, parseNewTags, syncTextDraft, textDraftPatch, thesisPreview } from './watchlist.ts'
+import { checklistProgressText, collectWatchTags, currencyUnit, filterWatchlistByTag, formatShares, groupChecklistByCategory, parseNewTags, parseSharesInput, positionsKey, syncTextDraft, textDraftPatch, thesisPreview } from './watchlist.ts'
 
 const sampleWatchlist: WatchlistEntry[] = [
   {
@@ -71,4 +71,23 @@ test('textDraftPatch 只提交改动过的字段并去掉首尾空白', () => {
   assert.deepEqual(textDraftPatch({ thesis: 'CLI 逻辑', note: ' 新备注 ' }, synced), { note: '新备注' })
   assert.deepEqual(textDraftPatch(synced, synced), {})
   assert.deepEqual(textDraftPatch({ thesis: '', note: '' }, synced), { thesis: '', note: '' })
+})
+
+test('parseSharesInput 解析持仓股数：留空清空、千分位、小数，拒绝非正数和超上限', () => {
+  assert.deepEqual(parseSharesInput(''), { ok: true, patch: { clear_shares: true } })
+  assert.deepEqual(parseSharesInput('  '), { ok: true, patch: { clear_shares: true } })
+  assert.deepEqual(parseSharesInput('1,000'), { ok: true, patch: { shares: 1000 } })
+  assert.deepEqual(parseSharesInput('50.5'), { ok: true, patch: { shares: 50.5 } })
+  for (const bad of ['0', '-1', 'abc', '1e3', '1.2.3']) assert.equal(parseSharesInput(bad).ok, false, bad)
+  assert.equal(parseSharesInput('2000000000000').ok, false)
+})
+
+test('positionsKey 只看填了股数的自选，股数变化时改变', () => {
+  assert.equal(positionsKey(sampleWatchlist), '')
+  const held = [{ ...sampleWatchlist[1], shares: 10 }, { ...sampleWatchlist[0], shares: 100 }, sampleWatchlist[2]]
+  assert.equal(positionsKey(held), '$AAPL:10,SH600519:100')
+  assert.notEqual(positionsKey([{ ...held[0], shares: 11 }, held[1]]), positionsKey(held))
+  assert.equal(formatShares(1234.5), '1,234.5')
+  assert.equal(formatShares(undefined), '')
+  assert.equal(currencyUnit('HKD'), '港元')
 })

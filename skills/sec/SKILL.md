@@ -44,6 +44,7 @@ description: 用 sec 命令行查询 A 股、港股、美股、基金的行情�
 | 估值 | `sec valuation 600519 --json`（A 股和美股） |
 | 生意质量（近 10 年 ROE、利润率、现金含量、1 元留存检验、股本与回购、行业分位；A 股和美国本土美股） | `sec quality 600519 --json`，不需要行业分位时加 `--peers=false` |
 | 所有者收益、收益率与国债对照、反向 DCF 隐含增长率 | `sec valuation 600519 --wacc treasury --json`，看 `dcf.base_years`、`dcf.implied_growth` 和 `yields` |
+| 自选持仓的看透盈余（持仓股数 ÷ 总股本 × 公司盈余，拆成应占分红与留存，分币种小计；只陈述事实，不给调仓建议） | `sec watch earnings --json`（`--period ttm`、`--currency CNY`、`--tag 能力圈内`）；股数用 `sec watch position <代码> <股数>` 设置，`--clear` 清除 |
 | 技术指标 | `sec strategy macd 600519 --json`，另有 `ma`、`rsi`、`boll` |
 | A 股公告 | `sec announcements 600519 --type annual --json` |
 | 港股财报（原币报表，`--period` 可用 `annual`、`halfyear`、`q1`、`q3`、`all`，带 `ttm`） | `sec financials HK00700 --type income --json` |

@@ -153,6 +153,12 @@ sec watch earnings --tag 能力圈内 --currency CNY      # 只看带标签的�
 - **币种**：默认按 CNY / USD / HKD 原币分别小计，不直接相加。持仓都已是目标币种时不读取汇率，`total.fx` 为 `null`。`--currency CNY|USD|HKD` 时，用 FRED 转载的美联储 H.10 纽约中午买入汇率（USD/CNY、USD/HKD）在**同一观测日**折算出总计，输出汇率、换算公式、来源和观测日；H.10 按周发布，观测日通常比今天早几天。
 - **性能**：最多同时读取 4 只持仓，单只失败不影响其他持仓。
 
+### Desktop、`sec web` 与 AI
+
+- Desktop / `sec web` 的「自选」页有「持仓股数」列，可直接编辑或清空，与 `sec watch position` 读写同一个 `~/.sec/watchlist.json`：在 Desktop 改股数后 `sec watch earnings` 立即反映，反过来在 CLI 改完后刷新自选即可看到。
+- 至少有一只持仓时，自选页顶部显示「组合看透盈余」摘要（`GET /api/v1/watchlist/lookthrough`，与 `sec watch earnings --json` 结构相同）：分币种的净利润、所有者收益、分红与留存、覆盖率和比率，以及口径说明；没有持仓时不显示。
+- `sec ask`、`sec mcp` 和 Desktop 对话可以调用只读工具 `get_portfolio_lookthrough`，输出是精简版（金额保留 2 位小数，明细最多 30 只），回答里的数字走同一套数字核对，不给调仓或买卖建议，见 [MCP](mcp.md)。注意：模型调用这个工具时，持仓股数、持仓市值和应占盈余会发给所配置的模型服务商或 MCP 客户端；其他 AI 工具只涉及公开数据。
+
 ### 不做的事
 
 - 不记录交易流水、成本价，不自动按送转、拆股调整股数：**股数是用户维护的当前快照，拆股、送转或加减仓后需要用 `sec watch position` 手动更新**。

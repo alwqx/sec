@@ -10,7 +10,6 @@ import (
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/lookthrough"
 	"github.com/alwqx/sec/provider/edgar"
-	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/spf13/cobra"
 )
@@ -71,15 +70,12 @@ func runWatchEarnings(cmd *cobra.Command, _ []string) error {
 	}
 	opts := lookthrough.Options{Period: period, Currency: currency, Tag: tag}
 	// 美股数据来自 SEC，访问 SEC 需要共享配置里的联系邮箱，只在有美股持仓时读取配置。
-	for _, item := range positions {
-		if item.Exchange == types.ExChangeNyse || item.Exchange == types.ExChangeNasdaq {
-			cfg, err := config.LoadOrWarn(cmd.Context(), cmd.ErrOrStderr())
-			if err != nil {
-				return err
-			}
-			opts.Client = &edgar.Client{Email: cfg.SECEmail}
-			break
+	if lookthrough.HasUS(positions) {
+		cfg, err := config.LoadOrWarn(cmd.Context(), cmd.ErrOrStderr())
+		if err != nil {
+			return err
 		}
+		opts.Client = &edgar.Client{Email: cfg.SECEmail}
 	}
 	report, err := loadLookThrough(cmd.Context(), positions, opts)
 	if err != nil {

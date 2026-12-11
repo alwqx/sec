@@ -87,3 +87,28 @@ func TestAskBuffettExamples(t *testing.T) {
 	require.False(t, wrong.Check.OK())
 	require.Len(t, wrong.Check.Unsourced, 2)
 }
+
+// TestAskPortfolioLookThrough 是 SEC-57 的示例问题：sec ask 调用 get_portfolio_lookthrough，回答里的数字都能在工具结果里找到。
+func TestAskPortfolioLookThrough(t *testing.T) {
+	aitool.StubPortfolio(t)
+
+	a := askExample(t, "我的持仓一年替我赚了多少钱？", "get_portfolio_lookthrough", `{}`, func(d map[string]any) string {
+		b := d["buckets"].([]any)[0].(map[string]any)
+		row := d["rows"].([]any)[0].(map[string]any)
+		return fmt.Sprintf("按 2025 年报，人民币持仓的看透盈余（应占归母净利润）约 %.2f 元，其中应占现金分红 %.2f 元（税前），应占留存 %.2f 元，分红比例 %.1f%%。"+
+			"贵州茅台 %.0f 股贡献了全部看透盈余；沪深300ETF 是基金，不计算盈余，只计入持仓市值。持仓市值 %.2f 元，有净利润数据的部分占 %.2f%%，"+
+			"按这部分市值算组合 PE %.2f、盈利收益率 %.2f%%。所有者收益 %.2f 元。",
+			num(b, "look_profit"), num(b, "look_dividend"), num(b, "look_retained"), num(b, "payout_ratio"),
+			num(row, "shares"), num(b, "market_value"), num(b, "profit_coverage"), num(b, "pe"), num(b, "earnings_yield"), num(b, "look_owner"))
+	})
+	require.True(t, a.Check.OK(), "%+v", a.Check)
+	require.GreaterOrEqual(t, a.Check.Numbers, 10)
+
+	// 数字核对仍然生效，买卖建议也会被标出来。
+	wrong := askExample(t, "我的持仓一年替我赚了多少钱？", "get_portfolio_lookthrough", `{}`, func(map[string]any) string {
+		return "看透盈余约 12345 元，建议加仓贵州茅台。"
+	})
+	require.False(t, wrong.Check.OK())
+	require.Len(t, wrong.Check.Unsourced, 1)
+	require.NotEmpty(t, wrong.Check.AdviceTerms)
+}

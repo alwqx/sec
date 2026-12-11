@@ -28,6 +28,7 @@ type watchEntry struct {
 	Checklist        []watchlist.ChecklistState `json:"checklist,omitempty"`
 	ChecklistChecked *int                       `json:"checklist_checked,omitempty"`
 	ChecklistTotal   *int                       `json:"checklist_total,omitempty"`
+	Shares           *float64                   `json:"shares,omitempty"` // 持仓股数快照，未填时只是观察
 }
 
 func (s *desktopServer) sharedWatchlist() (watchlist.Store, error) {
@@ -49,6 +50,7 @@ func watchEntries(items []watchlist.Item) []watchEntry {
 			Thesis:        item.Thesis,
 			Tags:          item.Tags,
 			Checklist:     item.Checklist,
+			Shares:        item.Shares,
 		}
 		if checked := item.CheckedCount(); checked > 0 || len(item.Checklist) > 0 {
 			entry.ChecklistChecked, entry.ChecklistTotal = &checked, &total
@@ -121,6 +123,9 @@ func (s *desktopServer) handleWatchlist(w http.ResponseWriter, r *http.Request) 
 			RemoveTags []string                    `json:"remove_tags,omitempty"`
 			Checklist  *[]watchlist.ChecklistState `json:"checklist,omitempty"`
 			Check      *watchlist.ChecklistPatch   `json:"check,omitempty"`
+			// Shares 设置持仓股数（正数，可为小数），ClearShares 清除；同时指定时报错，与 sec watch position 一致。
+			Shares      *float64 `json:"shares,omitempty"`
+			ClearShares bool     `json:"clear_shares,omitempty"`
 		}
 		if !s.readWatchlistRequest(w, r, &request) {
 			return
@@ -146,6 +151,8 @@ func (s *desktopServer) handleWatchlist(w http.ResponseWriter, r *http.Request) 
 				AddTags:      request.AddTags,
 				RemoveTags:   request.RemoveTags,
 				SetChecklist: request.Checklist,
+				Shares:       request.Shares,
+				ClearShares:  request.ClearShares,
 			}
 			if request.Check != nil {
 				patch.PatchChecklist = []watchlist.ChecklistPatch{*request.Check}

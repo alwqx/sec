@@ -46,6 +46,7 @@ func (s *desktopServer) Handler() http.Handler {
 	mux.Handle("GET /api/v1/watchlist", s.withAuth(http.HandlerFunc(s.handleWatchlist)))
 	mux.Handle("POST /api/v1/watchlist", s.withAuth(http.HandlerFunc(s.handleWatchlist)))
 	mux.Handle("GET /api/v1/watchlist/checklist", s.withAuth(http.HandlerFunc(s.handleWatchlistChecklist)))
+	mux.Handle("GET /api/v1/watchlist/lookthrough", s.withAuth(http.HandlerFunc(s.handleWatchlistLookThrough)))
 	mux.Handle("GET /api/v1/workspace", s.withAuth(http.HandlerFunc(s.handleWorkspace)))
 	mux.Handle("PUT /api/v1/workspace", s.withAuth(http.HandlerFunc(s.handleWorkspace)))
 	mux.Handle("PUT /api/v1/workspace/sidebar", s.withAuth(http.HandlerFunc(s.handleSidebar)))
