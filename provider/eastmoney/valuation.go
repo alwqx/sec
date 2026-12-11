@@ -66,12 +66,21 @@ func secuFilter(exCode string) (string, error) {
 
 // GetValuationHistory 返回每日估值，按日期升序。上游没有数据时返回空列表。
 func GetValuationHistory(ctx context.Context, exCode string) ([]*ValuationPoint, error) {
+	// 2018 年以来约 2100 个交易日，一页取完。
+	return getValuationPoints(ctx, exCode, 5000)
+}
+
+// GetLatestValuation 只返回最近 days 个交易日的估值，按日期升序，用于不需要历史分位的场景（如看透盈余）。
+func GetLatestValuation(ctx context.Context, exCode string, days int) ([]*ValuationPoint, error) {
+	return getValuationPoints(ctx, exCode, max(days, 1))
+}
+
+func getValuationPoints(ctx context.Context, exCode string, limit int) ([]*ValuationPoint, error) {
 	filter, err := secuFilter(exCode)
 	if err != nil {
 		return nil, err
 	}
-	// 2018 年以来约 2100 个交易日，一页取完。
-	rows, err := datacenterRows(ctx, reportValuation, "SECURITY_NAME_ABBR,BOARD_CODE,BOARD_NAME,TRADE_DATE,CLOSE_PRICE,TOTAL_MARKET_CAP,TOTAL_SHARES,PE_TTM,PB_MRQ,PS_TTM", filter, "TRADE_DATE", 5000)
+	rows, err := datacenterRows(ctx, reportValuation, "SECURITY_NAME_ABBR,BOARD_CODE,BOARD_NAME,TRADE_DATE,CLOSE_PRICE,TOTAL_MARKET_CAP,TOTAL_SHARES,PE_TTM,PB_MRQ,PS_TTM", filter, "TRADE_DATE", limit)
 	if err != nil {
 		return nil, err
 	}

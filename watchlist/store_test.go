@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -229,6 +231,10 @@ func TestWatchProcess(t *testing.T) {
 			patch.Note = &val
 		case "tag":
 			patch.AddTags = []string{val}
+		case "shares":
+			shares, err := strconv.ParseFloat(val, 64)
+			require.NoError(t, err)
+			patch.Shares = &shares
 		case "check":
 			tr := true
 			note := "已核查 " + val
@@ -433,6 +439,7 @@ func TestConcurrentProcessFieldUpdatesDoNotClobberEachOther(t *testing.T) {
 		{"check", "business_circle"},
 		{"check", "fin_roe"},
 		{"check", "fin_retention"},
+		{"shares", "100.5"},
 	}
 	var group sync.WaitGroup
 	for _, job := range jobs {
@@ -462,6 +469,55 @@ func TestConcurrentProcessFieldUpdatesDoNotClobberEachOther(t *testing.T) {
 	require.Equal(t, "跟踪批价与分红率", got.Note)
 	require.ElementsMatch(t, []string{"能力圈内", "消费", "高ROE"}, got.Tags)
 	require.Equal(t, 3, got.CheckedCount())
+	require.NotNil(t, got.Shares)
+	require.Equal(t, 100.5, *got.Shares)
+}
+
+func TestSharesCompatibilityAndValidation(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	// 旧版 version 1 文件没有 shares 字段，直接读取；没有股数的证券写回时也不出现 shares。
+	require.NoError(t, os.WriteFile(s.Path, []byte(`{"version":1,"items":[{"code":"600519","excode":"SH600519","name":"贵州茅台","added_at":"2025-03-01","exchange":"sse","security_type":"stock","tags":["消费"]},{"code":"000001","excode":"SH000001","name":"上证指数","added_at":"2025-03-01","exchange":"sse","security_type":"index"},{"code":"AAPL","excode":"$AAPL","name":"苹果","added_at":"2025-03-01","exchange":"nasdaq","security_type":"stock"}]}`), 0600))
+	items, err := s.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	require.Nil(t, items[0].Shares)
+
+	half := 0.25
+	updated, _, err := s.Update(ctx, "AAPL", Patch{Shares: &half})
+	require.NoError(t, err)
+	require.Equal(t, 0.25, *updated.Shares, "美股零股")
+	require.NotEmpty(t, updated.UpdatedAt)
+	shares := 1000.0
+	updated, _, err = s.Update(ctx, "SH600519", Patch{Shares: &shares})
+	require.NoError(t, err)
+	require.Equal(t, []string{"消费"}, updated.Tags, "设置股数不影响其他字段")
+	data, err := os.ReadFile(s.Path)
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(string(data), `"shares"`))
+
+	for _, bad := range []float64{0, -1, MaxShares * 2} {
+		_, _, err = s.Update(ctx, "SH600519", Patch{Shares: &bad})
+		require.ErrorIs(t, err, ErrInvalid)
+	}
+	_, _, err = s.Update(ctx, "SH000001", Patch{Shares: &shares})
+	require.ErrorIs(t, err, ErrInvalid, "指数不能设置持仓股数")
+	_, _, err = s.Update(ctx, "SH600519", Patch{Shares: &shares, ClearShares: true})
+	require.ErrorIs(t, err, ErrInvalid)
+
+	updated, _, err = s.Update(ctx, "AAPL", Patch{ClearShares: true})
+	require.NoError(t, err)
+	require.Nil(t, updated.Shares)
+	require.Empty(t, updated.UpdatedAt, "清除后没有元数据时不保留更新日期")
+
+	// 手工编辑留下的指数股数在读取时忽略，非法股数报错。
+	require.NoError(t, os.WriteFile(s.Path, []byte(`{"version":1,"items":[{"code":"000001","excode":"SH000001","name":"上证指数","exchange":"sse","security_type":"index","shares":10}]}`), 0600))
+	items, err = s.List(ctx)
+	require.NoError(t, err)
+	require.Nil(t, items[0].Shares)
+	require.NoError(t, os.WriteFile(s.Path, []byte(`{"version":1,"items":[{"code":"600519","excode":"SH600519","name":"贵州茅台","exchange":"sse","security_type":"stock","shares":-5}]}`), 0600))
+	_, err = s.List(ctx)
+	require.ErrorIs(t, err, ErrInvalid)
 }
 
 func TestPatchChecklistKeepsUnknownFutureIDs(t *testing.T) {

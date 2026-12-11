@@ -691,6 +691,9 @@ func computeHK(
 			}
 		}
 	}
+	if r.ProfitTTM != nil && income != nil && income.TTM != nil {
+		r.ProfitTTMEnd = income.TTM.End
+	}
 	if r.PB.Raw != nil && *r.PB.Raw != 0 {
 		r.BVPS = ptr(r.Price / *r.PB.Raw)
 	}
@@ -995,7 +998,7 @@ func buildHKAnnuals(income, balance *eastmoney.HKReport, implied map[string]floa
 			return ptr(*v * rate)
 		}
 		hkdAnnuals = append(hkdAnnuals, Annual{
-			Year: year, EPS: conv(eps), BPS: conv(bps), ROE: roe, Revenue: conv(rev), Profit: conv(profit),
+			Year: year, End: p.ReportDate, EPS: conv(eps), BPS: conv(bps), ROE: roe, Revenue: conv(rev), Profit: conv(profit),
 		})
 	}
 	return hkdAnnuals, origAnnuals

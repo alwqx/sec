@@ -63,6 +63,7 @@ type Multiple struct {
 // Annual 是一期年报，数值原样来自业绩报表。
 type Annual struct {
 	Year    string   `json:"year"`
+	End     string   `json:"end,omitempty"` // 报告期末 YYYY-MM-DD，美股为非自然年财年的实际截止日
 	EPS     *float64 `json:"eps"`
 	BPS     *float64 `json:"bps"`
 	ROE     *float64 `json:"roe"`
@@ -102,6 +103,7 @@ type Result struct {
 	EPS           *float64   `json:"eps"`
 	BVPS          *float64   `json:"bvps"`
 	ProfitTTM     *float64   `json:"profit_ttm"`
+	ProfitTTMEnd  string     `json:"profit_ttm_end,omitempty"` // TTM 归母净利润对应的最近报告期末，未知时为空
 	RevenueTTM    *float64   `json:"revenue_ttm"`
 	ROE           *float64   `json:"roe"`
 	ROEYear       string     `json:"roe_year"`
@@ -277,6 +279,10 @@ func ComputeWith(points []*eastmoney.ValuationPoint, reports []*eastmoney.Perfor
 			r.ProfitTTM = ptr(r.MarketCap / *raw)
 		}
 	}
+	// 东方财富的 PE TTM 按最近一期已披露的报告计算；reports 按报告期降序。
+	if r.ProfitTTM != nil && len(reports) > 0 {
+		r.ProfitTTMEnd = reports[0].Date
+	}
 	if raw := r.PB.Raw; raw != nil && *raw != 0 {
 		r.BVPS = ptr(r.Price / *raw)
 	}
@@ -286,7 +292,7 @@ func ComputeWith(points []*eastmoney.ValuationPoint, reports []*eastmoney.Perfor
 
 	for _, report := range reports {
 		if report.IsAnnual() {
-			r.Annuals = append(r.Annuals, Annual{report.Date[:4], report.EPS, report.BPS, report.ROE, report.Revenue, report.Profit})
+			r.Annuals = append(r.Annuals, Annual{Year: report.Date[:4], End: report.Date, EPS: report.EPS, BPS: report.BPS, ROE: report.ROE, Revenue: report.Revenue, Profit: report.Profit})
 		}
 	}
 	if len(r.Annuals) > 0 {

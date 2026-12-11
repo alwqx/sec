@@ -170,6 +170,8 @@ func TestComputeUS(t *testing.T) {
 
 	require.Len(t, r.Annuals, 2)
 	require.Equal(t, "2025", r.Annuals[0].Year)
+	require.Regexp(t, `^\d{4}-\d{2}-\d{2}$`, r.Annuals[0].End, "年报带 SEC 申报的报告期末")
+	require.Regexp(t, `^2026-`, r.ProfitTTMEnd, "TTM 截至最近一个已申报季度")
 }
 
 // 收盘价真的跌一半、股数没变时，不能当成 1 拆 2。
