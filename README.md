@@ -12,7 +12,7 @@ SEC（Security Information Client）是一个查询证券与宏观数据的工�
 | 行情与 K 线 | 实时与历史行情，日／周／月 K 线，不复权、前复权、等比前复权，MA／BOLL 叠加 | `quote`、`quote-history`、`kline` |
 | 公司研究 | 公司资料、核心指标、分红（美股含回购与拆股调整）、基金净值与档案 | `info`（`-d` 查分红） |
 | 行业分类 | A 股与可转债/可交换债申万 2021、中证、证监会行业，按日期查询归属（含历史调整）和行业成分；ETF 类型与行业暴露；A 股、港股、美股按 GICS 一级跨市场比较 | `industry`、`info` |
-| 财务报表 | 资产负债表、利润表、现金流量表，CSV／JSON 导出；Desktop 有桑基图、瀑布图、趋势图 | `financials`、`annual-report` |
+| 财务报表 | 资产负债表、利润表、现金流量表，CSV／JSON 导出；A 股年报管理层讨论提取与经营计划兑现对照；Desktop 有桑基图、瀑布图、趋势图 | `financials`、`annual-report` |
 | 公告与申报 | 巨潮公告（A 股、港股）、增减持公告、美股 SEC EDGAR 申报及 10-K 风险因素对比 | `announcements`、`insider`、`filings` |
 | IPO | 新股上市、发行公告日期、招股说明书查询与下载 | `ipo` |
 | 质量 | 近 10 年 ROE 与杠杆、毛利率／净利率稳定性、现金含量、资本支出、1 元留存检验、股本变化与回购、行业内质量分位（A 股、美股） | `quality` |
@@ -85,6 +85,8 @@ sec config ai enable
 sec ask "招商银行最近 5 年的营业收入和净利润"
 sec valuation SH600036 --explain
 sec announcements SH600036 --summary 1
+sec annual-report SH600519 --summary
+sec annual-report SH600519 --plan
 sec filings AAPL --form 10-K --risks 1 --explain
 sec ipo ask 300750 "主营业务是什么"
 ```
@@ -142,7 +144,7 @@ CLI 终端 K 线（`sec kline`）：
 ## 文档
 
 - 使用：[命令与 Desktop 对照](docs/commands.md) · [JSON 输出约定](docs/json.md) · [复权口径](docs/adjust.md) · [K 线](docs/kline.md) · [行情](docs/quote.md) · [自选](docs/watch.md) · [升级](docs/upgrade.md)
-- 研究：[财报](docs/balance-sheet.md) · [估值](docs/valuation.md) · [质量面板](docs/quality.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
+- 研究：[财报](docs/balance-sheet.md) · [A 股年报摘要与经营计划对照](docs/annual-report.md) · [估值](docs/valuation.md) · [质量面板](docs/quality.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
 - 宏观与市场：[宏观指标一览](docs/macro-coverage.md) · [统一导出](docs/macro-standard.md) · [跨资产对齐](docs/cross-asset.md) · [汇率](docs/forex.md) · [美债](docs/bond.md) · [数据源](docs/data-sources.md)
 - AI：[AI/LLM 设计](docs/ai.md) · [MCP Server](docs/mcp.md) · [Agent Skill](docs/agent-skill.md)
 - 开发：[Desktop 构建与发布](docs/desktop.md) · [AGENTS.md](AGENTS.md) · [变更日志](CHANGELOG.md)

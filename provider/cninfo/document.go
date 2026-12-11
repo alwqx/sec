@@ -34,12 +34,23 @@ const (
 	MaxProspectusRunes = 1500000
 )
 
+// 年报章节提取只抽取“管理层讨论与分析 / 未来发展展望”章节，银行等大型企业整份年报可达 30 MB 以上。
+const (
+	MaxAnnualReportBytes = 60 * 1024 * 1024
+	MaxAnnualReportPages = 1000
+	MaxAnnualReportRunes = 1500000
+)
+
 // documentLimits 是读取一份 PDF 的大小、页数和字数上限。
-type documentLimits struct{ bytes, pages, runes int }
+type documentLimits struct {
+	bytes, pages, runes int
+	toleratePagePanic   bool
+}
 
 var (
-	announcementLimits = documentLimits{MaxDocumentBytes, MaxDocumentPages, MaxDocumentRunes}
-	prospectusLimits   = documentLimits{MaxProspectusBytes, MaxProspectusPages, MaxProspectusRunes}
+	announcementLimits = documentLimits{bytes: MaxDocumentBytes, pages: MaxDocumentPages, runes: MaxDocumentRunes}
+	prospectusLimits   = documentLimits{bytes: MaxProspectusBytes, pages: MaxProspectusPages, runes: MaxProspectusRunes}
+	annualReportLimits = documentLimits{bytes: MaxAnnualReportBytes, pages: MaxAnnualReportPages, runes: MaxAnnualReportRunes, toleratePagePanic: true}
 )
 
 // documentOrigin 是巨潮 CDN 的固定来源，请求地址只拼接已校验的路径。
@@ -57,10 +68,11 @@ type DocumentPage struct {
 }
 
 type Document struct {
-	ID    string         `json:"id"`
-	URL   string         `json:"url"`
-	AsOf  string         `json:"as_of"` // CDN 路径中的披露日期，不是报告期
-	Pages []DocumentPage `json:"pages"`
+	ID          string         `json:"id"`
+	URL         string         `json:"url"`
+	AsOf        string         `json:"as_of"` // CDN 路径中的披露日期，不是报告期
+	Pages       []DocumentPage `json:"pages"`
+	FailedPages []int          `json:"failed_pages,omitempty"` // 单页对象流损坏跳过的物理页码（仅年报读取）
 }
 
 // DocumentURL 严格限制巨潮 CDN 文件，兼容上游提供的 HTTP 地址并升级为 HTTPS。
@@ -89,6 +101,12 @@ func ReadDocument(ctx context.Context, raw string) (*Document, error) {
 // ReadProspectus 和 ReadDocument 一样读取巨潮的 PDF，用招股书的上限（见 MaxProspectusPages）。
 func ReadProspectus(ctx context.Context, raw string) (*Document, error) {
 	return readDocument(ctx, raw, prospectusLimits)
+}
+
+// ReadAnnualReport 读取巨潮年报 PDF：使用年报大小上限，单页插图或对象流损坏时记录到 FailedPages 而不中止整份年报；
+// 整份 PDF 都无法提取文本（如扫描件或内嵌字体无 Unicode 映射）时仍返回说明原因的 ErrDocument。
+func ReadAnnualReport(ctx context.Context, raw string) (*Document, error) {
+	return readDocument(ctx, raw, annualReportLimits)
 }
 
 func readDocument(ctx context.Context, raw string, limits documentLimits) (*Document, error) {
@@ -133,7 +151,7 @@ func readDocument(ctx context.Context, raw string, limits documentLimits) (*Docu
 	if len(data) > limits.bytes {
 		return nil, tooLarge
 	}
-	doc.Pages, err = extractDocumentPages(ctx, data, limits)
+	doc.Pages, doc.FailedPages, err = extractPages(ctx, data, limits)
 	if err != nil {
 		return nil, err
 	}
@@ -152,18 +170,23 @@ func (r documentReader) ReadAt(p []byte, off int64) (int, error) {
 	return r.Reader.ReadAt(p, off)
 }
 
-func extractDocumentPages(ctx context.Context, data []byte, limits documentLimits) (pages []DocumentPage, err error) {
+func extractDocumentPages(ctx context.Context, data []byte, limits documentLimits) ([]DocumentPage, error) {
+	pages, _, err := extractPages(ctx, data, limits)
+	return pages, err
+}
+
+func extractPages(ctx context.Context, data []byte, limits documentLimits) (pages []DocumentPage, failed []int, err error) {
 	// 第三方解析器遇到损坏文件时可能 panic，不能让 CLI 或 Desktop 随之退出。
 	defer func() {
 		if recover() != nil {
-			pages, err = nil, fmt.Errorf("%w：PDF 损坏或编码不支持", ErrDocument)
+			pages, failed, err = nil, nil, fmt.Errorf("%w：PDF 损坏或编码不支持", ErrDocument)
 		}
 		if ctx.Err() != nil {
-			pages, err = nil, ctx.Err()
+			pages, failed, err = nil, nil, ctx.Err()
 		}
 	}()
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
-		return nil, fmt.Errorf("%w：返回内容不是 PDF", ErrDocument)
+		return nil, nil, fmt.Errorf("%w：返回内容不是 PDF", ErrDocument)
 	}
 	// 巨潮的部分 PDF 在 %%EOF 后面还附了一串十六进制字符（如森峰激光的招股说明书），解析器要求文件以 %%EOF 结尾。
 	if i := bytes.LastIndex(data, []byte("%%EOF")); i >= 0 {
@@ -171,18 +194,41 @@ func extractDocumentPages(ctx context.Context, data []byte, limits documentLimit
 	}
 	reader, err := pdf.NewReader(documentReader{ctx, bytes.NewReader(data)}, int64(len(data)))
 	if err != nil {
-		return nil, fmt.Errorf("%w：PDF 损坏、加密或编码不支持", ErrDocument)
+		return nil, nil, fmt.Errorf("%w：PDF 损坏、加密或编码不支持", ErrDocument)
 	}
 	count := reader.NumPage()
 	if count < 1 || count > limits.pages {
-		return nil, fmt.Errorf("%w：页数须在 1 至 %d 页之间", ErrDocument, limits.pages)
+		return nil, nil, fmt.Errorf("%w：页数须在 1 至 %d 页之间", ErrDocument, limits.pages)
 	}
+	return collectDocumentPages(ctx, count, limits, func(n int) string {
+		return pageText(reader.Page(n))
+	})
+}
+
+func collectDocumentPages(ctx context.Context, count int, limits documentLimits, readPage func(n int) string) (pages []DocumentPage, failed []int, err error) {
+	defer func() {
+		if recover() != nil {
+			pages, failed, err = nil, nil, fmt.Errorf("%w：PDF 损坏或编码不支持", ErrDocument)
+		}
+		if ctx.Err() != nil {
+			pages, failed, err = nil, nil, ctx.Err()
+		}
+	}()
 	total := 0
 	for n := 1; n <= count; n++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		text := pageText(reader.Page(n))
+		var text string
+		if limits.toleratePagePanic {
+			var ok bool
+			text, ok = safeReadPage(readPage, n)
+			if !ok {
+				failed = append(failed, n)
+			}
+		} else {
+			text = readPage(n)
+		}
 		text = strings.TrimSpace(strings.Map(func(r rune) rune {
 			if r == '\n' || r == '\t' || !unicode.IsControl(r) {
 				return r
@@ -191,14 +237,26 @@ func extractDocumentPages(ctx context.Context, data []byte, limits documentLimit
 		}, text))
 		total += utf8.RuneCountInString(text)
 		if total > limits.runes {
-			return nil, fmt.Errorf("%w：文本超过 %d 字", ErrDocument, limits.runes)
+			return nil, nil, fmt.Errorf("%w：文本超过 %d 字", ErrDocument, limits.runes)
 		}
 		pages = append(pages, DocumentPage{Number: n, Text: text})
 	}
 	if total == 0 {
-		return nil, fmt.Errorf("%w：未提取到文本，可能是扫描件；暂不支持 OCR", ErrDocument)
+		if len(failed) > 0 {
+			return nil, nil, fmt.Errorf("%w：共 %d 页解析失败且未提取到文本，可能是内嵌字体缺少 Unicode 映射或编码不支持", ErrDocument, len(failed))
+		}
+		return nil, nil, fmt.Errorf("%w：未提取到文本，可能是扫描件或内嵌字体缺少 Unicode 映射；暂不支持 OCR", ErrDocument)
 	}
-	return pages, nil
+	return pages, failed, nil
+}
+
+func safeReadPage(readPage func(n int) string, n int) (text string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			text, ok = "", false
+		}
+	}()
+	return readPage(n), true
 }
 
 // textMatrix 是 PDF 的 3×3 变换矩阵 [a b 0; c d 0; e f 1]，只存前两列。

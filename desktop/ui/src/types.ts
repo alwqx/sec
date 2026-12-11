@@ -148,6 +148,8 @@ export interface Announcement {
   url: string
   // 链接是巨潮 PDF 原文时才能摘要。
   summarizable?: boolean
+  // 沪深北 A 股年度报告全文 PDF 标注报告年度（如 2025），用于管理层讨论摘要与经营计划兑现对照。
+  annual_year?: number
 }
 
 export interface FinancialReport {
@@ -371,6 +373,98 @@ export interface AnnouncementSummary {
   prompt_version: string
   cached: boolean
   created_at: string
+}
+
+export interface AnnualReportSummary extends AnnouncementSummary {
+  report_year?: number
+  section_title: string
+  start_page: number
+  end_page: number
+}
+
+export interface AnnualPlanTarget {
+  metric: string
+  metric_label: string
+  target_year?: number
+  kind: string
+  comparator: string
+  raw_text: string
+  target_amount: number | null
+  target_amount_min?: number | null
+  target_amount_max?: number | null
+  target_growth: number | null
+  target_growth_min?: number | null
+  target_growth_max?: number | null
+}
+
+export interface AnnualTargetComparison {
+  metric: string
+  metric_label: string
+  actual_metric_label?: string
+  kind: string
+  comparator: string
+  raw_target: string
+  target_amount: number | null
+  target_amount_min?: number | null
+  target_amount_max?: number | null
+  target_growth: number | null
+  target_growth_min?: number | null
+  target_growth_max?: number | null
+  prev_actual: number | null
+  implied_target_amount?: number | null
+  actual_amount: number | null
+  actual_growth: number | null
+  achievement_rate: number | null
+  amount_diff: number | null
+  growth_diff: number | null
+  rule: string
+  note?: string
+}
+
+export interface AnnualYearPlanComparison {
+  target_year: number
+  source_year: number
+  source_document_id?: string
+  source_title?: string
+  source_date?: string
+  source_url?: string
+  plan_heading?: string
+  plan_start_page: number | null
+  plan_end_page: number | null
+  plan_excerpt?: string
+  actual_report_date?: string
+  prev_revenue: number | null
+  actual_revenue: number | null
+  actual_revenue_growth: number | null
+  prev_parent_net_profit: number | null
+  actual_parent_net_profit: number | null
+  actual_profit_growth: number | null
+  items: AnnualTargetComparison[]
+  notes: string[]
+}
+
+export interface AnnualNextYearPlan {
+  report_year: number
+  target_year: number
+  source_url?: string
+  heading?: string
+  start_page: number | null
+  end_page: number | null
+  excerpt?: string
+  targets: AnnualPlanTarget[]
+  notes: string[]
+}
+
+export interface AnnualPlanReport {
+  code: string
+  name: string
+  currency: string
+  requested_years: number
+  short: boolean
+  comparisons: AnnualYearPlanComparison[]
+  next_plan?: AnnualNextYearPlan
+  notes: string[]
+  disclaimer: string
 }
 
 // FilingSummary 是 8-K 事项摘要或 10-K 风险因素和 MD&A 摘要（llm.FilingSummary）：每段引用 Item 或 Exhibit 的标签，

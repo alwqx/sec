@@ -263,6 +263,18 @@ export function summarizeAnnouncement(url: string, profile: string, signal?: Abo
   })
 }
 
+export function summarizeAnnualReport(url: string, profile: string, signal?: AbortSignal): Promise<import('./types').AnnualReportSummary> {
+  return request('/api/v1/ai/annual-reports/summary', signal, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, profile }),
+  })
+}
+
+export function annualReportPlan(code: string, year: number, url: string, signal?: AbortSignal): Promise<import('./types').AnnualPlanReport> {
+  const params = new URLSearchParams({ code, year: String(year) })
+  if (url) params.set('url', url)
+  return request(`/api/v1/annual-reports/plan?${params}`, signal)
+}
+
 export function askProspectus(url: string, question: string, profile: string, signal?: AbortSignal): Promise<import('./types').ProspectusAnswer> {
   return request('/api/v1/ai/prospectus/ask', signal, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, question, profile }),

@@ -16,9 +16,15 @@ import (
 
 func NewBalanceSheetDownloadCLI() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           "annual-report",
-		Aliases:       []string{"bsd", "balance-sheet-download"},
-		Short:         "Download annual report PDFs from CNINFO",
+		Use:     "annual-report <证券代码或巨潮PDF链接>",
+		Aliases: []string{"bsd", "balance-sheet-download"},
+		Short:   "Download A-share annual report PDFs, extract MD&A sections, summarize with AI, or compare operating plans",
+		Example: `  sec annual-report 600519 -y 2025 -o ~/Downloads
+  sec annual-report 600519 --mda
+  sec annual-report 600519 -y 2024 --mda --json
+  sec annual-report 600519 --summary
+  sec annual-report --summary https://static.cninfo.com.cn/finalpage/2025-04-03/1222993920.PDF
+  sec annual-report 600519 --plan --years 3`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
@@ -28,15 +34,25 @@ func NewBalanceSheetDownloadCLI() *cobra.Command {
 		RunE: BalanceSheetDownloadHandler,
 	}
 	cmd.Flags().BoolP("debug", "D", false, "Enable debug mode")
-	cmd.Flags().StringP("year", "y", "", "Year, e.g. 2024")
+	cmd.Flags().StringP("year", "y", "", "Year: disclosure year for PDF download, or report fiscal year for --mda/--summary/--plan (e.g. 2024)")
 	cmd.Flags().String("start-year", "", "Start year for range download, e.g. 2024")
 	cmd.Flags().String("end-year", "", "End year for range download, e.g. 2026")
 	cmd.Flags().StringP("output-dir", "o", ".", "Directory to save downloaded PDFs")
+	cmd.Flags().Bool("mda", false, "提取年报“管理层讨论与分析 / 未来发展展望”章节（不调用模型）")
+	cmd.Flags().Bool("summary", false, "用 AI 摘要年报“管理层讨论与分析”章节（附物理 PDF 页码与数字核对）")
+	cmd.Flags().String("ai", "", "--summary 使用的模型配置名，留空使用默认配置")
+	cmd.Flags().Bool("plan", false, "对照上一年年报中的“下一年经营计划”与本年财报实际结果")
+	cmd.Flags().Int("years", 3, "--plan 对照的最近报告年度数（1–10）")
+	cmd.Flags().Bool("json", false, "Output JSON")
 
 	return cmd
 }
 
 func BalanceSheetDownloadHandler(cmd *cobra.Command, args []string) error {
+	if handled, err := handleAnnualAnalysisModes(cmd, args); handled {
+		return err
+	}
+	asJSON, _ := cmd.Flags().GetBool("json")
 
 	key := args[0]
 	secs, err := sina.Resolve(cmd.Context(), key)
@@ -44,13 +60,15 @@ func BalanceSheetDownloadHandler(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("搜索证券失败: %w", err)
 	}
 	if len(secs) == 0 {
+		if asJSON {
+			return fmt.Errorf("未找到证券: %s", key)
+		}
 		slog.Info("search no sec", "code", key)
 		return nil
 	}
 	sec := secs[0]
-	// 港股公告没有年报类别，巨潮能查到港股 orgId 后要在这里拦住，保持“仅支持A股”的提示。
-	if cninfo.IsHKCode(sec.Code) {
-		return fmt.Errorf("年报下载仅支持A股，%s 是港股，可以用 sec announcements %s 查看公告", sec.Name, sec.ExCode)
+	if _, err := validateAnnualTarget(sec); err != nil {
+		return err
 	}
 
 	// Look up orgId from CNINFO
@@ -89,6 +107,9 @@ func BalanceSheetDownloadHandler(cmd *cobra.Command, args []string) error {
 	}
 
 	if resp == nil || len(resp.Data) == 0 {
+		if asJSON {
+			return utils.PrintJSON(cmd.OutOrStdout(), map[string]any{"ex_code": sec.ExCode, "code": sec.Code, "name": cnName, "results": []any{}})
+		}
 		fmt.Fprintf(cmd.OutOrStdout(), "未找到 %s(%s) 的年报公告\n", sec.Code, cnName)
 		return nil
 	}
@@ -114,8 +135,39 @@ func BalanceSheetDownloadHandler(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(validPDFs) == 0 {
+		if asJSON {
+			return utils.PrintJSON(cmd.OutOrStdout(), map[string]any{"ex_code": sec.ExCode, "code": sec.Code, "name": cnName, "results": []any{}})
+		}
 		fmt.Fprintf(cmd.OutOrStdout(), "未找到 %s(%s) 的可用年报PDF\n", sec.Code, cnName)
 		return nil
+	}
+
+	outputDir, _ := cmd.Flags().GetString("output-dir")
+	if asJSON {
+		downloaded := make([]map[string]any, 0, len(validPDFs))
+		for _, a := range validPDFs {
+			year := extractYear(a.Title)
+			fileName := fmt.Sprintf("%s_%s_%s_年报.pdf", sec.Code, cnName, year)
+			destPath := filepath.Join(outputDir, fileName)
+			if err := cninfo.DownloadPDF(cmd.Context(), a.AdjunctURL, destPath); err != nil {
+				return fmt.Errorf("下载 %s 失败: %w", a.Title, err)
+			}
+			downloaded = append(downloaded, map[string]any{
+				"title":     cninfo.CleanTitle(a.Title),
+				"date":      a.DateText(),
+				"year":      year,
+				"size_kb":   a.AdjunctSize,
+				"url":       cninfo.AnnouncementURL(a),
+				"file_path": destPath,
+			})
+		}
+		return utils.PrintJSON(cmd.OutOrStdout(), map[string]any{
+			"ex_code":    sec.ExCode,
+			"code":       sec.Code,
+			"name":       cnName,
+			"output_dir": outputDir,
+			"results":    downloaded,
+		})
 	}
 
 	// Show found announcements
@@ -132,7 +184,6 @@ func BalanceSheetDownloadHandler(cmd *cobra.Command, args []string) error {
 	renderTable(cmd, summaryHeaders, summaryData)
 
 	// Download each PDF
-	outputDir, _ := cmd.Flags().GetString("output-dir")
 	fmt.Fprintf(cmd.OutOrStdout(), "\n下载年报PDF到 %s ...\n\n", outputDir)
 
 	for _, a := range validPDFs {

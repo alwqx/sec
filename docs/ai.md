@@ -417,6 +417,20 @@ Desktop 的公告列表每行提供「摘要」和生成中的「取消摘要」
 - 数字和建议用语复用 `llm.Verify`，每段只与该段引用的原文页核对。PDF 是自然语言，所以先合并原文里的千分位分组，保持其他工具的 JSON 数字核对规则不变。核对只提示、不证明语义准确；来源里找不到的数字和建议用语会明确显示。代码附加免责声明、原文地址和物理页码说明。
 - 缓存保存在 `~/.sec/cache/ai/announcements/`，CLI 与 Desktop 共用；键包含文档 ID、完整地址、模型实际协议/地址/名称、提示词版本和内容。配置改名不失效；缓存命中不再下载或调用模型。只有完整、正常结束且核对无警告的结果写入，失败、取消、截断和引用不合法的结果不缓存。缓存假设巨潮的文档地址对应不可变文档。
 
+#### 已实现：A 股年报管理层讨论与分析摘要
+
+CLI 示例：
+
+```bash
+sec annual-report SH600519 --summary
+sec annual-report SH600519 -y 2024 --summary --ai deepseek --json
+sec annual-report 'https://static.cninfo.com.cn/finalpage/2025-04-03/1222993911.PDF' --summary
+```
+
+- 与普通公告摘要（20 MiB / 200 页上限、整篇公告摘要）不同，A 股完整年度报告常在 200–400 页、20–35 MiB：`provider/cninfo.ReadAnnualReport` 放宽到 60 MiB、1000 页、150 万字符并隔离个别损坏装饰页，先由 `annualreport.Extract` 确定性切出「管理层讨论与分析 / 经营情况讨论与分析」章节（支持沪深标准版式、北交所第四节版式、银行「第X章」重复页眉及小数编号版式、2020 旧准则版式），再只把该章节的物理 PDF 页面交给 `llm.AnnualReportSummarizer`（提示词 `llm/prompts/annual_report_summary.md`，版本 `cninfo-annual-mda-summary-v1`）。
+- 每段摘要必须标注引用的 PDF 物理页码；章节超过 12 万字时保留前部核心经营讨论（8.5 万字）与尾部未来发展展望章节（3.5 万字）并在 `notes` 写明参与摘要及省略的物理页码范围。数字和投资建议用语核对复用 `llm.Verify`，并带上每页及前 3 页续表继承的表格单位说明（如「单位：万元」「（亿元）」）。
+- 缓存在 `~/.sec/cache/ai/annual-reports/`，CLI 与 Desktop（`POST /api/v1/ai/annual-reports/summary`，公告列表 A 股年报行的「管理层讨论摘要」按钮）共用；只缓存正常结束且 `Check.OK()` 的结果。不调用模型的确定性章节提取（`--mda`）与下一年度经营计划兑现对照（`--plan`）见 [A 股年报摘要与经营计划对照](annual-report.md)。
+
 #### 已实现：美股 8-K 事项摘要
 
 CLI 示例（先按「模型配置」章节添加配置并启用 AI）：
