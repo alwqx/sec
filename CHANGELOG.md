@@ -1,5 +1,10 @@
 ## sec change log
 
+### v0.4.13
+
+1. Refactor the terminal candlestick renderer (`render/`) and `sec kline` output: detect live TTY width via `golang.org/x/term` (with a new `-W`/`--width` flag), snap the right Y-axis snugly to the plotted candles instead of leaving empty gaps across wide terminals, add nice round Y-axis price ticks with subtle dotted horizontal gridlines and a bold latest-close highlight, and size Y-axis labels across both minimum and maximum prices so negative forward-adjusted prices are not truncated.
+2. Render 2x vertical sub-row box-drawing candlesticks (`┃`/`│`/`╿`/`╽`/`╹`/`╻`/`╵`/`╷` and wick-aware doji `┼`/`┴`/`┬`/`─`) by default in Chinese red-up/green-down colors consistent with the rest of `sec`, fix `--half-block` (`█`/`▀`/`▄`) body/wick transitions, upgrade the volume subgraph to color-coded 8x-resolution eighth-blocks (`▁`–`█`) with an aligned volume scale (using per-bar average volume `均量` when downsampled so incomplete trailing groups stay proportional), add a summary header (wrapping cleanly on 80-column terminals), fix left-edge X-axis date clipping with `┬` ticks and multi-year `YYYY/MM` formatting, and keep `--ma`/`--boll` overlays scaled, interpolated, and aligned across downsampling and `--paging` (showing the latest candles).
+
 ### v0.4.12
 
 1. Add an optional `shares` field to `~/.sec/watchlist.json` items (fractional shares allowed, backward-compatible with existing files; indexes cannot hold shares), with `watchlist.Patch.Shares` / `ClearShares` applied under the existing file lock. Items without shares stay watch-only.
