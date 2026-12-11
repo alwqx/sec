@@ -42,6 +42,8 @@ description: 用 sec 命令行查询 A 股、港股、美股、基金的行情�
 | K 线数据 | `sec kline 600519 -b 20260101 --json`（`--fq ratio` 等比前复权，长区间涨跌幅和回撤用它；`--fq qfq` 是和东方财富网站一致的前复权） |
 | 财报 | `sec financials 600519 --type income --period annual --json`；`--type` 取 `balance`、`income`、`cashflow` |
 | 估值 | `sec valuation 600519 --json`（A 股和美股） |
+| 生意质量（近 10 年 ROE、利润率、现金含量、1 元留存检验、股本与回购、行业分位；A 股和美国本土美股） | `sec quality 600519 --json`，不需要行业分位时加 `--peers=false` |
+| 所有者收益、收益率与国债对照、反向 DCF 隐含增长率 | `sec valuation 600519 --wacc treasury --json`，看 `dcf.base_years`、`dcf.implied_growth` 和 `yields` |
 | 技术指标 | `sec strategy macd 600519 --json`，另有 `ma`、`rsi`、`boll` |
 | A 股公告 | `sec announcements 600519 --type annual --json` |
 | 港股财报（原币报表，`--period` 可用 `annual`、`halfyear`、`q1`、`q3`、`all`，带 `ttm`） | `sec financials HK00700 --type income --json` |
@@ -66,6 +68,8 @@ description: 用 sec 命令行查询 A 股、港股、美股、基金的行情�
 
   ```bash
   sec valuation 600519 --json | jq '{name, trade_date, price, pe: {current: .pe.current, history: .pe.history}, pb: .pb.current, ps: .ps.current, assessment, shares_note, dividends_note, peers_note, disclaimer}'
+  sec valuation 600519 --wacc treasury --json | jq '{name, trade_date, price, dcf: {base_label: .dcf.base_label, base_period: .dcf.base_period, base_years: .dcf.base_years, implied_growth: .dcf.implied_growth, wacc_source: .dcf.wacc_source}, yields, disclaimer}'
+  sec quality 600519 --peers=false --json | jq '{name, from_year, to_year, summaries: [.summaries[] | {name, rule, note}], retention: .retention.rule, notes, disclaimer}'
   ```
 
 - **字段约定**：snake_case，日期是 `YYYY-MM-DD`，列表在 `results` 里（`fx` 用 `observations`）。涨跌幅、换手率的单位是 %。证券代码字段多数叫 `ex_code`，`valuation` 叫 `code`。

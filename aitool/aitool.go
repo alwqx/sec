@@ -192,6 +192,7 @@ func Default(macro MacroSource) *Registry {
 		FinancialsTool(),
 		ValuationTool(),
 		QualityTool(),
+		OwnerEarningsTool(),
 		FilingsTool(),
 	}
 	if macro != nil {
