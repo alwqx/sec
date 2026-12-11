@@ -23,9 +23,9 @@ func TestWorkspacePersistsAcrossServers(t *testing.T) {
 	state.Settings.Theme = "light"
 	// 左侧菜单的隐藏状态存在工作区里，换端口重启后仍然保留（localStorage 做不到）。
 	state.Settings.SidebarHidden = true
-	state.Watchlist = []sina.BasicSecurity{
-		{Name: "招商银行", Code: "600036", ExCode: "SH600036", ExChange: "sse", SecurityType: types.SecurityTypeStock},
-		{Name: "上证指数", Code: "000001", ExCode: "SH000001", ExChange: "sse", SecurityType: types.SecurityTypeIndex},
+	state.Watchlist = []watchEntry{
+		{BasicSecurity: sina.BasicSecurity{Name: "招商银行", Code: "600036", ExCode: "SH600036", ExChange: "sse", SecurityType: types.SecurityTypeStock}},
+		{BasicSecurity: sina.BasicSecurity{Name: "上证指数", Code: "000001", ExCode: "SH000001", ExChange: "sse", SecurityType: types.SecurityTypeIndex}},
 	}
 	data, err := json.Marshal(state)
 	require.NoError(t, err)

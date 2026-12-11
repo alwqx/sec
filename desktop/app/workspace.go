@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/config"
-	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/watchlist"
@@ -37,12 +36,12 @@ type workspaceSettings struct {
 }
 
 type workspaceState struct {
-	Watchlist []sina.BasicSecurity `json:"watchlist"`
-	Settings  workspaceSettings    `json:"settings"`
+	Watchlist []watchEntry      `json:"watchlist"`
+	Settings  workspaceSettings `json:"settings"`
 }
 
 func defaultWorkspace() workspaceState {
-	return workspaceState{Watchlist: []sina.BasicSecurity{}, Settings: workspaceSettings{RefreshSeconds: 5, Theme: "dark"}}
+	return workspaceState{Watchlist: []watchEntry{}, Settings: workspaceSettings{RefreshSeconds: 5, Theme: "dark"}}
 }
 
 func (s *workspaceStore) filePath() (string, error) {
@@ -151,7 +150,7 @@ func readWorkspace(path string) (workspaceState, error) {
 		return state, errors.New("本地工作台数据无效")
 	}
 	if state.Watchlist == nil {
-		state.Watchlist = []sina.BasicSecurity{}
+		state.Watchlist = []watchEntry{}
 	}
 	return state, nil
 }
@@ -199,7 +198,7 @@ func (s *desktopServer) handleWorkspace(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if state.Watchlist == nil {
-		state.Watchlist = []sina.BasicSecurity{}
+		state.Watchlist = []watchEntry{}
 	}
 	store, err := s.sharedWatchlist()
 	if err != nil {

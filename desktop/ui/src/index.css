@@ -396,6 +396,59 @@ h1, h2, h3 { font-weight: 600; }
 .watch-quotes .section-toolbar { justify-content: space-between; margin-bottom: 12px; }
 .watch-quotes .text-link { border: 0; background: transparent; padding: 0; text-align: left; }
 .watch-quotes-status { display: flex; align-items: center; gap: 8px; }
+.watch-tag-filters { margin-bottom: 12px; }
+.watch-tag-filters button { padding: 4px 10px; font-size: 12px; }
+.watch-row-active td { background: var(--accent-soft); }
+.watch-meta-cell { white-space: normal !important; min-width: 180px; max-width: 280px; }
+.watch-inline-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
+.watch-tag-badge { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; line-height: 1.5; }
+.watch-thesis-preview { font-size: 12px; color: var(--text); line-height: 1.5; overflow-wrap: anywhere; }
+.watch-check-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 12px; white-space: nowrap; }
+.watch-check-btn.is-open { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.watch-logic-panel { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 16px; }
+.watch-logic-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.watch-logic-header h3 { margin: 0 0 4px; font-size: 16px; }
+.watch-logic-header h3 span { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.watch-logic-header p { margin: 0; }
+.watch-logic-header-actions { display: flex; align-items: center; gap: 8px; }
+.watch-logic-grid { display: grid; grid-template-columns: minmax(280px, 5fr) minmax(320px, 7fr); gap: 16px; align-items: start; }
+.watch-logic-card, .watch-checklist-card { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.watch-logic-card h4, .watch-checklist-card h4 { margin: 0; font-size: 14px; }
+.watch-tag-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.watch-tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+.watch-tag-chip button { border: 0; background: transparent; color: inherit; padding: 0 2px; font-size: 13px; line-height: 1; }
+.watch-tag-form { display: flex; gap: 8px; }
+.watch-tag-form input { flex: 1; background: var(--panel); }
+.watch-tag-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.watch-tag-suggestions button { padding: 2px 8px; font-size: 11px; border-radius: 999px; }
+.watch-thesis-form { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.watch-thesis-form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.watch-thesis-form textarea { width: 100%; resize: vertical; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; font: inherit; line-height: 1.6; }
+.watch-thesis-form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.watch-thesis-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.watch-checklist-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.watch-checklist-toolbar { display: flex; align-items: center; gap: 8px; }
+.watch-checklist-toolbar button { font-size: 12px; padding: 5px 10px; }
+.watch-quality-note { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--panel); font-size: 12px; line-height: 1.6; }
+.watch-checklist-groups { display: flex; flex-direction: column; gap: 14px; }
+.watch-checklist-group h5 { margin: 0 0 8px; font-size: 12px; color: var(--accent); letter-spacing: .5px; }
+.watch-checklist-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.watch-checklist-list li { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
+.watch-checklist-list li.is-checked { border-color: var(--accent); }
+.watch-check-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.watch-check-label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; flex: 1; min-width: 0; }
+.watch-check-label input { margin-top: 3px; flex-shrink: 0; }
+.watch-check-label strong { display: block; font-size: 13px; font-weight: 500; line-height: 1.5; }
+.watch-check-source { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.watch-item-note-btn { padding: 2px 8px; font-size: 11px; color: var(--muted); background: transparent; flex-shrink: 0; }
+.watch-check-ref { margin-left: 22px; font-size: 12px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.watch-check-note { margin-left: 22px; font-size: 12px; color: var(--text); background: var(--surface); padding: 5px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.watch-check-note-editor { margin-left: 22px; display: flex; gap: 6px; }
+.watch-check-note-editor input { flex: 1; padding: 5px 9px; font-size: 12px; }
+.watch-check-note-editor button { padding: 5px 10px; font-size: 12px; }
+@media (max-width: 1000px) {
+  .watch-logic-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .history-indicators { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 12px; }
 .history-indicators label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .overlay-line { fill: none; stroke-width: 1.25; pointer-events: none; }

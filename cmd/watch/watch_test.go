@@ -3,6 +3,7 @@ package watch
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -113,4 +114,18 @@ func TestWatchJSONRowUsesNullForMissingValues(t *testing.T) {
 	require.Nil(t, row.Change)
 	require.Nil(t, row.High)
 	require.Nil(t, newWatchJSONRow(quoteRow{}).Price)
+}
+
+func TestWatchJSONRowPairsChecklistProgress(t *testing.T) {
+	// 只给未勾选项写了备注：已勾选 0 项也要和总项数成对输出。
+	row := newWatchJSONRow(quoteRow{item: WatchItem{ExCode: "SH600036", Name: "招商银行", Checklist: []watchlist.ChecklistState{{ID: "business.understandable", Note: "待核对"}}}})
+	data, err := json.Marshal(row)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"checklist_checked":0`)
+	require.Contains(t, string(data), `"checklist_total":12`)
+	// 没有任何记录时两项都省略。
+	data, err = json.Marshal(newWatchJSONRow(quoteRow{item: WatchItem{ExCode: "SH600036", Name: "招商银行"}}))
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "checklist_checked")
+	require.NotContains(t, string(data), "checklist_total")
 }

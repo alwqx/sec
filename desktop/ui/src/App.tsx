@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
-import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist } from './api'
+import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist, updateWatchlistItem } from './api'
 import { sameSecurity } from './security'
-import type { BasicSecurity, WorkspaceSettings, WorkspaceState } from './types'
+import type { BasicSecurity, WatchlistPatch, WorkspaceSettings, WorkspaceState } from './types'
 import SearchBar from './components/SearchBar'
 import SecurityList from './components/SecurityList'
 import SecurityDetails from './components/SecurityDetails'
@@ -77,6 +77,11 @@ export default function App() {
   const pageContentRef = useRef<HTMLDivElement | null>(null)
   const savingRef = useRef(false)
   const watchRevision = useRef(0)
+  // 投资逻辑的写入可以并发：pendingWrites 是在途写入数，期间不采用后台刷新；writeSequence 只让最后发出的写入结果生效，
+  // 有写入重叠时，全部完成后再读一次列表，以服务端最终状态为准。
+  const pendingWrites = useRef(0)
+  const writeSequence = useRef(0)
+  const writesOverlapped = useRef(false)
   const [watchRefresh, setWatchRefresh] = useState(0)
   // 对比选择放在这一层，切换证券和栏目都保留。
   const [compare, setCompare] = useState<CompareState>({ checked: [], only: false })
@@ -113,11 +118,11 @@ export default function App() {
     const controller = new AbortController()
     let requestSequence = 0
     const refresh = () => {
-      if (savingRef.current) return
+      if (savingRef.current || pendingWrites.current > 0) return
       const revision = watchRevision.current
       const sequence = ++requestSequence
       void loadWatchlist(controller.signal).then(watchlist => {
-        if (!controller.signal.aborted && !savingRef.current && revision === watchRevision.current && sequence === requestSequence) setWorkspace(current => ({ ...current, watchlist }))
+        if (!controller.signal.aborted && !savingRef.current && pendingWrites.current === 0 && revision === watchRevision.current && sequence === requestSequence) setWorkspace(current => ({ ...current, watchlist }))
       }).catch((e: unknown) => {
         if (!controller.signal.aborted) setStoreError(e instanceof Error ? e.message : String(e))
       })
@@ -180,6 +185,26 @@ export default function App() {
     } catch (e) { setStoreError(e instanceof Error ? e.message : String(e)) }
     finally { savingRef.current = false; setSaving(false) }
   }
+  const updateWatch = useCallback(async (patch: WatchlistPatch) => {
+    if (!ready) return null
+    watchRevision.current++
+    setStoreError('')
+    if (pendingWrites.current > 0) writesOverlapped.current = true
+    pendingWrites.current++
+    const sequence = ++writeSequence.current
+    try {
+      const watchlist = await updateWatchlistItem(patch)
+      if (sequence === writeSequence.current) setWorkspace(current => ({ ...current, watchlist }))
+      return watchlist
+    } finally {
+      pendingWrites.current--
+      watchRevision.current++
+      if (pendingWrites.current === 0 && writesOverlapped.current) {
+        writesOverlapped.current = false
+        setWatchRefresh(n => n + 1)
+      }
+    }
+  }, [ready])
   // 设置页的草稿是打开时的副本，保存时保留当前的菜单状态，不用旧值覆盖。
   const saveSettings = (settings: WorkspaceSettings) => persist({ ...workspace, settings: { ...settings, sidebar_hidden: sidebarHidden } })
   const sidebarSequence = useRef(0)
@@ -241,7 +266,7 @@ export default function App() {
         {storeError && <div className="error" role="alert">{storeError}{!ready && <button onClick={() => setStoreRetry(n => n + 1)}>重新加载</button>}</div>}
         {!ready && !storeError && <div className="data-note" role="status">正在读取本地自选与设置…</div>}
         {page === 'watch' && ready && <div className="page-panel watch-page">
-          {workspace.watchlist.length ? <WatchQuotes items={workspace.watchlist} state={watchQuotes} onSelect={openResearch} compare={compare} onCompare={setCompare} onRefresh={() => { setWatchRefresh(n => n + 1); watchQuotes.reload() }} refreshDisabled={!ready || saving} />
+          {workspace.watchlist.length ? <WatchQuotes items={workspace.watchlist} state={watchQuotes} onSelect={openResearch} onUpdate={updateWatch} compare={compare} onCompare={setCompare} onRefresh={() => { setWatchRefresh(n => n + 1); watchQuotes.reload() }} refreshDisabled={!ready || saving} />
             : <div className="empty-state"><span>暂无自选证券。在研究页搜索并选中证券后，点击“加入自选”。</span><button onClick={() => setPage('research')}>去研究页搜索</button></div>}
         </div>}
         {page === 'research' && <div className="workspace-grid">
