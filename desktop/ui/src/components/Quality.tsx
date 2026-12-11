@@ -1,10 +1,16 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { quality } from '../api'
 import { useResource } from '../hooks/useResource'
 import { money } from '../format'
-import { pct, percentileText, qualityColumns, qualityUnit, shareChangeText, shareCount, summaryText, summaryValue, times } from '../quality'
+import {
+  pct, peerMedianText, peerMetricDescription, peerMetricValue, peerRankText,
+  percentileText, qualityColumns, qualityUnit, shareChangeText, shareCount,
+  summaryText, summaryValue, times, visiblePeerItems,
+} from '../quality'
 import type { QualityResult, QualityYear } from '../types'
 import ResourceState from './ResourceState'
+
+const peerListSize = 10
 
 function cell(year: QualityYear, key: keyof QualityYear, format: 'pct' | 'times' | 'money', unit: string) {
   const value = year[key] as number | null
@@ -47,6 +53,46 @@ function Shares({ data }: { data: QualityResult }) {
   </section>
 }
 
+function Peers({ data }: { data: QualityResult }) {
+  const [all, setAll] = useState(false)
+  const p = data.peers
+  if (!p && !data.peers_note) return null
+  if (!p) {
+    return <section aria-label="行业内质量分位"><div className="section-caption"><h3>行业内质量分位</h3></div><div className="empty-state">{data.peers_note}</div></section>
+  }
+  const items = visiblePeerItems(p.items, all, peerListSize)
+  const canToggle = p.items.length > visiblePeerItems(p.items, false, peerListSize).length
+  return <section aria-label="行业内质量分位">
+    <div className="section-caption">
+      <h3>行业内质量分位：{p.scheme_label} · {p.industry}（{p.industry_code}）</h3>
+      <span>归属日期 {p.date}{p.data_date ? `（分类更新 ${p.data_date}）` : ''} · {p.year ? `${p.year} 年报` : '暂无可比财年'} · 共 {p.total} 家（{p.available} 家有该年年报）</span>
+    </div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>指标</th><th>本公司</th><th>行业中位数</th><th>排名（高到低）</th><th>行业分位</th><th>有效样本</th><th>说明</th></tr></thead>
+      <tbody>{p.metrics.map(m => <tr key={m.key}>
+        <td>{m.name}</td>
+        <td>{peerMetricValue(m, m.value)}</td>
+        <td>{peerMedianText(m)}</td>
+        <td>{peerRankText(m)}</td>
+        <td>{m.short ? '—' : percentileText(m.percentile)}</td>
+        <td>{m.samples} 家（排除 {m.excluded} 家）</td>
+        <td>{peerMetricDescription(m)}</td>
+      </tr>)}</tbody></table></div>
+    {items.length > 0 && <div className="table-scroll valuation-peers"><table className="data-table"><thead><tr><th>公司</th><th>代码</th><th>财年</th><th>ROE</th><th>毛利率</th><th>净利率</th><th>现金/净利</th><th>说明</th></tr></thead>
+      <tbody>{items.map(item => <tr key={item.code} className={item.self ? 'valuation-peer-self' : undefined}>
+        <td>{item.name || '—'}</td>
+        <td>{item.code}</td>
+        <td>{item.year || '—'}</td>
+        <td>{pct(item.roe)}</td>
+        <td>{pct(item.gross_margin)}</td>
+        <td>{pct(item.net_margin)}</td>
+        <td>{times(item.cash_to_profit)}</td>
+        <td>{item.note || ''}</td>
+      </tr>)}</tbody></table></div>}
+    {canToggle && <button type="button" onClick={() => setAll(!all)}>{all ? `只看前 ${peerListSize} 家及本公司` : `显示全部 ${p.items.length} 家`}</button>}
+    {p.notes.length > 0 && <ul className="data-note">{p.notes.map(note => <li key={note}>{note}</li>)}</ul>}
+  </section>
+}
+
 export default function Quality({ code }: { code: string }) {
   const load = useCallback((signal: AbortSignal) => quality(code, signal), [code])
   const resource = useResource(load)
@@ -65,6 +111,7 @@ export default function Quality({ code }: { code: string }) {
         <tbody>{[...data.years].reverse().map(year => <tr key={year.end}><td>{year.year}</td>{columns.map(column => <td key={column.key}>{cell(year, column.key, column.format, unit)}</td>)}</tr>)}</tbody></table></div></section>
     <Retention data={data} />
     <Shares data={data} />
+    <Peers data={data} />
     {data.notes.length > 0 && <section aria-label="口径说明"><div className="section-caption"><h3>口径说明</h3></div>
       <ul className="data-note">{data.notes.map(note => <li key={note}>{note}</li>)}</ul></section>}
     <p className="data-note">{data.disclaimer} 命令行：sec quality。</p>

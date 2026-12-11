@@ -1,4 +1,4 @@
-import type { QualityResult, QualityShareYear, QualitySummary, QualityYear } from './types'
+import type { QualityPeerItem, QualityPeerMetric, QualityResult, QualityShareYear, QualitySummary, QualityYear } from './types'
 
 // 质量面板的格式化和列定义，组件和测试共用。
 export const pct = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toFixed(1)}%`
@@ -56,5 +56,31 @@ export function shareChangeText(year: Pick<QualityShareYear, 'change' | 'directi
   return signedPct(year.change) + (year.change === null ? '' : label)
 }
 
-// percentileText 是估值分位，整数百分比。
+// percentileText 是估值或行业分位，整数百分比。
 export const percentileText = (value: number | null | undefined) => value === null || value === undefined ? '—' : `${value.toFixed(0)}%`
+
+// peerMetricValue 按同行比较指标的单位格式化。
+export function peerMetricValue(item: Pick<QualityPeerMetric, 'unit'>, value: number | null | undefined) {
+  return item.unit === '%' ? pct(value) : times(value)
+}
+
+// peerMedianText 返回行业中位数文本，有效样本不足时明确标为样本不足。
+export function peerMedianText(item: Pick<QualityPeerMetric, 'unit' | 'short' | 'median'>) {
+  return item.short ? '样本不足' : peerMetricValue(item, item.median)
+}
+
+// peerRankText 返回从高到低的行业排名。
+export function peerRankText(item: Pick<QualityPeerMetric, 'rank' | 'samples' | 'short'>) {
+  if (item.short || item.rank === null || item.rank === undefined) return '—'
+  return `${item.rank} / ${item.samples}`
+}
+
+// peerMetricDescription 合并同行指标的事实说明与原因说明。
+export function peerMetricDescription(item: Pick<QualityPeerMetric, 'rule' | 'note'>) {
+  return [item.rule, item.note].filter(Boolean).join('；') || '—'
+}
+
+// visiblePeerItems 默认只显示前 limit 家加上本公司，展开时显示全部。
+export function visiblePeerItems(items: QualityPeerItem[], showAll: boolean, limit = 10) {
+  return showAll ? items : items.filter((item, index) => index < limit || item.self)
+}

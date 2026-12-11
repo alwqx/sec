@@ -8,12 +8,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alwqx/sec/cmd/industry"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/alwqx/sec/quality"
 )
 
-// analyzeQuality 计算质量面板，测试时替换。
-var analyzeQuality = quality.Analyze
+// analyzeQuality 与 loadQualityPeers 计算质量面板和同行业分位，测试时替换。
+var (
+	analyzeQuality   = quality.Analyze
+	loadQualityPeers = quality.LoadPeers
+)
 
 // handleQuality 返回质量面板（quality.Result）。只接受沪深北 A 股和美股代码；港股、外国公司返回 422，没有年报 404。
 func (s *desktopServer) handleQuality(w http.ResponseWriter, r *http.Request) {
@@ -24,22 +28,37 @@ func (s *desktopServer) handleQuality(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "质量面板暂只支持沪深北 A 股（带交易所的六位代码）和美股（如 $AAPL）")
 		return
 	}
-	// 美股要下载 XBRL 和全部日线，比 A 股慢。
-	timeout := 30 * time.Second
+	date, err := industry.ParseDate(r.URL.Query().Get("date"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	peersParam := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("peers")))
+	withPeers := peersParam != "false" && peersParam != "0"
+
+	// 同行分位首次冷缓存时需要拉取同行业公司年报指标（美股还要受 SEC 10 次/秒限流下载 XBRL）。
+	timeout := 45 * time.Second
 	if us {
-		timeout = 40 * time.Second
+		timeout = 60 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	var configErr error
-	result, err := analyzeQuality(ctx, code, func(ctx context.Context) (*edgar.Client, func(context.Context, int) (*edgar.Facts, error), error) {
-		client, err := s.edgarClient(ctx)
-		if err != nil {
-			configErr = err
-			return nil, nil, err
+	var (
+		configErr    error
+		cachedClient *edgar.Client
+	)
+	usClient := func(ctx context.Context) (*edgar.Client, func(context.Context, int) (*edgar.Facts, error), error) {
+		if cachedClient == nil {
+			client, err := s.edgarClient(ctx)
+			if err != nil {
+				configErr = err
+				return nil, nil, err
+			}
+			cachedClient = client
 		}
-		return client, usFactsCache.Loader(client), nil
-	})
+		return cachedClient, usFactsCache.Loader(cachedClient), nil
+	}
+	result, err := analyzeQuality(ctx, code, usClient)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -56,6 +75,9 @@ func (s *desktopServer) handleQuality(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, "质量数据获取失败，请稍后重试")
 		}
 		return
+	}
+	if withPeers {
+		loadQualityPeers(ctx, result, quality.PeerOptions{Date: date, US: usClient})
 	}
 	writeJSON(w, result)
 }

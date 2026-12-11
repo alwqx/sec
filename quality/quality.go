@@ -150,6 +150,8 @@ type Result struct {
 	Summaries  []Summary   `json:"summaries"`
 	Retention  Retention   `json:"retention"`
 	Shares     ShareChange `json:"shares"`
+	Peers      *Peers      `json:"peers,omitempty"`
+	PeersNote  string      `json:"peers_note,omitempty"`
 	Notes      []string    `json:"notes"`
 	Disclaimer string      `json:"disclaimer"`
 }

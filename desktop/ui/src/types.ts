@@ -695,8 +695,22 @@ export interface QualityRetention {
   start_market_cap: number | null; end_market_cap: number | null; market_cap_change: number | null; retained: number | null; per_dollar: number | null
   base_year: string; base_profit: number | null; latest_profit: number | null; incremental_retained: number | null; incremental_roe: number | null; rule: string; note?: string
 }
+export interface QualityPeerMetric {
+  key: string; name: string; unit: string; value: number | null; samples: number; excluded: number; short: boolean
+  median: number | null; rank: number | null; percentile: number | null; rule: string; note?: string
+}
+export interface QualityPeerItem {
+  code: string; name: string; self: boolean; year?: string; financial?: boolean
+  roe: number | null; gross_margin: number | null; net_margin: number | null; cash_to_profit: number | null; note?: string
+}
+export interface QualityPeers {
+  scheme: string; scheme_label: string; industry_code: string; industry: string; date: string; data_date?: string
+  year: string; total: number; available: number; missing_data: number
+  metrics: QualityPeerMetric[]; items: QualityPeerItem[]; notes: string[]
+}
 export interface QualityResult {
   code: string; name: string; industry: string; market: 'cn' | 'us'; currency: string; company_type: string; financial: boolean; source: string
   from_year: string; to_year: string; expected: number; short: boolean; missing: string[]
-  years: QualityYear[]; summaries: QualitySummary[]; retention: QualityRetention; shares: QualityShares; notes: string[]; disclaimer: string
+  years: QualityYear[]; summaries: QualitySummary[]; retention: QualityRetention; shares: QualityShares
+  peers?: QualityPeers | null; peers_note?: string; notes: string[]; disclaimer: string
 }
