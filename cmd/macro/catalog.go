@@ -13,6 +13,7 @@ import (
 	"github.com/alwqx/sec/provider/cnexchange"
 	"github.com/alwqx/sec/provider/federalreserve"
 	"github.com/alwqx/sec/provider/fred"
+	"github.com/alwqx/sec/provider/nea"
 	"github.com/alwqx/sec/provider/pbc"
 	"github.com/spf13/cobra"
 )
@@ -74,6 +75,8 @@ var indicators = []Indicator{
 	{"cn", "rail-freight", "铁路货运量", "growth", "month", nil, "", "", "200501", 0},
 	// 发电量 1989—1995 年只有零星月份、1996 年整年缺失，199702 起逐月连续（1 月合并到 2 月累计）。
 	{"cn", "power-generation", "发电量", "growth", "month", nil, "", "", "199702", 0},
+	// 全社会用电量来自国家能源局官网静态栏目列表，最早可稳定追溯至 201111（1 月不单独发布，201512/201710/202305/202605 列表缺失）。
+	{"cn", "electricity-consumption", "全社会用电量", "growth", "month", []Option{{Flag: "sectors", Label: "分产业与居民"}}, "", "", nea.EarliestMonth, 0},
 	{"cn", "cpi", "CPI", "prices", "month", nil, "", "", "198701", 0},
 	{"cn", "core-cpi", "核心CPI", "prices", "month", nil, "", "", "202101", 0},
 	{"cn", "ppi", "PPI", "prices", "month", nil, "", "", "199610", 0},

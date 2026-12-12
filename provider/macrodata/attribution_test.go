@@ -10,6 +10,7 @@ import (
 	"github.com/alwqx/sec/provider/chinabond"
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/nbs"
+	"github.com/alwqx/sec/provider/nea"
 	"github.com/alwqx/sec/provider/pbc"
 	"github.com/stretchr/testify/require"
 )
@@ -144,6 +145,14 @@ func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 			require.NoError(t, err)
 			return d
 		}, publisherNBS, "", copyrightNBS, false},
+		{"cn.electricity-consumption", "CN", func(t *testing.T) *Dataset {
+			r := neaSampleResult(false)
+			r.Begin, r.End = "202610", "202610"
+			r.Observations = []nea.ElectricityObservation{r.Observations[2]}
+			d, err := ElectricityConsumption(r)
+			require.NoError(t, err)
+			return d
+		}, publisherNEA, "", copyrightNEA, false},
 		{"cn.household", "CN", func(t *testing.T) *Dataset {
 			d, err := Household(householdSample("2026Q3"))
 			require.NoError(t, err)
@@ -352,7 +361,7 @@ func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 		}, "", distributorFRED, copyrightPublicDomain, true},
 	}
 
-	require.Len(t, cases, 65, "必须完整覆盖全部 65 个宏观指标（28 CN + 37 US）")
+	require.Len(t, cases, 66, "必须完整覆盖全部 66 个宏观指标（29 CN + 37 US）")
 	cnCount, usCount := 0, 0
 	seenKeys := map[string]bool{}
 	for _, tc := range cases {
@@ -383,7 +392,7 @@ func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 			}
 		})
 	}
-	require.Equal(t, 28, cnCount)
+	require.Equal(t, 29, cnCount)
 	require.Equal(t, 37, usCount)
 }
 
