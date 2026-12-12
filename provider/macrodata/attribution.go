@@ -27,6 +27,7 @@ const (
 	publisherMOF       = "财政部"
 	publisherCustoms   = "海关总署"
 	publisherMOFCOM    = "商务部"
+	publisherNEA       = "国家能源局"
 
 	distributorChinaMoney = "中国货币网"
 	distributorMOFCOMData = "商务部数据中心"
@@ -58,6 +59,7 @@ const (
 	copyrightMOF              = "财政部公开统计发布；引用须注明来源为中华人民共和国财政部（www.mof.gov.cn）。"
 	copyrightCustomsViaMOFCOM = "海关总署公开统计数据（经商务部站点转发）；引用须注明数据编制机构为海关总署及相应转发来源。"
 	copyrightMOFCOM           = "商务部公开统计数据；引用须注明来源为中华人民共和国商务部（data.mofcom.gov.cn）。"
+	copyrightNEA              = "国家能源局公开统计发布；引用须注明来源为国家能源局（www.nea.gov.cn）。"
 	copyrightPublicDomain     = "Public Domain: Citation Requested"
 	copyrightBLS              = "Public Domain: Citation Requested. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov."
 	copyrightBLSViaRTDSM      = "BLS original values are Public Domain: Citation Requested. Release vintages compiled by the Federal Reserve Bank of Philadelphia Real-Time Data Set for Macroeconomists; cite Croushore and Stark (2001), Journal of Econometrics 105."
@@ -86,6 +88,7 @@ var (
 	attrCustomsUSD     = attribution{publisher: publisherCustoms, distributor: distributorMOFCOMData, sourceURL: "https://data.mofcom.gov.cn/hwmy/imexmonth.shtml", copyright: copyrightCustomsViaMOFCOM}
 	attrCustomsPartUSD = attribution{publisher: publisherCustoms, distributor: distributorMOFCOMData, sourceURL: "https://data.mofcom.gov.cn/hwmy/imexCountry.shtml", copyright: copyrightCustomsViaMOFCOM}
 	attrMOFCOMServices = attribution{publisher: publisherMOFCOM, sourceURL: "https://data.mofcom.gov.cn/fwmy/monthly.shtml", copyright: copyrightMOFCOM}
+	attrNEA            = attribution{publisher: publisherNEA, sourceURL: "https://www.nea.gov.cn/xwfb/index.htm", copyright: copyrightNEA}
 
 	// US: BLS 直连
 	attrBLSCPI = attribution{publisher: publisherBLS, sourceURL: "https://www.bls.gov/cpi/", copyright: copyrightBLS}

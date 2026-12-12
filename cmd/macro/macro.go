@@ -34,6 +34,7 @@ func NewMacroCLI() *cobra.Command {
 	cn.AddCommand(newNonManufacturingCLI())
 	cn.AddCommand(newIndustrialCLI())
 	cn.AddCommand(newVolumeCLI("rail-freight"), newVolumeCLI("power-generation"))
+	cn.AddCommand(newElectricityConsumptionCLI())
 	cn.AddCommand(newRetailCLI())
 	cn.AddCommand(newInvestmentCLI())
 	cn.AddCommand(newPropertyCLI())
