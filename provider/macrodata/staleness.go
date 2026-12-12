@@ -7,49 +7,52 @@ import (
 )
 
 // StalenessPolicy 显式声明一个宏观指标的发布频率、常规发布滞后窗口（天）、第四季度特殊滞后及豁免标记。
-// 所有 65 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
+// 所有 66 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
 type StalenessPolicy struct {
 	Frequency       string
 	LagDays         int
 	Q4LagDays       int
 	SkipCNJanSingle bool
+	// SkipCNDecJanFebSingle 表示单月序列在 12 月（年度稿仅公布全年累计）、1 月及 2 月（1—2 月合并期）无单月值，预期最新所属期回退至上年 11 月。
+	SkipCNDecJanFebSingle bool
 	// QuarterEndMonths 表示月度序列只在 3、6、9、12 月有官方值，预期最新所属期只取季末月份。
 	QuarterEndMonths bool
 	Exempt           bool
 }
 
 var indicatorStalenessPolicies = map[string]StalenessPolicy{
-	// CN（28 个目录指标及其细分 Series.Indicator）
-	"cn:gdp":                  {Frequency: "quarterly", LagDays: 35},
-	"cn:industrial":           {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:pmi":                  {Frequency: "monthly", LagDays: 7},
-	"cn:nonmanufacturing-pmi": {Frequency: "monthly", LagDays: 7},
-	"cn:rail-freight":         {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:power-generation":     {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:cpi":                  {Frequency: "monthly", LagDays: 30},
-	"cn:core-cpi":             {Frequency: "monthly", LagDays: 30},
-	"cn:ppi":                  {Frequency: "monthly", LagDays: 30},
-	"cn:unemployment":         {Frequency: "monthly", LagDays: 30},
-	"cn:retail":               {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:household":            {Frequency: "quarterly", LagDays: 35},
-	"cn:investment":           {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:property":             {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:enterprise":           {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
-	"cn:money":                {Frequency: "monthly", LagDays: 30},
-	"cn:m1":                   {Frequency: "monthly", LagDays: 30},
-	"cn:m2":                   {Frequency: "monthly", LagDays: 30},
-	"cn:financing":            {Frequency: "monthly", LagDays: 30},
-	"cn:loans":                {Frequency: "monthly", LagDays: 30},
-	"cn:deposits":             {Frequency: "monthly", LagDays: 30},
-	"cn:lpr":                  {Frequency: "monthly", LagDays: 5},
-	"cn:reverse-repo":         {Frequency: "event", Exempt: true},
-	"cn:reverse-repo-history": {Frequency: "event", Exempt: true},
-	"cn:rrr":                  {Frequency: "event", Exempt: true},
-	"cn:treasury":             {Frequency: "daily", LagDays: 14},
-	"cn:fiscal":               {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
-	"cn:trade":                {Frequency: "monthly", LagDays: 30},
-	"cn:goods-trade":          {Frequency: "monthly", LagDays: 30},
-	"cn:services-trade":       {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
+	// CN（29 个目录指标及其细分 Series.Indicator）
+	"cn:gdp":                     {Frequency: "quarterly", LagDays: 35},
+	"cn:industrial":              {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:pmi":                     {Frequency: "monthly", LagDays: 7},
+	"cn:nonmanufacturing-pmi":    {Frequency: "monthly", LagDays: 7},
+	"cn:rail-freight":            {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:power-generation":        {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:electricity-consumption": {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:cpi":                     {Frequency: "monthly", LagDays: 30},
+	"cn:core-cpi":                {Frequency: "monthly", LagDays: 30},
+	"cn:ppi":                     {Frequency: "monthly", LagDays: 30},
+	"cn:unemployment":            {Frequency: "monthly", LagDays: 30},
+	"cn:retail":                  {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:household":               {Frequency: "quarterly", LagDays: 35},
+	"cn:investment":              {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:property":                {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:enterprise":              {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
+	"cn:money":                   {Frequency: "monthly", LagDays: 30},
+	"cn:m1":                      {Frequency: "monthly", LagDays: 30},
+	"cn:m2":                      {Frequency: "monthly", LagDays: 30},
+	"cn:financing":               {Frequency: "monthly", LagDays: 30},
+	"cn:loans":                   {Frequency: "monthly", LagDays: 30},
+	"cn:deposits":                {Frequency: "monthly", LagDays: 30},
+	"cn:lpr":                     {Frequency: "monthly", LagDays: 5},
+	"cn:reverse-repo":            {Frequency: "event", Exempt: true},
+	"cn:reverse-repo-history":    {Frequency: "event", Exempt: true},
+	"cn:rrr":                     {Frequency: "event", Exempt: true},
+	"cn:treasury":                {Frequency: "daily", LagDays: 14},
+	"cn:fiscal":                  {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:trade":                   {Frequency: "monthly", LagDays: 30},
+	"cn:goods-trade":             {Frequency: "monthly", LagDays: 30},
+	"cn:services-trade":          {Frequency: "monthly", LagDays: 42, SkipCNJanSingle: true},
 	// 月末总市值在月末交易日收盘后即可得，留出节假日顺延的余量。
 	"cn:market-cap-gdp": {Frequency: "monthly", LagDays: 10},
 
@@ -107,7 +110,7 @@ var indicatorStalenessPolicies = map[string]StalenessPolicy{
 	"us:market-cap-gdp": {Frequency: "quarterly", LagDays: 80},
 }
 
-// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 65 个指标均已配置。
+// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 66 个指标均已配置。
 func CatalogStalenessPolicy(region, command string) (StalenessPolicy, bool) {
 	key := strings.ToLower(strings.TrimSpace(region)) + ":" + strings.ToLower(strings.TrimSpace(command))
 	policy, ok := indicatorStalenessPolicies[key]
@@ -139,6 +142,10 @@ func applyMeasureOverrides(policy StalenessPolicy, s Series) StalenessPolicy {
 	if s.Indicator == "deposits.households" && s.Measure == "reported_yoy_percent" {
 		policy.LagDays = 60
 		policy.QuarterEndMonths = true
+	}
+	// 国家能源局全社会用电量年度稿（12月）与部分年份 1—2 月合并稿不公布单月值，单月序列在 12—2 月窗口回退至上年 11 月。
+	if (s.Indicator == "electricity-consumption" || strings.HasPrefix(s.Indicator, "electricity-consumption.")) && s.PeriodBasis == "month" {
+		policy.SkipCNDecJanFebSingle = true
 	}
 	// 美国非农历史首次/第二次/第三次公布值档案分别随初值、次月修正、隔月修正收录。
 	switch s.Measure {
@@ -233,6 +240,14 @@ func expectedLatestPeriod(region string, s Series, policy StalenessPolicy, ref t
 				continue
 			}
 			if !monthEnd.AddDate(0, 0, policy.LagDays).After(today) {
+				if policy.SkipCNDecJanFebSingle {
+					switch m.Month() {
+					case time.December:
+						return time.Date(m.Year(), time.November, 1, 0, 0, 0, 0, time.UTC).Format("200601")
+					case time.January, time.February:
+						return time.Date(m.Year()-1, time.November, 1, 0, 0, 0, 0, time.UTC).Format("200601")
+					}
+				}
 				if m.Month() == time.January && policy.SkipCNJanSingle {
 					return m.AddDate(0, -1, 0).Format("200601")
 				}
