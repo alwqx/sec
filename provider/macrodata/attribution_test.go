@@ -134,6 +134,16 @@ func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 			require.NoError(t, err)
 			return d
 		}, publisherNBS, "", copyrightNBS, false},
+		{"cn.rail-freight", "CN", func(t *testing.T) *Dataset {
+			d, err := Volume([]nbs.VolumeObservation{volumeSample("rail-freight", "202609")}, "rail-freight", "202609", "202609")
+			require.NoError(t, err)
+			return d
+		}, publisherNBS, "", copyrightNBS, false},
+		{"cn.power-generation", "CN", func(t *testing.T) *Dataset {
+			d, err := Volume([]nbs.VolumeObservation{volumeSample("power-generation", "202609")}, "power-generation", "202609", "202609")
+			require.NoError(t, err)
+			return d
+		}, publisherNBS, "", copyrightNBS, false},
 		{"cn.household", "CN", func(t *testing.T) *Dataset {
 			d, err := Household(householdSample("2026Q3"))
 			require.NoError(t, err)
@@ -342,7 +352,7 @@ func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 		}, "", distributorFRED, copyrightPublicDomain, true},
 	}
 
-	require.Len(t, cases, 63, "必须完整覆盖全部 63 个宏观指标（26 CN + 37 US）")
+	require.Len(t, cases, 65, "必须完整覆盖全部 65 个宏观指标（28 CN + 37 US）")
 	cnCount, usCount := 0, 0
 	seenKeys := map[string]bool{}
 	for _, tc := range cases {
@@ -373,7 +383,7 @@ func TestAllMacroIndicatorsCarrySeriesAttributionWithoutOriginal(t *testing.T) {
 			}
 		})
 	}
-	require.Equal(t, 26, cnCount)
+	require.Equal(t, 28, cnCount)
 	require.Equal(t, 37, usCount)
 }
 

@@ -49,6 +49,7 @@ const unitLabels: Record<string, string> = {
   percent: '%', percentage_points: '百分点', basis_points: '基点', index: '指数', CNY_100_million: '亿元', USD_100_million: '亿美元',
   USD_million: '百万美元', USD_billion: '十亿美元', USD: '美元', USD_per_hour: '美元/小时', USD_per_100_par: '美元/百元面值', CNY_per_person: '元/人',
   housing_units: '套', housing_units_thousand: '千套', hours_per_week: '小时/周', claims: '件', persons: '人', jobs_thousand: '千个', square_meters_10000: '万平方米',
+  tonnes_10000: '万吨', kWh_100_million: '亿千瓦时',
 }
 const unitText = (unit: string) => unitLabels[unit] ?? unit
 // 部分序列的定义是来源代码（GDPC1、offering_amt），这时只显示口径名称，代码留在序列ID里。

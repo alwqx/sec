@@ -71,6 +71,9 @@ var indicators = []Indicator{
 	{"cn", "industrial", "规模以上工业增加值", "growth", "month", nil, "", "", "199001", 0},
 	{"cn", "pmi", "制造业PMI", "growth", "month", nil, "", "", "200501", 0},
 	{"cn", "nonmanufacturing-pmi", "非制造业PMI", "growth", "month", nil, "", "", "200701", 0},
+	{"cn", "rail-freight", "铁路货运量", "growth", "month", nil, "", "", "200501", 0},
+	// 发电量 1989—1995 年只有零星月份、1996 年整年缺失，199702 起逐月连续（1 月合并到 2 月累计）。
+	{"cn", "power-generation", "发电量", "growth", "month", nil, "", "", "199702", 0},
 	{"cn", "cpi", "CPI", "prices", "month", nil, "", "", "198701", 0},
 	{"cn", "core-cpi", "核心CPI", "prices", "month", nil, "", "", "202101", 0},
 	{"cn", "ppi", "PPI", "prices", "month", nil, "", "", "199610", 0},

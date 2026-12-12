@@ -90,6 +90,8 @@ var indicatorPublicationPolicies = map[string]PublicationPolicy{
 	"cn:industrial":           nbsPolicy,
 	"cn:pmi":                  nbsPolicy,
 	"cn:nonmanufacturing-pmi": nbsPolicy,
+	"cn:rail-freight":         nbsPolicy,
+	"cn:power-generation":     nbsPolicy,
 	"cn:cpi":                  nbsPolicy,
 	"cn:core-cpi":             nbsPolicy,
 	"cn:ppi":                  nbsPolicy,
