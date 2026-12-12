@@ -125,12 +125,16 @@ type datasourceItem struct {
 }
 
 var (
-	htmlTagRE       = regexp.MustCompile(`<[^>]+>`)
-	datasourceIDRE  = regexp.MustCompile(`^datasource:([0-9a-fA-F]+)$`)
-	releaseTitleRE  = regexp.MustCompile(`^(?:国家能源局发布)?(?:(\d{4})年)?(?:(?:1[-—~～－](\d{1,2})月份?)|(\d{1,2})月份?)?全社会用电量(?:$|同比(?:增长|下降|减少|增加|持平)|再破万亿|首破万亿)`)
-	dateOnlyRE      = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})`)
-	sectorRE        = regexp.MustCompile(`(第一产业|第二产业|第三产业|城乡居民生活)(?:用电量)?(?:为|达到|达)?([0-9]+(?:\.[0-9]+)?)亿千瓦时(?:[，,](?:同比)?(增长|下降|减少|增加|持平|基本持平)(?:([0-9]+(?:\.[0-9]+)?)(%|％))?)?`)
-	sectorKeyByName = map[string]string{
+	htmlTagRE               = regexp.MustCompile(`<[^>]+>`)
+	datasourceIDRE          = regexp.MustCompile(`^datasource:([0-9a-fA-F]+)$`)
+	releaseTitleRE          = regexp.MustCompile(`^(?:国家能源局发布)?(?:(\d{4})年)?(?:(?:1[-—~～－至](\d{1,2})月份?)|(\d{1,2})月份?)?全社会用电量(?:$|等数据$|同比(?:增长|下降|减少|增加|持平)|(?:再|首)?破万亿|(?:达|达到|为|约)[0-9])`)
+	releaseTitleCandidateRE = regexp.MustCompile(`^(?:国家能源局发布)?(?:(\d{4})年)?(?:(?:1[-—~～－至]\d{1,2}月份?)|\d{1,2}月份?)全社会用电量`)
+	dateOnlyRE              = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})`)
+	sectorAmountRE          = regexp.MustCompile(`(第一产业|第二产业|第三产业|城乡居民生活)(?:用电量)?(?:为|达到|达)?([0-9]+(?:\.[0-9]+)?)亿千瓦时`)
+	sectorGrowthRE          = regexp.MustCompile(`^[，,]?(?:同比)?(?:(增长|下降|减少|增加)([0-9]+(?:\.[0-9]+)?)(?:%|％)|(持平|基本持平))`)
+	sectorGrowthHintMarkers = []string{"同比", "增长", "下降", "减少", "增加", "持平"}
+	sectorStopMarkers       = []string{"；", ";", "。", "其中", "第一产业", "第二产业", "第三产业", "城乡居民生活"}
+	sectorKeyByName         = map[string]string{
 		"第一产业":   "primary",
 		"第二产业":   "secondary",
 		"第三产业":   "tertiary",
@@ -227,7 +231,7 @@ func extractDatasourceURL(doc *goquery.Document) (string, error) {
 	return found, nil
 }
 
-func (c *Client) discoverChannel(ctx context.Context, channelPath string) ([]release, error) {
+func (c *Client) discoverChannel(ctx context.Context, channelPath string, strict bool) ([]release, error) {
 	pageURL, err := c.resolve(c.base(), channelPath)
 	if err != nil {
 		return nil, err
@@ -284,8 +288,12 @@ func (c *Client) discoverChannel(ctx context.Context, channelPath string) ([]rel
 		if len(item.PublishTime) >= 10 {
 			pubDate = item.PublishTime[:10]
 		}
+		isCandidate := releaseTitleCandidateRE.MatchString(cleanTitle) || releaseTitleRE.MatchString(cleanTitle)
 		period, ok := titlePeriod(cleanTitle, pubDate)
 		if !ok {
+			if strict && isCandidate {
+				return nil, fmt.Errorf("国家能源局栏目出现未预期的全社会用电量标题或日期: %s (%s)", cleanTitle, item.PublishTime)
+			}
 			continue
 		}
 		if strings.TrimSpace(item.PublishURL) == "" {
@@ -310,13 +318,22 @@ func (c *Client) ElectricityConsumption(ctx context.Context, req *ElectricityReq
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	channels := append([]string{}, primaryChannels...)
+	type channelSpec struct {
+		path   string
+		strict bool
+	}
+	channels := make([]channelSpec, 0, len(primaryChannels)+len(archiveChannels))
+	for _, ch := range primaryChannels {
+		channels = append(channels, channelSpec{path: ch, strict: true})
+	}
 	if req.Begin < "202301" {
-		channels = append(channels, archiveChannels...)
+		for _, ch := range archiveChannels {
+			channels = append(channels, channelSpec{path: ch, strict: false})
+		}
 	}
 	releases := map[string]release{}
 	for _, ch := range channels {
-		list, err := c.discoverChannel(ctx, ch)
+		list, err := c.discoverChannel(ctx, ch.path, ch.strict)
 		if err != nil {
 			return nil, err
 		}
@@ -558,7 +575,6 @@ func parseRelease(doc *goquery.Document, r release) (ElectricityObservation, err
 				continue
 			}
 			hasAmountUnit := strings.Contains(sent, "亿千瓦时") || strings.Contains(sent, "万亿千瓦时")
-			matchedTotal := false
 
 			if m := monthlyRE.FindStringSubmatch(sent); m != nil {
 				if item.Value != nil {
@@ -575,7 +591,6 @@ func parseRelease(doc *goquery.Document, r release) (ElectricityObservation, err
 				item.Value = v
 				item.YoY = g
 				scope = "monthly"
-				matchedTotal = true
 			} else if m := ytdRE.FindStringSubmatch(sent); m != nil {
 				if item.YTDValue != nil {
 					return item, fmt.Errorf("累计全社会用电量重复出现: %s", sent)
@@ -591,7 +606,6 @@ func parseRelease(doc *goquery.Document, r release) (ElectricityObservation, err
 				item.YTDValue = v
 				item.YTDGrowth = g
 				scope = "ytd"
-				matchedTotal = true
 			} else if hasAmountUnit && !containsAny(sent, commentaryMarkers) {
 				// 任何包含全社会用电量金额或当月/累计开头用电量金额但未能匹配的句式，必须直接报错，不得静默跳过。
 				if strings.Contains(sent, "全社会用电量") {
@@ -608,26 +622,30 @@ func parseRelease(doc *goquery.Document, r release) (ElectricityObservation, err
 				if scope == "ytd" {
 					target = ytdSectors
 				}
-				for _, sm := range sectorRE.FindAllStringSubmatch(sent, -1) {
-					key := sectorKeyByName[sm[1]]
+				for _, idx := range sectorAmountRE.FindAllStringSubmatchIndex(sent, -1) {
+					name := sent[idx[2]:idx[3]]
+					valStr := sent[idx[4]:idx[5]]
+					key := sectorKeyByName[name]
 					if _, exists := target[key]; exists {
-						if !matchedTotal {
-							continue
-						}
-						return item, fmt.Errorf("%s 分产业用电量重复出现: %s", scope, sm[1])
+						return item, fmt.Errorf("%s分产业用电量重复出现: %s", scope, name)
 					}
-					v, err := parsePositiveNumber(sm[2])
+					v, err := parsePositiveNumber(valStr)
 					if err != nil {
 						return item, err
 					}
+					clause := sectorTailClause(sent[idx[1]:])
 					var g *float64
-					if sm[3] != "" && sm[4] != "" {
-						g, err = parseSignedNumber(sm[4], sm[3])
-						if err != nil {
-							return item, err
+					if gm := sectorGrowthRE.FindStringSubmatch(clause); gm != nil {
+						if gm[1] != "" {
+							g, err = parseSignedNumber(gm[2], gm[1])
+							if err != nil {
+								return item, err
+							}
 						}
+					} else if containsAny(clause, sectorGrowthHintMarkers) {
+						return item, fmt.Errorf("%s分产业 %s 同比句式未预期: %s", scope, name, clause)
 					}
-					target[key] = SectorMetric{Key: key, Name: sm[1], Value: v, YoY: g}
+					target[key] = SectorMetric{Key: key, Name: name, Value: v, YoY: g}
 				}
 			}
 		}
@@ -658,6 +676,16 @@ func parseRelease(doc *goquery.Document, r release) (ElectricityObservation, err
 		return item, err
 	}
 	return item, nil
+}
+
+func sectorTailClause(tail string) string {
+	end := len(tail)
+	for _, stop := range sectorStopMarkers {
+		if pos := strings.Index(tail, stop); pos >= 0 && pos < end {
+			end = pos
+		}
+	}
+	return tail[:end]
 }
 
 func reconcileDate(item *ElectricityObservation, articleDate, catalogDate string) error {

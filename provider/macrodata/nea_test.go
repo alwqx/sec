@@ -140,3 +140,44 @@ func TestElectricityConsumptionRejectsInvalidData(t *testing.T) {
 	_, err = ElectricityConsumption(badMissing)
 	require.ErrorContains(t, err, "未发布月份")
 }
+
+func TestElectricityConsumptionStalenessAcrossWinterSpring(t *testing.T) {
+	fetched := time.Date(2027, 4, 5, 5, 0, 0, 0, time.UTC)
+	res := &nea.ElectricityResult{
+		Region: "CN", Frequency: "monthly", Measurement: "electricity-consumption",
+		Unit: "亿千瓦时", GrowthUnit: "%", PriceBasis: "not_applicable", DataVersion: "current-visible-release",
+		Begin: "202611", End: "202702",
+		Observations: []nea.ElectricityObservation{
+			{Period: "202611", YTDPeriod: "202601-202611", Status: "complete", Value: value(8500), YoY: value(4.0), YTDValue: value(98000), YTDGrowth: value(3.8), Source: "https://www.nea.gov.cn/20261220/a/c.html", PublishedDate: "2026-12-20", FetchedAt: &fetched},
+			{Period: "202612", YTDPeriod: "202601-202612", Status: "ytd-only", YTDValue: value(107000), YTDGrowth: value(4.1), Source: "https://www.nea.gov.cn/20270120/b/c.html", PublishedDate: "2027-01-20", FetchedAt: &fetched, Note: "年度发布稿仅公布全年累计值，未公布12月单月值"},
+			{Period: "202701", YTDPeriod: "202701-202701", Status: "missing-release", Note: "1月不单独发布，1月数据并入1—2月累计"},
+			{Period: "202702", YTDPeriod: "202701-202702", Status: "ytd-only", YTDValue: value(17200), YTDGrowth: value(5.0), Source: "https://www.nea.gov.cn/20270318/c/c.html", PublishedDate: "2027-03-18", FetchedAt: &fetched, Note: "1—2月合并发布，未公布2月单月值"},
+		},
+	}
+	d, err := ElectricityConsumption(res)
+	require.NoError(t, err)
+
+	// 2027-02-15：累计序列预期 202612，单月序列因 12 月无单月值预期 202611，均不应误报过期。
+	d.EvaluateStaleness(time.Date(2027, 2, 15, 4, 0, 0, 0, time.UTC))
+	require.False(t, d.Stale)
+	byID := seriesByID(d)
+	require.Equal(t, "202611", byID["cn.electricity-consumption.level"].ExpectedLatestPeriod)
+	require.Equal(t, "202612", byID["cn.electricity-consumption.ytd_level"].ExpectedLatestPeriod)
+
+	// 2027-04-05：累计序列预期 202702，单月序列因 1—2 月合并期无单月值预期 202611，均不应误报过期。
+	d.EvaluateStaleness(time.Date(2027, 4, 5, 4, 0, 0, 0, time.UTC))
+	require.False(t, d.Stale)
+	byID = seriesByID(d)
+	require.Equal(t, "202611", byID["cn.electricity-consumption.level"].ExpectedLatestPeriod)
+	require.Equal(t, "202702", byID["cn.electricity-consumption.ytd_level"].ExpectedLatestPeriod)
+
+	// 若 202702 累计实际缺失，则累计序列与顶层仍会准确检出过期。
+	resMissingFeb := *res
+	resMissingFeb.Observations = append([]nea.ElectricityObservation(nil), res.Observations[:3]...)
+	resMissingFeb.Observations = append(resMissingFeb.Observations, nea.ElectricityObservation{Period: "202702", YTDPeriod: "202701-202702", Status: "missing-release"})
+	dMissing, err := ElectricityConsumption(&resMissingFeb)
+	require.NoError(t, err)
+	dMissing.EvaluateStaleness(time.Date(2027, 4, 5, 4, 0, 0, 0, time.UTC))
+	require.True(t, dMissing.Stale)
+	require.True(t, seriesByID(dMissing)["cn.electricity-consumption.ytd_level"].Stale)
+}

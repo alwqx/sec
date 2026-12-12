@@ -92,6 +92,26 @@ func TestElectricityConsumptionCLI(t *testing.T) {
 		require.Len(t, withSectors.Series, 20)
 	})
 
+	t.Run("sectors empty state skips empty table", func(t *testing.T) {
+		defer gock.Off()
+		listHTML, err := os.ReadFile("../../provider/nea/testdata/list-ghs.htm")
+		require.NoError(t, err)
+		emptyJSON := `{"datasource":[{"showTitle":"无关公告","publishUrl":"../20261120/other/c.html","publishTime":"2026-11-20 10:00:00"}]}`
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/index.htm").Reply(200).BodyString(string(listHTML))
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/ds_99a01b29f9a24ab58f7d64b36489500e.json").Reply(200).BodyString(emptyJSON)
+		gock.New("https://www.nea.gov.cn").Get("/xwfb/index.htm").Reply(200).BodyString(`<html><body><ul data="datasource:4f3484af7ea244e7ab18d094856c82a6" preview="ds_"></ul></body></html>`)
+		gock.New("https://www.nea.gov.cn").Get("/xwfb/ds_4f3484af7ea244e7ab18d094856c82a6.json").Reply(200).BodyString(emptyJSON)
+
+		var out bytes.Buffer
+		root := NewMacroCLI()
+		root.SetOut(&out)
+		root.SetArgs([]string{"cn", "electricity-consumption", "--begin", "202601", "--end", "202601", "--sectors", "--no-cache"})
+		require.NoError(t, root.Execute())
+		text := out.String()
+		require.Contains(t, text, "所选月份暂无分产业与城乡居民生活用电量数据")
+		require.NotContains(t, text, "分项")
+	})
+
 	t.Run("rejects period before earliest", func(t *testing.T) {
 		var out bytes.Buffer
 		root := NewMacroCLI()

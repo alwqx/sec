@@ -102,36 +102,49 @@ func printElectricityConsumption(out io.Writer, result *nea.ElectricityResult) e
 	table.Render()
 
 	if result.Sectors {
-		if _, err := fmt.Fprintln(out, "\n分产业与城乡居民生活用电量（亿千瓦时 / 同比 %）："); err != nil {
-			return err
-		}
-		secTable := tablewriter.NewWriter(out)
-		secTable.SetBorder(false)
-		secTable.SetHeader([]string{"月份", "分项", "当月", "当月同比（%）", "累计", "累计同比（%）"})
-		order := []struct{ key, name string }{
-			{"primary", "第一产业"},
-			{"secondary", "第二产业"},
-			{"tertiary", "第三产业"},
-			{"residential", "城乡居民生活"},
-		}
+		hasSectors := false
 		for _, item := range result.Observations {
-			if len(item.MonthlySectors) == 0 && len(item.YTDSectors) == 0 {
-				continue
-			}
-			mMap := map[string]nea.SectorMetric{}
-			for _, m := range item.MonthlySectors {
-				mMap[m.Key] = m
-			}
-			yMap := map[string]nea.SectorMetric{}
-			for _, y := range item.YTDSectors {
-				yMap[y.Key] = y
-			}
-			for _, spec := range order {
-				m, y := mMap[spec.key], yMap[spec.key]
-				secTable.Append([]string{item.Period, spec.name, format(m.Value), format(m.YoY), format(y.Value), format(y.YoY)})
+			if len(item.MonthlySectors) > 0 || len(item.YTDSectors) > 0 {
+				hasSectors = true
+				break
 			}
 		}
-		secTable.Render()
+		if !hasSectors {
+			if _, err := fmt.Fprintln(out, "\n所选月份暂无分产业与城乡居民生活用电量数据。"); err != nil {
+				return err
+			}
+		} else {
+			if _, err := fmt.Fprintln(out, "\n分产业与城乡居民生活用电量（亿千瓦时 / 同比 %）："); err != nil {
+				return err
+			}
+			secTable := tablewriter.NewWriter(out)
+			secTable.SetBorder(false)
+			secTable.SetHeader([]string{"月份", "分项", "当月", "当月同比（%）", "累计", "累计同比（%）"})
+			order := []struct{ key, name string }{
+				{"primary", "第一产业"},
+				{"secondary", "第二产业"},
+				{"tertiary", "第三产业"},
+				{"residential", "城乡居民生活"},
+			}
+			for _, item := range result.Observations {
+				if len(item.MonthlySectors) == 0 && len(item.YTDSectors) == 0 {
+					continue
+				}
+				mMap := map[string]nea.SectorMetric{}
+				for _, m := range item.MonthlySectors {
+					mMap[m.Key] = m
+				}
+				yMap := map[string]nea.SectorMetric{}
+				for _, y := range item.YTDSectors {
+					yMap[y.Key] = y
+				}
+				for _, spec := range order {
+					m, y := mMap[spec.key], yMap[spec.key]
+					secTable.Append([]string{item.Period, spec.name, format(m.Value), format(m.YoY), format(y.Value), format(y.YoY)})
+				}
+			}
+			secTable.Render()
+		}
 	}
 
 	_, err := fmt.Fprintln(out, "来源：国家能源局；全社会用电量（全口径），未季调，区别于规模以上工业发电量。1月不单独发布，2月部分年份仅发布1—2月累计，12月仅公布全年累计，均不拆分、不插值。空值为 —。")

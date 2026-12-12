@@ -283,6 +283,21 @@ func TestParseReleaseRejectsUnexpectedPatterns(t *testing.T) {
 			doc:  wrap(baseRel.Title, "2026-11-23 16:00:00", `<p>10月份，全社会用电量8709亿千瓦时，同比增长1.6%。10月份，全社会用电量8710亿千瓦时，同比增长1.7%。</p><p>1-10月，全社会用电量累计89442亿千瓦时，同比增长3.7%。</p>`),
 			want: "重复出现",
 		},
+		{
+			name: "unexpected sector YoY unit",
+			doc:  wrap(baseRel.Title, "2026-11-23 16:00:00", `<p>10月份，全社会用电量8709亿千瓦时，同比增长1.6%。</p><p>第一产业用电量124亿千瓦时，同比增长3.3个百分点；第二产业用电量5790亿千瓦时，同比增长1.8%；第三产业用电量1714亿千瓦时，同比增长6.3%；城乡居民生活用电量1081亿千瓦时，同比下降6.4%。</p><p>1-10月，全社会用电量累计89442亿千瓦时，同比增长3.7%。</p>`),
+			want: "同比句式未预期",
+		},
+		{
+			name: "unexpected sector YoY phrasing",
+			doc:  wrap(baseRel.Title, "2026-11-23 16:00:00", `<p>10月份，全社会用电量8709亿千瓦时，同比增长1.6%。</p><p>第一产业用电量124亿千瓦时，同比增加约3%；第二产业用电量5790亿千瓦时，同比增长1.8%；第三产业用电量1714亿千瓦时，同比增长6.3%；城乡居民生活用电量1081亿千瓦时，同比下降6.4%。</p><p>1-10月，全社会用电量累计89442亿千瓦时，同比增长3.7%。</p>`),
+			want: "同比句式未预期",
+		},
+		{
+			name: "duplicate sector in separate paragraph",
+			doc:  wrap(baseRel.Title, "2026-11-23 16:00:00", `<p>10月份，全社会用电量8709亿千瓦时，同比增长1.6%。</p><p>第一产业用电量124亿千瓦时，同比增长3.3%；第一产业用电量125亿千瓦时，同比增长3.4%；第二产业用电量5790亿千瓦时，同比增长1.8%；第三产业用电量1714亿千瓦时，同比增长6.3%；城乡居民生活用电量1081亿千瓦时，同比下降6.4%。</p><p>1-10月，全社会用电量累计89442亿千瓦时，同比增长3.7%。</p>`),
+			want: "分产业用电量重复出现",
+		},
 	}
 
 	for _, tc := range cases {
@@ -370,6 +385,73 @@ func TestResolveRejectsExternalHost(t *testing.T) {
 	got, err := c.resolve("https://www.nea.gov.cn/xwfb/index.htm", "http://www.nea.gov.cn/2024-11/20/c_1310787334.htm")
 	require.NoError(t, err)
 	require.Equal(t, "https://www.nea.gov.cn/2024-11/20/c_1310787334.htm", got)
+}
+
+func TestArchiveChannelsAndDiscoveryErrors(t *testing.T) {
+	t.Run("loads archive channels when begin < 202301", func(t *testing.T) {
+		defer gock.Off()
+		rel201111, err := os.ReadFile("testdata/release-201111.html")
+		require.NoError(t, err)
+		emptyItem := `{"datasource":[{"showTitle":"无关动态","publishUrl":"/2020/other.htm","publishTime":"2020-01-01 00:00:00"}]}`
+		zhsJSON := `{"datasource":[{"showTitle":"国家能源局发布11月份全社会用电量","publishUrl":"http://www.nea.gov.cn/2011-12/14/c_131306440.htm","publishTime":"2011-12-14 09:00:00"}]}`
+
+		for _, ch := range []struct {
+			page, ds, body string
+		}{
+			{"/sjzz/ghs/index.htm", "/sjzz/ghs/ds_1111.json", emptyItem},
+			{"/xwfb/index.htm", "/xwfb/ds_2222.json", emptyItem},
+			{"/news/jwzdt.htm", "/news/ds_3333.json", emptyItem},
+			{"/sjzz/dls/index.htm", "/sjzz/dls/ds_4444.json", emptyItem},
+			{"/policy/qt.htm", "/policy/ds_5555.json", emptyItem},
+			{"/sjzz/zhs/index.htm", "/sjzz/zhs/ds_6666.json", zhsJSON},
+		} {
+			id := strings.TrimSuffix(strings.TrimPrefix(ch.ds[strings.LastIndex(ch.ds, "/")+1:], "ds_"), ".json")
+			gock.New("https://www.nea.gov.cn").Get(ch.page).Reply(200).BodyString(`<html><body><ul data="datasource:` + id + `" preview="ds_"></ul></body></html>`)
+			gock.New("https://www.nea.gov.cn").Get(ch.ds).Reply(200).BodyString(ch.body)
+		}
+		gock.New("https://www.nea.gov.cn").Get("/2011-12/14/c_131306440.htm").Reply(200).BodyString(string(rel201111))
+
+		res, err := NewClient("").ElectricityConsumption(context.Background(), &ElectricityRequest{Begin: "201111", End: "201111"})
+		require.NoError(t, err)
+		require.Len(t, res.Observations, 1)
+		requireFloatPtr(t, res.Observations[0].Value, 3836)
+		requireFloatPtr(t, res.Observations[0].YTDValue, 42835)
+		require.True(t, gock.IsDone())
+	})
+
+	t.Run("conflicting URLs for same period fail loudly", func(t *testing.T) {
+		defer gock.Off()
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/index.htm").Reply(200).BodyString(`<html><body><ul data="datasource:aaaa" preview="ds_"></ul></body></html>`)
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/ds_aaaa.json").Reply(200).BodyString(`{"datasource":[{"showTitle":"2026年1-10月份全社会用电量同比增长3.7%","publishUrl":"../../20261123/a/c.html","publishTime":"2026-11-23 16:00:00"}]}`)
+		gock.New("https://www.nea.gov.cn").Get("/xwfb/index.htm").Reply(200).BodyString(`<html><body><ul data="datasource:bbbb" preview="ds_"></ul></body></html>`)
+		gock.New("https://www.nea.gov.cn").Get("/xwfb/ds_bbbb.json").Reply(200).BodyString(`{"datasource":[{"showTitle":"2026年1-10月份全社会用电量同比增长3.7%","publishUrl":"../20261123/b/c.html","publishTime":"2026-11-23 16:00:00"}]}`)
+
+		_, err := NewClient("").ElectricityConsumption(context.Background(), &ElectricityRequest{Begin: "202610", End: "202610"})
+		require.ErrorContains(t, err, "重复所属期")
+	})
+
+	t.Run("missing datasource attribute fails loudly", func(t *testing.T) {
+		defer gock.Off()
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/index.htm").Reply(200).BodyString(`<html><body><ul></ul></body></html>`)
+		_, err := NewClient("").ElectricityConsumption(context.Background(), &ElectricityRequest{Begin: "202610", End: "202610"})
+		require.ErrorContains(t, err, "缺少数据源标识")
+	})
+
+	t.Run("empty datasource JSON fails loudly", func(t *testing.T) {
+		defer gock.Off()
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/index.htm").Reply(200).BodyString(`<html><body><ul data="datasource:aaaa" preview="ds_"></ul></body></html>`)
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/ds_aaaa.json").Reply(200).BodyString(`{"datasource":[]}`)
+		_, err := NewClient("").ElectricityConsumption(context.Background(), &ElectricityRequest{Begin: "202610", End: "202610"})
+		require.ErrorContains(t, err, "栏目列表为空")
+	})
+
+	t.Run("primary channel unexpected release title fails loudly", func(t *testing.T) {
+		defer gock.Off()
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/index.htm").Reply(200).BodyString(`<html><body><ul data="datasource:aaaa" preview="ds_"></ul></body></html>`)
+		gock.New("https://www.nea.gov.cn").Get("/sjzz/ghs/ds_aaaa.json").Reply(200).BodyString(`{"datasource":[{"showTitle":"2026年11月份全社会用电量保持稳健走势","publishUrl":"../../20261220/x/c.html","publishTime":"2026-12-20 16:00:00"}]}`)
+		_, err := NewClient("").ElectricityConsumption(context.Background(), &ElectricityRequest{Begin: "202610", End: "202610"})
+		require.ErrorContains(t, err, "未预期的全社会用电量标题")
+	})
 }
 
 func TestLiveFullArchiveAudit(t *testing.T) {

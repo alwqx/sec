@@ -13,6 +13,8 @@ type StalenessPolicy struct {
 	LagDays         int
 	Q4LagDays       int
 	SkipCNJanSingle bool
+	// SkipCNDecJanFebSingle 表示单月序列在 12 月（年度稿仅公布全年累计）、1 月及 2 月（1—2 月合并期）无单月值，预期最新所属期回退至上年 11 月。
+	SkipCNDecJanFebSingle bool
 	// QuarterEndMonths 表示月度序列只在 3、6、9、12 月有官方值，预期最新所属期只取季末月份。
 	QuarterEndMonths bool
 	Exempt           bool
@@ -141,6 +143,10 @@ func applyMeasureOverrides(policy StalenessPolicy, s Series) StalenessPolicy {
 		policy.LagDays = 60
 		policy.QuarterEndMonths = true
 	}
+	// 国家能源局全社会用电量年度稿（12月）与部分年份 1—2 月合并稿不公布单月值，单月序列在 12—2 月窗口回退至上年 11 月。
+	if (s.Indicator == "electricity-consumption" || strings.HasPrefix(s.Indicator, "electricity-consumption.")) && s.PeriodBasis == "month" {
+		policy.SkipCNDecJanFebSingle = true
+	}
 	// 美国非农历史首次/第二次/第三次公布值档案分别随初值、次月修正、隔月修正收录。
 	switch s.Measure {
 	case "monthly_change_first_release":
@@ -234,6 +240,14 @@ func expectedLatestPeriod(region string, s Series, policy StalenessPolicy, ref t
 				continue
 			}
 			if !monthEnd.AddDate(0, 0, policy.LagDays).After(today) {
+				if policy.SkipCNDecJanFebSingle {
+					switch m.Month() {
+					case time.December:
+						return time.Date(m.Year(), time.November, 1, 0, 0, 0, 0, time.UTC).Format("200601")
+					case time.January, time.February:
+						return time.Date(m.Year()-1, time.November, 1, 0, 0, 0, 0, time.UTC).Format("200601")
+					}
+				}
 				if m.Month() == time.January && policy.SkipCNJanSingle {
 					return m.AddDate(0, -1, 0).Format("200601")
 				}
