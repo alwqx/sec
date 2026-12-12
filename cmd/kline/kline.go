@@ -39,8 +39,9 @@ func NewKLineCLI() *cobra.Command {
 	rootCmd.Flags().Bool("json", false, "Output K-line data as JSON instead of a chart")
 	rootCmd.Flags().StringP("fq", "f", "", history.FQUsage)
 	rootCmd.Flags().IntP("height", "H", 20, "Chart height in rows")
-	rootCmd.Flags().Bool("half-block", false, "Use half-block chars for 2x resolution")
-	rootCmd.Flags().Bool("paging", false, "Fixed candle width instead of auto-scaling")
+	rootCmd.Flags().IntP("width", "W", 0, "Chart width in columns (0 = auto-detect terminal width)")
+	rootCmd.Flags().Bool("half-block", false, "Use thicker half-block candle bodies (█/▀/▄)")
+	rootCmd.Flags().Bool("paging", false, "Fixed candle spacing showing the latest candles that fit")
 	rootCmd.Flags().Bool("no-volume", false, "Hide volume subgraph")
 	// Indicator overlays
 	rootCmd.Flags().String("ma", "", "MA periods, comma-separated (e.g. 5,20,60)")
@@ -158,11 +159,11 @@ func KLineHandler(cmd *cobra.Command, args []string) error {
 		utils.HumanRatio(profile.ListingPrice), profile.PriceText(), utils.HumanRatio(profile.PB), utils.HumanRatio(profile.PeTTM),
 		utils.HumanNum(profile.MarketCap), utils.HumanNum(profile.TradedMarketCap))
 
-	return drawChart(cmd, sec, quotes)
+	return drawChart(cmd, sec, req, quotes)
 }
 
 // drawChart 画蜡烛图，A 股、港股和美股共用。
-func drawChart(cmd *cobra.Command, sec *sina.BasicSecurity, quotes []*eastmoney.Quote) error {
+func drawChart(cmd *cobra.Command, sec *sina.BasicSecurity, req *eastmoney.GetQuoteHistoryReq, quotes []*eastmoney.Quote) error {
 	// 渲染蜡烛图
 	noVolume, _ := cmd.Flags().GetBool("no-volume")
 	paging, _ := cmd.Flags().GetBool("paging")
@@ -171,8 +172,14 @@ func drawChart(cmd *cobra.Command, sec *sina.BasicSecurity, quotes []*eastmoney.
 	if height <= 0 {
 		return fmt.Errorf("invalid height %d: must be > 0", height)
 	}
+	width, _ := cmd.Flags().GetInt("width")
+	if width < 0 {
+		return fmt.Errorf("invalid width %d: must be >= 0", width)
+	}
 
 	cfg := render.CandlestickConfig{
+		Title:     fmt.Sprintf("%sK · %s", req.Freq.Label(), fqLabel(req.FQT)),
+		Width:     width,
 		Height:    height,
 		Volume:    !noVolume,
 		Paging:    paging,
@@ -190,6 +197,7 @@ func drawChart(cmd *cobra.Command, sec *sina.BasicSecurity, quotes []*eastmoney.
 			ma := computeMAOverlay(quotes, period)
 			cfg.Overlays = append(cfg.Overlays, render.OverlayLine{
 				Values: ma,
+				Start:  period - 1,
 				Color:  maColor(period),
 				Label:  fmt.Sprintf("MA%d", period),
 			})
@@ -221,15 +229,30 @@ func drawChart(cmd *cobra.Command, sec *sina.BasicSecurity, quotes []*eastmoney.
 		}
 
 		mid, upper, lower := computeBollOverlay(quotes, period, k)
+		start := period - 1
 		cfg.Overlays = append(cfg.Overlays,
-			render.OverlayLine{Values: mid, Color: render.AnsiYellow, Label: fmt.Sprintf("MID%d", period), Style: '─'},
-			render.OverlayLine{Values: upper, Color: render.AnsiCyan, Label: fmt.Sprintf("UP%.1f", k), Style: '·'},
-			render.OverlayLine{Values: lower, Color: render.AnsiCyan, Label: fmt.Sprintf("LO%.1f", k), Style: '·'},
+			render.OverlayLine{Values: mid, Start: start, Color: render.AnsiYellow, Label: fmt.Sprintf("MID%d", period), Style: '─'},
+			render.OverlayLine{Values: upper, Start: start, Color: render.AnsiCyan, Label: fmt.Sprintf("UP%.1f", k), Style: '·'},
+			render.OverlayLine{Values: lower, Start: start, Color: render.AnsiCyan, Label: fmt.Sprintf("LO%.1f", k), Style: '·'},
 		)
 	}
 
+	fmt.Fprintln(cmd.OutOrStdout())
 	candles := toCandles(quotes)
 	return render.Render(cmd.OutOrStdout(), candles, cfg)
+}
+
+func fqLabel(fqt eastmoney.FuQuanType) string {
+	switch fqt {
+	case eastmoney.QuoteFQTFront:
+		return "前复权"
+	case eastmoney.QuoteFQTPost:
+		return "后复权"
+	case eastmoney.QuoteFQTRatio:
+		return "等比前复权"
+	default:
+		return "不复权"
+	}
 }
 
 // usKline 画美股 K 线。新浪没有美股的公司资料页，标题用新浪美股行情；行情失败时只提示，不影响画图。
@@ -276,7 +299,7 @@ func usKline(cmd *cobra.Command, sec *sina.BasicSecurity, req *eastmoney.GetQuot
 		}
 		fmt.Fprintf(out, "证券代码\t%s\n公司名称\t%s\n当前价格\t%.2f 美元（%+.2f%%）\n市盈率TTM\t%s\n总市值  \t%s\n", sec.ExCode, quote.Name, quote.Price, quote.ChangeRate, pe, capText)
 	}
-	return drawChart(cmd, sec, result.Quotes)
+	return drawChart(cmd, sec, req, result.Quotes)
 
 }
 

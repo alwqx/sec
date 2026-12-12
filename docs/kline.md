@@ -2,7 +2,7 @@
 
 ## Overview
 
-`sec kline` renders OHLCV (Open/High/Low/Close/Volume) data as candlestick charts directly in the terminal, using Unicode block characters and ANSI color codes. No external charting library required.
+`sec kline` renders OHLCV (Open/High/Low/Close/Volume) data as candlestick charts directly in the terminal, using Unicode box-drawing/block characters and ANSI color codes. No external charting library required.
 
 ## Architecture
 
@@ -11,9 +11,13 @@ cmd/kline/kline.go          CLI command handler
     ↓
 provider/sina/              Search security code → exchange mapping
     ↓
-provider/eastmoney/         Fetch K-line history from East Money API
+provider/eastmoney/         Fetch K-line history from East Money API (with Sina fallback)
     ↓
-render/candlestick.go       Core rendering engine (framework-agnostic)
+render/                     Core rendering engine (framework-agnostic)
+  ├─ candlestick.go         Public types, layout convergence & orchestration
+  ├─ scale.go               Nice Y-axis ticks, decimals, downsampling & overlay alignment
+  ├─ canvas.go              Cell grid, CJK display width, ANSI run-merging & TTY width detection
+  └─ draw.go                Gridlines, Y-axis, 2x candles, overlays, volume, X-axis, header & legend
     ↓
 terminal stdout             Unicode + ANSI color output
 ```
@@ -22,8 +26,8 @@ terminal stdout             Unicode + ANSI color output
 
 - **`render/`** — Pure rendering engine, no dependencies on providers or CLI framework
   - `Candle` struct: minimal OHLCV interface
-  - `OverlayLine` struct: indicator overlay (`Values`, `Color`, `Label`, `Style`)
-  - `CandlestickConfig`: rendering parameters (height, width, paging, half-block, volume, overlays)
+  - `OverlayLine` struct: indicator overlay (`Values`, `Start`, `Color`, `Label`, `Style`)
+  - `CandlestickConfig`: rendering parameters (`Title`, `Width`, `Height`, `Volume`, `Paging`, `HalfBlock`, `Overlays`)
   - `Render(w io.Writer, candles []Candle, cfg CandlestickConfig) error`
 - **`cmd/kline/`** — Cobra command, data fetching, `[]*eastmoney.Quote` → `[]render.Candle` adapter
   - `toCandles()` converts provider-specific types to the generic `Candle` type
@@ -41,13 +45,13 @@ sec kline 600036
 # Custom date range
 sec kline 600036 -b 20260101 -e 20260430
 
-# Custom chart height
-sec kline 600036 -H 30
+# Custom chart height / width
+sec kline 600036 -H 30 -W 120
 
-# Half-block precision (2x vertical resolution via ▀/▄ characters)
+# Thicker half-block candle bodies (█/▀/▄) instead of default box-drawing (┃/╹/╻)
 sec kline 600036 --half-block
 
-# Fixed candle width (paging mode), instead of auto-scaling
+# Fixed candle spacing showing the latest candles that fit
 sec kline 600036 --paging
 
 # Hide volume subgraph
@@ -74,22 +78,28 @@ sec kl 600036
 
 ## Flags
 
-| Flag           | Short | Default     | Description                                              |
-| -------------- | ----- | ----------- | -------------------------------------------------------- |
-| `--begin`      | `-b`  | 90 days ago | Start date `20260101`                                    |
-| `--end`        | `-e`  | today       | End date `20260430`                                      |
-| `--height`     | `-H`  | 20          | Price chart height in rows                               |
-| `--half-block` |       | false       | Use `▀`/`▄` half-block chars for 2x vertical resolution  |
-| `--paging`     |       | false       | Fixed 5-col candle width; navigate via `--begin`/`--end` |
-| `--no-volume`  |       | false       | Hide volume subgraph                                     |
-| `--fq`         | `-f`  | bfq         | 复权：bfq (none), qfq (front), hfq (post), ratio (proportional front)；其他值报错 |
-| `--ma`         |       | —           | MA periods, comma-separated (e.g. `5,20,60`)             |
-| `--boll`       |       | —           | Bollinger Bands: `period,k` (e.g. `20,2.0`)              |
+| Flag           | Short | Default     | Description                                                                        |
+| -------------- | ----- | ----------- | ---------------------------------------------------------------------------------- |
+| `--begin`      | `-b`  | 90 days ago | Start date `20260101`                                                              |
+| `--end`        | `-e`  | today       | End date `20260430`                                                                |
+| `--freq`       |       | day         | K-line frequency: `day`, `week`, `month`                                           |
+| `--height`     | `-H`  | 20          | Price chart height in rows                                                         |
+| `--width`      | `-W`  | 0 (auto)    | Chart width in columns (`0` auto-detects live TTY width via `term.GetSize`)        |
+| `--half-block` |       | false       | Use thicker half-block candle bodies (`█`/`▀`/`▄`)                                 |
+| `--paging`     |       | false       | Fixed 3-col candle spacing showing the most recent candles that fit                |
+| `--no-volume`  |       | false       | Hide volume subgraph                                                               |
+| `--fq`         | `-f`  | bfq         | 复权：bfq (none), qfq (front), hfq (post), ratio (proportional front)；其他值报错  |
+| `--ma`         |       | —           | MA periods, comma-separated (e.g. `5,20,60`)                                       |
+| `--boll`       |       | —           | Bollinger Bands: `period,k` (e.g. `20,2.0`)                                        |
+| `--json`       |       | false       | Output K-line data as JSON instead of a chart                                      |
 
 ## Indicator Overlays
 
-`--ma` and `--boll` overlay technical indicator lines on the candlestick chart using colored
-Unicode markers and a legend at the bottom of the chart.
+`--ma` and `--boll` overlay technical indicator lines on the candlestick chart using colored Unicode markers and a legend with each indicator's latest value at the bottom of the chart.
+
+- Overlay bounds are included when computing the Y-axis price scale, so Bollinger Bands and long MAs are never clipped flat at the top or bottom edge.
+- When candles are downsampled (long date ranges) or sliced (`--paging`), overlays are downsampled/sliced in lockstep so lines stay aligned with the plotted candles.
+- When `candleStep >= 2`, overlay lines interpolate smoothly across gap columns while letting candle bodies stay crisp and unobstructed.
 
 ### MA (Moving Average)
 
@@ -97,7 +107,7 @@ Unicode markers and a legend at the bottom of the chart.
 sec kline 600036 --ma 5,20,60
 ```
 
-Each MA period is rendered with a distinctive color and `●` marker:
+Each MA period is rendered with a distinctive color and `•` marker:
 
 | Period          | Color  | ANSI   |
 | --------------- | ------ | ------ |
@@ -122,144 +132,75 @@ Three lines are overlaid:
 
 ### Legend
 
-A colored legend row is printed below the chart:
+A colored legend row with the latest values is printed below the X-axis:
 
 ```text
- ● MA5  ● MA20  ● MA60  ─ MID20  · UP2.0  · LO2.0
+ • MA5 93.86  • MA20 94.54  ─ MID20 94.54  · UP2.0 101.20  · LO2.0 87.88
 ```
-
-### Implementation
-
-The `drawOverlays()` function maps indicator values to grid rows using the same
-`priceToRow()` mapping as candles, then places colored marker characters at the
-corresponding grid cells. The `drawLegend()` function appends an extra row below
-the chart area with colored labels.
 
 ## Rendering Techniques
 
-### Character Set
+### Color Convention
 
-| Element                     | Character | Unicode | ANSI Color              |
-| --------------------------- | --------- | ------- | ----------------------- |
-| Bullish body (close ≥ open) | `█`       | U+2588  | Green (32)              |
-| Bearish body (close < open) | `█`       | U+2588  | Red (31)                |
-| Doji body (open == close)   | `━`       | U+2501  | Yellow (33)             |
-| Wick / shadow               | `│`       | U+2502  | Green/Red per direction |
-| Upper half block            | `▀`       | U+2580  | FG=upper, BG=lower      |
-| Lower half block            | `▄`       | U+2584  | FG=lower, BG=upper      |
-| Y-axis tick                 | `┤`       | U+2524  | Dim                     |
-| Separator                   | `─`       | U+2500  | Dim                     |
-| Volume bar                  | `█`       | U+2588  | Dim                     |
+Consistent with the rest of `sec` (CLI tables and Desktop workbench), candlesticks and volume bars follow Chinese market **红涨绿跌**:
 
-### Price → Row Mapping
+- Bullish (`close > open`): Red (`31`)
+- Bearish (`close < open`): Green (`32`)
+- Doji / flat (`close == open`): Yellow (`33`)
 
-```
-row = chartHeight - 1 - round((price - minLow) / (maxHigh - minLow) * (chartHeight - 1))
-```
+### 2x Vertical Sub-Row Resolution
 
-- Row 0 = max price (highest)
-- Row `chartHeight-1` = min price (lowest)
-- Values clamped to [0, chartHeight-1]
+Every chart row is divided into two vertical sub-rows (`2 × height`), giving 2x vertical precision by default without relying on terminal background colors:
 
-### Half-Block Precision
+| Upper Half | Lower Half | Default (Box-Drawing) | `--half-block` | Meaning                     |
+| ---------- | ---------- | --------------------- | -------------- | --------------------------- |
+| Body       | Body       | `┃` (U+2503)          | `█` (U+2588)   | Full candle body            |
+| Wick       | Wick       | `│` (U+2502)          | `│` (U+2502)   | Full wick / shadow          |
+| Body       | Wick       | `╿` (U+257F)          | `╿` (U+257F)   | Upper body + lower wick     |
+| Wick       | Body       | `╽` (U+257D)          | `╽` (U+257D)   | Upper wick + lower body     |
+| Body       | Empty      | `╹` (U+2579)          | `▀` (U+2580)   | Upper half body             |
+| Empty      | Body       | `╻` (U+257B)          | `▄` (U+2584)   | Lower half body             |
+| Wick       | Empty      | `╵` (U+2575)          | `╵` (U+2575)   | Upper half wick             |
+| Empty      | Wick       | `╷` (U+2577)          | `╷` (U+2577)   | Lower half wick             |
+| Doji       | —          | `┼`/`┴`/`┬`/`─`       | `┼`/`┴`/`┬`/`─` | Open == Close with wicks   |
 
-When `--half-block` is enabled, the rendering engine builds the chart at 2x logical height, then collapses pairs of logical rows into single physical rows using Unicode half-block characters:
+Because box-drawing `┃` has built-in horizontal glyph padding, even dense 1-column-per-candle charts keep individual candles sharp and visually separated instead of fusing into solid blocks.
 
-- `▀` (U+2580): Foreground color fills upper half, background color fills lower half
-- `▄` (U+2584): Foreground color fills lower half, background color fills upper half
+### Snug Right Y-Axis, Nice Ticks & Gridlines
 
-This gives 2x effective vertical resolution without consuming additional terminal rows.
-
-The `mergePair()` function handles all combinations:
-
-- Both body → `█`
-- Both wick → `│`
-- Body + wick → `▀` with mixed foreground/background colors
-- Body/wick + empty → `▀` or `▄`
-
-### Zoom vs Paging
-
-**Zoom mode (default):** All candles scaled to fit terminal width.
-
-- `candleWidth = chartAreaWidth / numCandles` (min 1)
-- With narrow candles, wick `│` and body `█` share the same column
-
-**Paging mode (`--paging`):** Fixed 5-column candle width.
-
-- Shows as many candles as fit on one screen
-- Use `--begin`/`--end` to navigate through time ranges
+- **Snug plot width:** The right-hand Y-axis spine (`│`/`├`) hugs the rightmost plotted candle closely rather than floating at the far edge of the terminal when candle count does not divide terminal width evenly.
+- **Nice price ticks:** Y-axis bounds and intervals snap to clean round steps (`1 / 2 / 2.5 / 5 × 10^k`), with subtle dim dotted horizontal gridlines (`·`) connecting ticks across the plot area.
+- **Latest close highlight:** The latest candle's closing price is highlighted in bold red/green/yellow directly on its row of the right Y-axis.
+- **Full label width:** Y-axis width accounts for both minimum and maximum prices (including negative forward-adjusted prices like `-15.00`) as well as volume labels so labels are never truncated.
 
 ### Volume Subgraph
 
-- 4 rows below the price chart, separated by a dotted line (`─`)
-- Each bar height is proportional to `volume / maxVolume`
-- Bars rendered in dim white via `█` characters
+- Rendered directly below the price chart under a single `───┼ 成交量` divider (or `───┼ 均量` when downsampled), sharing the exact vertical axis spine and X-axis dates below.
+- Uses Unicode eighth-blocks (`▁▂▃▄▅▆▇█`) for 8x vertical resolution per row (32 levels across 4 rows), color-coded to match each candle's direction, with `maxVol` (`万`/`亿`) and `0` ticks on the right axis.
+- When downsampling merges consecutive bars (`K合1`), volume bars display per-bar average volume (`均量`) so an incomplete trailing group stays on the same scale as full groups.
+- Automatically omitted when all volumes are zero.
+
+### X-Axis Date Labels
+
+- Anchored with `┬` tick marks along the bottom baseline (`───┬───┘`) and clamped inside the plot boundaries so edge labels are never clipped.
+- Adaptive formatting:
+  - Span ≤ 365 days: `MM/DD` at first label and month transitions, `DD` within the same month.
+  - Span > 365 days: `YYYY/MM` at first label and year transitions, `MM/DD` within the same year.
+
+### Width Detection, Auto-Fit & Paging
+
+- **Width priority:** explicit `-W`/`--width` > live terminal size via `golang.org/x/term` (`term.GetSize`) > `$COLUMNS` > fallback `100`.
+- **Auto-fit mode (default):** Picks uniform integer spacing `candleStep` (`1..3`) to fit the terminal comfortably. When there are more candles than plot columns, merges consecutive candles into uniform OHLCV groups (`N→M根, K合1`) and reports the merge factor in the chart header.
+- **Paging mode (`--paging`):** Fixed 3-column spacing showing the most recent candles that fit on screen (`最近M/N根`).
 
 ### Edge Cases Handled
 
-| Case                       | Behavior                                  |
-| -------------------------- | ----------------------------------------- |
-| Zero candles               | No output                                 |
-| Single candle              | Single column, centered                   |
-| All same price (range = 0) | 2% padding added to price range           |
-| Zero volume                | Volume subgraph empty (no crash)          |
-| Doji (open == close)       | Yellow `━` dash character                 |
-| Negative prices            | Supported via yAxisLabelWidth calculation |
-
-## Output Example
-
-```ansi
-  49.20 ┤                 │
-  48.80 ┤     │   ██       │
-  48.40 ┤     │   ██       │       ██        ██
-  48.00 ┤     │   ██   ██  │       ██        ██
-  47.60 ┤     ██  ██   ██  │   ██  ██    ██  ██      ██
-  47.20 ┤     ██  ██   ██  │   ██  ██    ██  ██  ██  ██
-  46.80 ┤ ██  ██  ██   ██  ██  ██  ██    ██  ██  ██  ██
-  46.40 ┤ ██  ██  ││   ██  ██  ██  ██  █ ││  ██  ██  ██
-  46.00 ┤ ██  ││  ││   ││  ██  ││  ││  █ ││  ██  ││  ││
-  45.60 ┤ ││  ││  ││   ││  ││  ││  ││  │ ││  ││  ││  ││
-  45.20 ┤ ││  ││  ││   ││  ││  ││  ││  │ ││  ││  ││  ││
-        └──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──┴──
-          01/05  08    10    14    16    18    20    22
-  ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─
-           ██    ██    ██    ██    ██    ██    ██    ██
-```
-
-Green `█` = bullish (close ≥ open), Red `█` = bearish (close < open).
-
-## X-Axis Date Labels
-
-Date labels use an adaptive format to remain readable at any data density:
-
-| Condition                       | Format  | Example          | Width   |
-| ------------------------------- | ------- | ---------------- | ------- |
-| First label or month transition | `MM/DD` | `01/05`, `02/03` | 5 chars |
-| Within same month               | `DD`    | `05`, `12`       | 2 chars |
-
-Label spacing is calculated automatically:
-
-- `step = ceil(numCandles / maxLabels)` where `maxLabels = totalWidth / (labelWidth + minGap)`
-- Minimum 2-space gap between adjacent labels prevents crowding
-- Dense data (100+ candles at 1-col width) shows roughly weekly labels (every 4-6 trading days)
-
-## Design Decisions
-
-1. **No external charting dependency.** Terminal candlestick rendering uses only Unicode block characters and ANSI colors from the Go standard library. Alternatives considered:
-   - `ntcharts` (Bubble Tea) — too heavy for a CLI tool, requires TUI architecture
-   - `candlePrintGo` — too limited (no axes, no volume, no half-block)
-   - `termui` / `termdash` — require full terminal dashboard framework
-
-2. **Modular `render` package.** The rendering engine accepts a generic `Candle` struct, making it reusable for any OHLCV data source (stocks via eastmoney, bonds, metals, etc.).
-
-3. **Terminal width auto-detection.** Reads `$COLUMNS` env var; falls back to 120 columns.
-
-4. **Conservative default height.** 20 rows for price chart + 6 rows for volume/x-axis = 26 total rows. Fits comfortably in most terminal windows.
-
-## Future Enhancements
-
-- True half-block rendering with mixed background colors (currently doubles height internally, then combines)
-- Interactive paging (arrow keys to scroll through pages)
-- Technical indicator overlays (MA, MACD)
-- Multi-security overlay for comparison
-- Bond yield candlestick support via `sec bond-history --kline`
+| Case                       | Behavior                                                      |
+| -------------------------- | ------------------------------------------------------------- |
+| Zero candles               | No output                                                     |
+| Single candle              | Clean minimum plot width with date label and Y-axis           |
+| All same price (range = 0) | 2% padding added to price range                               |
+| Zero volume                | Blank volume pane omitted cleanly                             |
+| Doji (`open == close`)     | Yellow `┼`/`┴`/`┬`/`─` preserving upper/lower wicks           |
+| Negative prices (`qfq`)    | Full Y-axis width (no truncation) and negative overlay values |
+| Very narrow terminals      | Safe clamping and compact multi-line header without panics    |
