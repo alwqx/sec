@@ -42,6 +42,51 @@ func Retail(items []nbs.RetailObservation, begin, end string) (*Dataset, error) 
 	return d.finalize(), nil
 }
 
+// volumeContracts 是实物量指标的统一导出口径：provider 单位、统一单位与定义。
+var volumeContracts = map[string]struct{ providerUnit, unit, definition string }{
+	"rail-freight":     {"万吨", "tonnes_10000", "national-railway-freight"},
+	"power-generation": {"亿千瓦时", "kWh_100_million", "industrial-above-designated-size"},
+}
+
+// Volume 导出铁路货运量、发电量等实物量指标，保留单月与年初累计两种所属期，不从累计值推算或插值补齐 1、2 月。
+func Volume(items []nbs.VolumeObservation, indicator, begin, end string) (*Dataset, error) {
+	contract, ok := volumeContracts[indicator]
+	if !ok {
+		return nil, fmt.Errorf("未知实物量指标: %s", indicator)
+	}
+	if items == nil {
+		items = []nbs.VolumeObservation{}
+	}
+	d, err := newDataset("CN", begin, end, items)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.Indicator != indicator || item.ValueUnit != contract.providerUnit || item.GrowthUnit != "%" || item.SeasonallyAdjusted {
+			return nil, fmt.Errorf("%s统计口径不符合统一导出契约", indicator)
+		}
+		for _, spec := range []struct {
+			measure, sourceID string
+			value             *float64
+			cumulative        bool
+		}{
+			{"level", item.ValueSeriesID, item.Value, false}, {"yoy_percent", item.YoYSeriesID, item.YoY, false},
+			{"ytd_level", item.YTDValueSeriesID, item.YTDValue, true}, {"ytd_yoy_percent", item.YTDGrowthSeriesID, item.YTDGrowth, true},
+		} {
+			unit := contract.unit
+			if spec.measure == "yoy_percent" || spec.measure == "ytd_yoy_percent" {
+				unit = "percent"
+			}
+			s := attrNBSData.apply(Series{ID: "cn." + indicator + "." + spec.measure, Indicator: indicator, Measure: spec.measure, Unit: unit, Frequency: "monthly", PeriodBasis: "month", SeasonalAdjustment: "not-seasonally-adjusted", PriceBasis: "not_applicable", ValueOrigin: "official", Definition: contract.definition})
+			o := Observation{Period: item.Period, Value: spec.value, SourceSeriesID: spec.sourceID, Source: text(item.Source), FetchedAt: timestamp(item.FetchedAt), DataVersion: "current_visible_revision", Note: item.Note}
+			if err := d.appendNBS(s, o, spec.cumulative, item.YTDPeriod); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return d.finalize(), nil
+}
+
 // Property 使用provider已核验的历史范围版本划分序列，金额和面积不混用单位。
 func Property(result *nbs.PropertyResult, begin, end string) (*Dataset, error) {
 	if result == nil {
