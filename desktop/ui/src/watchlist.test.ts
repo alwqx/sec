@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ChecklistViewItem, WatchlistEntry } from './types'
-import { checklistProgressText, collectWatchTags, currencyUnit, filterWatchlistByTag, formatShares, groupChecklistByCategory, parseNewTags, parseSharesInput, positionsKey, syncTextDraft, textDraftPatch, thesisPreview } from './watchlist.ts'
+import { checklistProgressText, checklistStatus, collectWatchTags, currencyName, currencyUnit, filterWatchlistByTag, formatShares, groupChecklistByCategory, parseNewTags, parseSharesInput, positionsKey, syncTextDraft, textDraftPatch, thesisPreview } from './watchlist.ts'
 
 const sampleWatchlist: WatchlistEntry[] = [
   {
@@ -90,4 +90,10 @@ test('positionsKey 只看填了股数的自选，股数变化时改变', () => {
   assert.equal(formatShares(1234.5), '1,234.5')
   assert.equal(formatShares(undefined), '')
   assert.equal(currencyUnit('HKD'), '港元')
+  assert.equal(currencyName('CNY'), '人民币')
+  assert.equal(currencyName('USD'), '美元')
+  assert.equal(currencyName('HKD'), '港元')
+  assert.deepEqual(checklistStatus(sampleWatchlist[0]), { progress: '5/12', state: 'partial' })
+  assert.deepEqual(checklistStatus(sampleWatchlist[1]), { progress: '', state: 'empty' })
+  assert.deepEqual(checklistStatus({ ...sampleWatchlist[0], checklist_checked: 12, checklist_total: 12 }), { progress: '12/12', state: 'complete' })
 })

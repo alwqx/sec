@@ -37,8 +37,8 @@ export default function FundOverview({ code }: { code: string }) {
         {/* 净资产只显示一个值：App 接口的较新，没有时用网页带截止日期的季报值。 */}
         <div><dt>净资产</dt><dd>{data.net_assets !== null ? money(data.net_assets) : data.net_assets_note || '—'}</dd></div>
       </dl>
-      {data.returns && <div className="table-scroll"><table className="data-table"><thead><tr>{periods.map(([, label]) => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody><tr>{periods.map(([key, label]) => <td key={label} className={direction(data.returns![key])}>{signed(data.returns![key])}</td>)}</tr></tbody></table></div>}
+      {data.returns && <div className="table-scroll"><table className="data-table"><thead><tr>{periods.map(([, label]) => <th key={label} className="num-col">{label}</th>)}</tr></thead>
+        <tbody><tr>{periods.map(([key, label]) => <td key={label} className={`num-col ${direction(data.returns![key])}`}>{signed(data.returns![key])}</td>)}</tr></tbody></table></div>}
       <div className="table-scroll"><table className="data-table us-company-table hk-company-table"><tbody>
         {rows.map(([label, value]) => <tr key={label}><th scope="row">{label}</th><td>{value || '—'}</td></tr>)}
       </tbody></table></div>

@@ -77,6 +77,15 @@ export function checklistProgressText(item: WatchlistEntry): string {
   return ''
 }
 
+// checklistStatus 返回自选行检查清单的状态点类别与进度文本。
+export function checklistStatus(item: WatchlistEntry): { progress: string; state: 'empty' | 'partial' | 'complete' } {
+  const progress = checklistProgressText(item)
+  if (!progress) return { progress: '', state: 'empty' }
+  const checked = item.checklist_checked ?? (item.checklist?.filter(c => c.checked).length ?? 0)
+  const total = item.checklist_total || DEFAULT_CHECKLIST_TOTAL
+  return { progress, state: checked >= total ? 'complete' : 'partial' }
+}
+
 // thesisPreview 提取投资逻辑或备注的单行摘要，供自选表格预览。
 export function thesisPreview(item: WatchlistEntry, maxChars = 34): string {
   const raw = (item.thesis || item.note || '').replace(/\s+/g, ' ').trim()
@@ -134,4 +143,9 @@ export function positionsKey(items: WatchlistEntry[]): string {
 // currencyUnit 是看透盈余金额的币种单位。
 export function currencyUnit(currency: string): string {
   return ({ CNY: '元', USD: '美元', HKD: '港元' } as Record<string, string>)[currency] ?? currency
+}
+
+// currencyName 返回看透盈余币种桶的中文名称。
+export function currencyName(currency: string): string {
+  return ({ CNY: '人民币', USD: '美元', HKD: '港元' } as Record<string, string>)[currency] ?? currency
 }

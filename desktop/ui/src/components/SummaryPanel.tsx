@@ -50,10 +50,18 @@ export default function SummaryPanel<T extends SummaryResult>({ label, title, bu
 // SummaryResultView 是摘要、解读和招股书问答结果的外框：第一行的文档信息、模型和缓存，children 是各段正文，
 // 后面是核对结果、说明和免责声明。
 export function SummaryResultView({ result, meta, children }: { result: SummaryResult; meta: string; children: ReactNode }) {
+  const hasWarn = result.check.unsourced.length > 0 || result.check.advice_terms.length > 0
+  const passed = !hasWarn && result.check.numbers > 0
   return <div className="explanation-result" role="status">
     <p className="data-note">{meta} · 模型 {result.model} · 配置 {result.profile}{result.cached ? ` · 缓存，生成于 ${new Date(result.created_at).toLocaleString('zh-CN')}` : ''}</p>
     {children}
-    {explanationChecks(result).map(line => <p key={line} className={result.check.unsourced.length || result.check.advice_terms.length ? 'error' : 'data-note'}>核对：{line}</p>)}
+    {explanationChecks(result).map(line => (
+      hasWarn
+        ? <p key={line} className="warning-notice" role="note">核对警示：{line}</p>
+        : passed
+          ? <div key={line} className="verify-bar">✓ 数字核对：{line}</div>
+          : <p key={line} className="data-note">核对：{line}</p>
+    ))}
     {result.notes.map(note => <p key={note} className="data-note">{note}</p>)}
     <p className="data-note">{result.disclaimer}</p>
   </div>

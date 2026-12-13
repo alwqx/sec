@@ -35,8 +35,16 @@ const defaultInstruments = [{ id: 'Au99.99', name: '黄金现货' }, { id: 'Ag99
 function Latest({ quote, name, description, unit }: { quote: MetalQuote; name: string; description: string; unit: string }) {
   return <section className="metal-latest" aria-label={`${name} 最新日行情`}>
     <div className="metal-quote-heading"><div><span className="eyebrow">上海黄金交易所</span><h2>{name}<span>{description}</span></h2></div><span className="data-note">最新交易日 {quote.date}</span></div>
-    <div className="metal-price-row"><div><span className="data-note">收盘价 · {unit}</span><div className={`quote-price ${direction(quote.change)}`}>{quote.close.toFixed(2)}</div><div className={`quote-change ${direction(quote.change)}`}>{change(quote.change)} {unit}（{change(quote.change_rate, true)}）</div></div>
-      <dl className="quote-grid metal-quote-grid">{[['开盘', quote.open], ['最高', quote.high], ['最低', quote.low], ['昨收', quote.yclose]].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{typeof value === 'number' ? value.toFixed(2) : '—'}</dd></div>)}</dl>
+    <div className="metal-price-row">
+      <div className="quote-hero">
+        <div className="quote-hero-meta"><span>收盘价 · {unit}</span></div>
+        <div className={`quote-price ${direction(quote.change)}`}>{quote.close.toFixed(2)}</div>
+        <div className="quote-delta-row">
+          <span className={`quote-change-val ${direction(quote.change)}`}>{change(quote.change)} {unit}</span>
+          <span className={`pill-delta ${direction(quote.change)}`}>{change(quote.change_rate, true)}</span>
+        </div>
+      </div>
+      <dl className="ohlc-grid">{[['开盘', quote.open], ['最高', quote.high], ['最低', quote.low], ['昨收', quote.yclose]].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{typeof value === 'number' ? value.toFixed(2) : '—'}</dd></div>)}</dl>
     </div>
     <p className="data-note">日行情，非盘中实时报价；休市时展示最近可用交易日。涨跌相对上一条可用日行情的收盘价计算，缺少昨收时显示“—”。</p>
   </section>
@@ -98,7 +106,7 @@ export default function Metal() {
           <CandlestickChart key={`${data.inst}-${data.begin}-${data.end}`} data={data.results} name={data.name} unit={data.unit} />
           <div className="section-caption metal-table-heading"><span>日行情明细 · 最新在前</span><span>价格单位：{data.unit}</span></div>
           <div className="table-scroll"><table className="data-table metal-table"><thead><tr>{['日期', '收盘', '涨跌', '涨跌幅', '开盘', '最高', '最低', '昨收'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{rows.map(item => <tr key={item.date}>
-            <th scope="row">{item.date}</th><td className={direction(item.change)}>{item.close.toFixed(2)}</td><td className={direction(item.change)}>{change(item.change)}</td><td className={direction(item.change)}>{change(item.change_rate, true)}</td><td>{item.open.toFixed(2)}</td><td>{item.high.toFixed(2)}</td><td>{item.low.toFixed(2)}</td><td>{item.yclose?.toFixed(2) ?? '—'}</td>
+            <th scope="row" className="mono">{item.date}</th><td className={direction(item.change)}>{item.close.toFixed(2)}</td><td className={direction(item.change)}>{change(item.change)}</td><td><span className={`pill-delta ${direction(item.change)}`}>{change(item.change_rate, true)}</span></td><td>{item.open.toFixed(2)}</td><td>{item.high.toFixed(2)}</td><td>{item.low.toFixed(2)}</td><td>{item.yclose?.toFixed(2) ?? '—'}</td>
           </tr>)}</tbody></table></div>
           <Pagination page={currentPage} total={data.results.length} hasMore={currentPage * pageSize < data.results.length} loading={resource.loading} onPage={setPage} />
         </>}
