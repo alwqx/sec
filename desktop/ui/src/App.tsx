@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist, updateWatchlistItem } from './api'
+import { bottomNavItem, findPage, navGroups, watchNavBadge, type Page } from './navigation'
 import { sameSecurity } from './security'
 import type { BasicSecurity, WatchlistPatch, WorkspaceSettings, WorkspaceState } from './types'
 import SearchBar from './components/SearchBar'
@@ -32,20 +33,19 @@ import Fx from './components/Fx'
 import AIChat from './components/AIChat'
 import secLogo from '../../assets/sec-logo.svg'
 
-type Page = 'watch' | 'research' | 'ask' | 'ipo' | 'announcements' | 'macro' | 'fx' | 'metal' | 'commodity' | 'settings'
 type Tab = 'overview' | 'company' | 'financials' | 'dividends' | 'announcements' | 'technical' | 'valuation' | 'quality'
-const pages: { id: Page; title: string; icon: LucideIcon }[] = [
-  { id: 'watch', title: '自选', icon: Star },
-  { id: 'research', title: '研究', icon: ChartCandlestick },
-  { id: 'ask', title: 'AI 问答', icon: MessageSquareText },
-  { id: 'ipo', title: 'IPO', icon: FilePlusCorner },
-  { id: 'announcements', title: '公告中心', icon: Newspaper },
-  { id: 'macro', title: '宏观', icon: Landmark },
-  { id: 'fx', title: '汇率', icon: ArrowLeftRight },
-  { id: 'metal', title: '贵金属', icon: Coins },
-  { id: 'commodity', title: '大宗商品', icon: Factory },
-  { id: 'settings', title: '设置', icon: SettingsIcon },
-]
+const pageIcons: Record<Page, LucideIcon> = {
+  watch: Star,
+  research: ChartCandlestick,
+  ask: MessageSquareText,
+  ipo: FilePlusCorner,
+  announcements: Newspaper,
+  macro: Landmark,
+  fx: ArrowLeftRight,
+  metal: Coins,
+  commodity: Factory,
+  settings: SettingsIcon,
+}
 const tabs: { id: Tab; title: string }[] = [
   { id: 'company', title: '概览' }, { id: 'overview', title: '行情' }, { id: 'financials', title: '财报' },
   { id: 'dividends', title: '分红' }, { id: 'announcements', title: '公告' }, { id: 'technical', title: '技术分析' }, { id: 'valuation', title: '估值' }, { id: 'quality', title: '质量' },
@@ -220,7 +220,9 @@ export default function App() {
       .then(state => { if (sequence === sidebarSequence.current) setWorkspace(current => ({ ...current, settings: state.settings })) })
       .catch(e => { if (sequence === sidebarSequence.current) setStoreError(e instanceof Error ? e.message : String(e)) })
   }
-  const currentPage = pages.find(item => item.id === page)!
+  const currentPage = findPage(page)
+  const CurrentPageIcon = pageIcons[currentPage.id]
+  const watchCount = watchNavBadge(ready, workspace.watchlist.length)
   const items = listMode === 'watchlist' ? workspace.watchlist : results
   const watchCodes = useMemo(() => workspace.watchlist.map(item => item.ex_code), [workspace.watchlist])
   // 只在能看到行情时轮询：自选页，或研究页左侧显示自选列表时。
@@ -242,32 +244,79 @@ export default function App() {
   return <div className="app">
     <div className="app-shell">
       <aside className="sidebar" id="app-sidebar" hidden={sidebarHidden}>
-        <div className="brand"><img className="brand-mark" src={secLogo} alt="" width={36} height={36} /><strong>SEC</strong></div>
-        <span className="nav-group-label">工作空间</span>
-        <nav className="side-nav" aria-label="主导航">{pages.map(item => <button key={item.id}
-          className={item.id === 'settings' ? 'settings-nav' : ''}
-          aria-current={page === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>
-          <item.icon className="nav-icon" size={20} strokeWidth={1.75} aria-hidden="true" focusable="false" />{item.title}
-        </button>)}</nav>
-        <div className="sidebar-footer"><span className="status-dot" />本地工作台<span>自选 · 行情 · 研究</span></div>
+        <div className="brand"><img className="brand-mark" src={secLogo} alt="" width={28} height={28} /><strong className="brand-word">SEC</strong></div>
+        <nav className="side-nav" aria-label="主导航">
+          <div className="nav-groups">
+            {navGroups.map(group => (
+              <div key={group.id} className="nav-group" role="group" aria-labelledby={`nav-group-${group.id}`}>
+                <span className="nav-group-label" id={`nav-group-${group.id}`}>{group.title}</span>
+                <div className="nav-list">
+                  {group.items.map(item => {
+                    const Icon = pageIcons[item.id]
+                    const badge = item.id === 'watch' ? watchCount : null
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="nav-item"
+                        aria-current={page === item.id ? 'page' : undefined}
+                        onClick={() => setPage(item.id)}
+                      >
+                        <Icon className="nav-icon" size={18} strokeWidth={1.75} aria-hidden="true" focusable="false" />
+                        <span className="nav-label">{item.title}</span>
+                        {badge !== null && <span className="nav-count mono" aria-label={`共 ${badge} 只自选`}>{badge}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="sidebar-bottom">
+            <button
+              type="button"
+              className="nav-item settings-nav"
+              aria-current={page === bottomNavItem.id ? 'page' : undefined}
+              onClick={() => setPage(bottomNavItem.id)}
+            >
+              <SettingsIcon className="nav-icon" size={18} strokeWidth={1.75} aria-hidden="true" focusable="false" />
+              <span className="nav-label">{bottomNavItem.title}</span>
+            </button>
+          </div>
+        </nav>
       </aside>
       <main className="main-body" id="main-content">
         <header className="app-header"><div className="page-heading">
           {/* 悬停或键盘聚焦时显示提示；不用 title，系统 WebView 不一定显示原生提示，而且要等一会儿。 */}
-          <button className="sidebar-toggle" aria-controls="app-sidebar" aria-expanded={!sidebarHidden} aria-label={sidebarHidden ? '显示左侧菜单' : '隐藏左侧菜单'} aria-describedby="sidebar-toggle-tip" onClick={toggleSidebar}>
-            {sidebarHidden ? <PanelLeftOpen size={18} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={18} strokeWidth={1.75} aria-hidden="true" />}
+          <button type="button" className="sidebar-toggle ghost-button icon-button" aria-controls="app-sidebar" aria-expanded={!sidebarHidden} aria-label={sidebarHidden ? '显示左侧菜单' : '隐藏左侧菜单'} aria-describedby="sidebar-toggle-tip" onClick={toggleSidebar}>
+            {sidebarHidden ? <PanelLeftOpen size={17} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={17} strokeWidth={1.75} aria-hidden="true" />}
             <span className="sidebar-toggle-tip" id="sidebar-toggle-tip" role="tooltip">{sidebarHidden ? '点击展开菜单' : '点击隐藏菜单'}</span>
           </button>
-          <currentPage.icon size={22} strokeWidth={1.75} aria-hidden="true" /><h1>{currentPage.title}</h1></div><div className="page-actions" id="page-actions">
-          {selected && page !== 'research' && page !== 'watch' && <button className="context-security" onClick={() => setPage('research')}>{selected.name} · 返回研究 →</button>}
-          </div>
+          <CurrentPageIcon className="page-heading-icon" size={18} strokeWidth={1.75} aria-hidden="true" />
+          <h1>{currentPage.title}</h1>
+          {page === 'research' && selected && (
+            <span className="header-breadcrumb" aria-label={`当前研究证券 ${selected.name} ${selected.ex_code}`}>
+              <span className="header-breadcrumb-sep" aria-hidden="true">/</span>
+              <span className="header-breadcrumb-name">{selected.name}</span>
+              <span className="header-breadcrumb-code mono">{selected.ex_code}</span>
+            </span>
+          )}
+        </div><div className="page-actions" id="page-actions">
+          {selected && page !== 'research' && page !== 'watch' && (
+            <button type="button" className="context-security ghost-button" onClick={() => setPage('research')}>
+              <span>{selected.name}</span>
+              <span className="context-security-code mono">{selected.ex_code}</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          )}
+        </div>
         </header>
         <div ref={pageContentRef} className={page === 'research' ? 'page-content page-content--workspace' : 'page-content'}>
         {storeError && <div className="error" role="alert">{storeError}{!ready && <button onClick={() => setStoreRetry(n => n + 1)}>重新加载</button>}</div>}
         {!ready && !storeError && <div className="data-note" role="status">正在读取本地自选与设置…</div>}
         {page === 'watch' && ready && <div className="page-panel watch-page">
           {workspace.watchlist.length ? <WatchQuotes items={workspace.watchlist} state={watchQuotes} onSelect={openResearch} onUpdate={updateWatch} compare={compare} onCompare={setCompare} onRefresh={() => { setWatchRefresh(n => n + 1); watchQuotes.reload() }} refreshDisabled={!ready || saving} />
-            : <div className="empty-state"><span>暂无自选证券。在研究页搜索并选中证券后，点击“加入自选”。</span><button onClick={() => setPage('research')}>去研究页搜索</button></div>}
+            : <div className="empty-state"><span>暂无自选证券。在研究页搜索并选中证券后，点击“加入自选”。</span><button className="primary-button" onClick={() => setPage('research')}>去研究页搜索</button></div>}
         </div>}
         {page === 'research' && <div className="workspace-grid">
           <section className="security-browser" aria-label="证券列表">
