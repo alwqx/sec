@@ -90,12 +90,12 @@ export default function AnnualReports({ security }: { security: BasicSecurity })
     setRange(draft)
     setRevision(current => current + 1)
   }
-  return <section>
+  return <section className="research-section">
     <form className="section-toolbar" onSubmit={submit}>
       <label>报告类型<select aria-label="定期报告类型" value={draft.type} onChange={e => setDraft({ ...draft, type: e.target.value as ReportType })}>{Object.entries(reportTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label>开始年度<select aria-label="报告开始年度" value={draft.startYear} onChange={e => setDraft({ ...draft, startYear: Number(e.target.value) })}>{years.map(year => <option key={year} value={year}>{year} 年</option>)}</select></label>
       <label>结束年度<select aria-label="报告结束年度" value={draft.endYear} onChange={e => setDraft({ ...draft, endYear: Number(e.target.value) })}>{years.map(year => <option key={year} value={year}>{year} 年</option>)}</select></label>
-      <button type="submit">查询</button>
+      <button type="submit" className="primary-button">查询</button>
     </form>
     <p className="data-note">选择相同起止年份可查询单年度。重新查询、切换栏目或离开页面会取消未完成下载，已保存文件保留。</p>
     {error && <p className="error" role="alert">{error}</p>}

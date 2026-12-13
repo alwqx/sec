@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist, updateWatchlistItem } from './api'
 import { bottomNavItem, findPage, navGroups, watchNavBadge, type Page } from './navigation'
-import { sameSecurity } from './security'
+import { sameSecurity, securityMarketLabel } from './security'
 import type { BasicSecurity, WatchlistPatch, WorkspaceSettings, WorkspaceState } from './types'
 import SearchBar from './components/SearchBar'
 import SecurityList from './components/SecurityList'
@@ -85,6 +85,7 @@ export default function App() {
   const [watchRefresh, setWatchRefresh] = useState(0)
   // 对比选择放在这一层，切换证券和栏目都保留。
   const [compare, setCompare] = useState<CompareState>({ checked: [], only: false })
+  const [askContextPulse, setAskContextPulse] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -171,6 +172,10 @@ export default function App() {
     setSelected(security)
     setTab('company')
     setPage('research')
+  }
+  const askCurrentSecurity = () => {
+    setAskContextPulse(n => n + 1)
+    setPage('ask')
   }
   const watched = selected !== null && workspace.watchlist.some(item => sameSecurity(item, selected))
   const toggleWatch = async () => {
@@ -314,9 +319,9 @@ export default function App() {
         <div ref={pageContentRef} className={page === 'research' ? 'page-content page-content--workspace' : 'page-content'}>
         {storeError && <div className="error" role="alert">{storeError}{!ready && <button onClick={() => setStoreRetry(n => n + 1)}>重新加载</button>}</div>}
         {!ready && !storeError && <div className="data-note" role="status">正在读取本地自选与设置…</div>}
-        {page === 'watch' && ready && <div className="page-panel watch-page">
-          {workspace.watchlist.length ? <WatchQuotes items={workspace.watchlist} state={watchQuotes} onSelect={openResearch} onUpdate={updateWatch} compare={compare} onCompare={setCompare} onRefresh={() => { setWatchRefresh(n => n + 1); watchQuotes.reload() }} refreshDisabled={!ready || saving} />
-            : <div className="empty-state"><span>暂无自选证券。在研究页搜索并选中证券后，点击“加入自选”。</span><button className="primary-button" onClick={() => setPage('research')}>去研究页搜索</button></div>}
+        {page === 'watch' && ready && <div className="watch-page">
+          {workspace.watchlist.length ? <WatchQuotes items={workspace.watchlist} state={watchQuotes} onSelect={openResearch} onGoResearch={() => setPage('research')} onUpdate={updateWatch} compare={compare} onCompare={setCompare} onRefresh={() => { setWatchRefresh(n => n + 1); watchQuotes.reload() }} refreshDisabled={!ready || saving} />
+            : <div className="page-panel empty-state"><span>暂无自选证券。在研究页搜索并选中证券后，点击“加入自选”。</span><button className="primary-button" onClick={() => setPage('research')}>去研究页搜索</button></div>}
         </div>}
         {page === 'research' && <div className="workspace-grid">
           <section className="security-browser" aria-label="证券列表">
@@ -332,8 +337,23 @@ export default function App() {
           </section>
           <section className="research-workspace" aria-label="个股研究">
             {selected ? <>
-              <header className="security-header"><div><h2>{selected.name}<span>{selected.ex_code}</span></h2></div><button className={watched ? 'watch-button is-watched' : 'watch-button'} aria-pressed={watched} aria-label={watched ? `将${selected.name}移出自选` : `将${selected.name}加入自选`} title={watched ? '点击移出自选' : '点击加入自选'} disabled={!ready || saving} onClick={toggleWatch}><Star size={15} fill={watched ? 'currentColor' : 'none'} aria-hidden="true" />{saving ? '保存中…' : watched ? '已加入自选' : '加入自选'}</button></header>
-              <div className="research-tabs" role="tablist" aria-label="个股研究栏目">{tabs.map((item, index) => <button key={item.id} id={`tab-${item.id}`} role="tab" aria-controls="research-panel" aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} onKeyDown={e => tabKey(e, index)} onClick={() => setTab(item.id)}>{item.title}</button>)}</div>
+              <div className="security-head-wrap">
+                <header className="security-header">
+                  <div className="security-header-id">
+                    <h2>{selected.name}</h2>
+                    <span className="security-code-badge mono">{selected.ex_code}</span>
+                    {securityMarketLabel(selected) && <span className="security-market-badge">{securityMarketLabel(selected)}</span>}
+                  </div>
+                  <div className="security-header-actions">
+                    <button type="button" className="secondary-button security-ask-button" onClick={askCurrentSecurity}>
+                      <MessageSquareText size={14} aria-hidden="true" />
+                      向 AI 提问此股
+                    </button>
+                    <button type="button" className={watched ? 'watch-button is-watched' : 'watch-button'} aria-pressed={watched} aria-label={watched ? `将${selected.name}移出自选` : `将${selected.name}加入自选`} title={watched ? '点击移出自选' : '点击加入自选'} disabled={!ready || saving} onClick={toggleWatch}><Star size={14} fill={watched ? 'currentColor' : 'none'} aria-hidden="true" />{saving ? '保存中…' : watched ? '已加入自选' : '加入自选'}</button>
+                  </div>
+                </header>
+                <div className="research-tabs" role="tablist" aria-label="个股研究栏目">{tabs.map((item, index) => <button key={item.id} id={`tab-${item.id}`} role="tab" aria-controls="research-panel" aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} onKeyDown={e => tabKey(e, index)} onClick={() => setTab(item.id)}>{item.title}</button>)}</div>
+              </div>
               <div className="research-panel" role="tabpanel" id="research-panel" aria-labelledby={`tab-${tab}`} key={`${selected.ex_code}-${tab}`}>
                 <ErrorBoundary>{tab === 'overview' ? <Overview security={selected} interval={workspace.settings.refresh_seconds} />
                   : tab === 'technical' ? <Strategy code={selected.ex_code} />
@@ -360,7 +380,7 @@ export default function App() {
             </> : <div className="welcome-state"><div className="welcome-symbol" aria-hidden="true">↗</div><h2>从一只证券开始研究</h2><p>搜索证券，或从自选列表中选择。<br />行情、公司资料、财报与公告都在这里。</p><div className="welcome-examples">试试 <button onClick={() => void onSearch('招商银行')}>招商银行</button><button onClick={() => void onSearch('腾讯控股')}>腾讯控股</button><button onClick={() => void onSearch('AAPL')}>AAPL</button></div></div>}
           </section>
         </div>}
-        {askOpened && <div hidden={page !== 'ask'}><ErrorBoundary><AIChat security={selected} active={page === 'ask'} /></ErrorBoundary></div>}
+        {askOpened && <div hidden={page !== 'ask'}><ErrorBoundary><AIChat security={selected} active={page === 'ask'} contextPulse={askContextPulse} /></ErrorBoundary></div>}
         <ErrorBoundary key={page}>
         {page === 'macro' && <Macro />}
         {page === 'fx' && <Fx />}

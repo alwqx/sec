@@ -222,7 +222,7 @@ export default function WatchLogicPanel({ item, allTags, onUpdate, onOpenResearc
 
   const groups = useMemo(() => groupChecklistByCategory(view?.items ?? []), [view])
 
-  return <section className="watch-logic-panel" aria-label={`${item.name} 投资逻辑与检查清单`}>
+  return <section className="watch-logic-panel card" aria-label={`${item.name} 投资逻辑与检查清单`}>
     <div className="watch-logic-header">
       <div>
         <h3>{item.name} <span>{item.ex_code}</span></h3>

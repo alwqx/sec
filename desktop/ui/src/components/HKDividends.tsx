@@ -20,11 +20,11 @@ export default function HKDividends({ code }: { code: string }) {
   return <section className="research-section">
     <ResourceState {...resource} retry={resource.reload} />
     {rows && (rows.length === 0 ? <div className="empty-state">东方财富没有这只港股的分配记录，可能不派息。</div> : <div className="table-scroll"><table className="data-table">
-      <thead><tr><th>公告日期</th><th>财年</th><th>类型</th><th>每股派息</th><th>折合港币</th><th>除净日</th><th>派息日</th></tr></thead>
+      <thead><tr><th>公告日期</th><th>财年</th><th>类型</th><th>每股派息</th><th className="num-col">折合港币</th><th>除净日</th><th>派息日</th></tr></thead>
       <tbody>{rows.map((d, i) => <tr key={`${d.notice_date}-${d.type}-${i}`}>
-        <th scope="row">{d.notice_date}</th><td>{d.fiscal_year}</td><td>{d.type}</td><td>{perShare(d)}</td>
-        <td>{d.hkd_amount === null ? '—' : (d.hkd_estimated ? '≈' : '') + amount(d.hkd_amount)}</td>
-        <td>{d.ex_date || '—'}</td><td>{d.pay_date || '—'}</td>
+        <th scope="row" className="mono">{d.notice_date}</th><td className="mono">{d.fiscal_year}</td><td>{d.type}</td><td>{perShare(d)}</td>
+        <td className="num-col">{d.hkd_amount === null ? '—' : (d.hkd_estimated ? '≈' : '') + amount(d.hkd_amount)}</td>
+        <td className="mono">{d.ex_date || '—'}</td><td className="mono">{d.pay_date || '—'}</td>
       </tr>)}</tbody>
     </table></div>)}
     <p className="data-note">东方财富港股分红派息，未派发的期间不列出。每股派息按公司宣派的币种列出；≈ 表示东方财富按汇率折算的港币金额，不是公司公告的派息汇率。财年按财年结束的年份标注。</p>

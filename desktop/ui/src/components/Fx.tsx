@@ -46,8 +46,8 @@ function Notes({ notes }: { notes?: string[] }) {
 
 function Inputs({ inputs }: { inputs?: FxObservation[] | null }) {
   if (!inputs?.length) return null
-  return <div className="table-scroll"><table className="data-table"><thead><tr><th>输入</th><th>数值</th><th>观测时间</th><th>说明</th></tr></thead>
-    <tbody>{inputs.map(item => <tr key={item.pair}><td>{item.pair}</td><td>{rate(item.value)}</td><td>{timeText(item.observed_at ?? item.date)}</td><td>{item.note ?? ''}</td></tr>)}</tbody></table></div>
+  return <div className="table-scroll"><table className="data-table"><thead><tr><th>输入</th><th className="num-col">数值</th><th>观测时间</th><th>说明</th></tr></thead>
+    <tbody>{inputs.map(item => <tr key={item.pair}><td className="mono">{item.pair}</td><td className="num-col">{rate(item.value)}</td><td className="mono">{timeText(item.observed_at ?? item.date)}</td><td>{item.note ?? ''}</td></tr>)}</tbody></table></div>
 }
 
 // 报价只有最新一笔：逐行显示，同时保留观测时间和未计算的原因。
@@ -56,8 +56,8 @@ function SnapshotTable({ data }: { data: FxDataset }) {
   const derived = rows.some(item => item.is_derived)
   return <section className="page-panel" aria-label="最新报价">
     <div className="section-caption"><span>{data.provider} · {priceTypes[data.price_type] ?? data.price_type}</span><span>时区 {data.timezone}</span></div>
-    {rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>货币对</th><th>数值</th>{derived ? <th>公式</th> : <><th>买入</th><th>卖出</th><th>开盘</th><th>最高</th><th>最低</th></>}<th>观测时间</th><th>说明</th></tr></thead>
-      <tbody>{rows.map(item => <tr key={item.pair}><td>{item.pair}</td><td>{rate(item.value)}</td>{derived ? <td>{item.formula}</td> : <><td>{rate(item.bid)}</td><td>{rate(item.ask)}</td><td>{rate(item.open)}</td><td>{rate(item.high)}</td><td>{rate(item.low)}</td></>}<td>{timeText(item.observed_at ?? item.alignment?.time_end ?? item.date)}</td><td>{item.note ?? ''}</td></tr>)}</tbody></table></div>
+    {rows.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>货币对</th><th className="num-col">数值</th>{derived ? <th>公式</th> : <><th className="num-col">买入</th><th className="num-col">卖出</th><th className="num-col">开盘</th><th className="num-col">最高</th><th className="num-col">最低</th></>}<th>观测时间</th><th>说明</th></tr></thead>
+      <tbody>{rows.map(item => <tr key={item.pair}><td className="mono cell-strong">{item.pair}</td><td className="num-col cell-strong">{rate(item.value)}</td>{derived ? <td>{item.formula}</td> : <><td className="num-col">{rate(item.bid)}</td><td className="num-col">{rate(item.ask)}</td><td className="num-col">{rate(item.open)}</td><td className="num-col">{rate(item.high)}</td><td className="num-col">{rate(item.low)}</td></>}<td className="mono">{timeText(item.observed_at ?? item.alignment?.time_end ?? item.date)}</td><td>{item.note ?? ''}</td></tr>)}</tbody></table></div>
       : <div className="empty-state">暂无报价</div>}
     {rows.flatMap(item => item.inputs?.length ? [<div key={item.pair} className="fx-inputs"><div className="section-caption"><span>{item.pair} 的输入 · {alignmentLabels[item.alignment?.status ?? ''] ?? item.alignment?.status}</span></div><Inputs inputs={item.inputs} /></div>] : [])}
     <Notes notes={data.notes} />
@@ -84,8 +84,8 @@ function DailySeries({ data, pair, onPair }: { data: FxDataset; pair: string; on
     {pairs.length > 1 && <div className="segmented" role="group" aria-label="货币对">{pairs.map(item => <button key={item} aria-pressed={item === selected} onClick={() => { onPair(item); setPage(1) }}>{item}</button>)}</div>}
     {derived && rows[0].formula && <p className="data-note">公式：{rows[0].formula}</p>}
     <BondChart key={selected} title={`${selected} · ${priceTypes[data.price_type] ?? data.price_type}`} points={rows.map(item => ({ label: item.date, value: item.value }))} format={rate} tick={value => value.toFixed(4)} minPadding={0} emptyText="此区间暂无可用数据" valueLabel="单位为每 1 单位基础货币兑换的计价货币" axisLabel="日期" />
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>日期</th><th>数值</th>{hasBar && <><th>开盘</th><th>最高</th><th>最低</th></>}{derived && <th>输入</th>}<th>说明</th></tr></thead>
-      <tbody>{shown.map(item => <tr key={item.date}><td>{item.date}</td><td>{rate(item.value)}</td>{hasBar && <><td>{rate(item.open)}</td><td>{rate(item.high)}</td><td>{rate(item.low)}</td></>}{derived && <td>{item.inputs?.map(input => `${input.pair} ${rate(input.value)}`).join(' · ')}</td>}<td>{item.note ?? ''}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>日期</th><th className="num-col">数值</th>{hasBar && <><th className="num-col">开盘</th><th className="num-col">最高</th><th className="num-col">最低</th></>}{derived && <th>输入</th>}<th>说明</th></tr></thead>
+      <tbody>{shown.map(item => <tr key={item.date}><td className="mono">{item.date}</td><td className="num-col">{rate(item.value)}</td>{hasBar && <><td className="num-col">{rate(item.open)}</td><td className="num-col">{rate(item.high)}</td><td className="num-col">{rate(item.low)}</td></>}{derived && <td>{item.inputs?.map(input => `${input.pair} ${rate(input.value)}`).join(' · ')}</td>}<td>{item.note ?? ''}</td></tr>)}</tbody></table></div>
     <Pagination page={page} total={rows.length} hasMore={page * pageSize < rows.length} loading={false} onPage={setPage} />
     {source && <p className="data-note">来源：{source}</p>}
     <Notes notes={data.notes} />
@@ -95,7 +95,7 @@ function DailySeries({ data, pair, onPair }: { data: FxDataset; pair: string; on
 function SpreadCard({ data }: { data: FxSpread }) {
   return <section className="page-panel" aria-label="在岸离岸价差">
     <div className="section-caption"><span>{data.formula}（推导值）</span><span>{alignmentLabels[data.alignment.status] ?? data.alignment.status}</span></div>
-    {data.difference_rmb_per_usd === null && <div className="error" role="alert">未计算：{data.alignment.note ?? data.alignment.status}</div>}
+    {data.difference_rmb_per_usd === null && <div className="warning-notice" role="note">未计算：{data.alignment.note ?? data.alignment.status}</div>}
     <dl className="quote-grid">
       <div><dt>绝对价差（元/美元）</dt><dd>{number(data.difference_rmb_per_usd, 6)}</dd></div>
       <div><dt>点差（1点=0.0001）</dt><dd>{number(data.pips, 2)}</dd></div>

@@ -48,7 +48,7 @@ export default function BondChart({ points, title, curve = false, format = perce
   return <div className="history-chart bond-chart" ref={container}>
     <div className="section-caption"><span>{title}</span><span>{point.label} · {point.value === null ? '—' : format(point.value)}</span></div>
     <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} role="img" tabIndex={0} aria-label={`${title}，${valueLabel}；左右方向键选择${curve ? '期限' : '日期'}`} onPointerMove={selectPointer} onPointerDown={selectPointer} onPointerLeave={() => setSelected(null)} onKeyDown={selectKey}>
-      {[0, .5, 1].map(t => { const value = low + (high - low) * t; return <g key={t}><line className="chart-grid" x1={left} x2={right} y1={y(value)} y2={y(value)} /><text x={left - 8} y={y(value) + 4} textAnchor="end">{tick(value)}</text></g> })}
+      {[0, .5, 1].map(t => { const value = low + (high - low) * t; return <g key={t}><line className="chart-grid chart-grid--dashed" x1={left} x2={right} y1={y(value)} y2={y(value)} /><text x={left - 8} y={y(value) + 4} textAnchor="end">{tick(value)}</text></g> })}
       <path className="bond-line" d={path} />
       {points.length < 40 && points.map((point, i) => point.value === null ? null : <circle key={i} className="bond-point" cx={x(i)} cy={y(point.value)} r="2.5" />)}
       {selected !== null && <line className="chart-grid" x1={x(current)} x2={x(current)} y1={top} y2={bottom} strokeDasharray="3 4" />}

@@ -72,14 +72,14 @@ function StrategyChart({ data, name }: { data: StrategyResult; name: string }) {
     <div className="candle-detail"><time>{data.dates[current]}</time><span>收盘 {data.closes[current].toFixed(2)}</span>
       {data.series.map(item => <span key={item.label}>{item.label} {item.values[current]?.toFixed(2) ?? '—'}</span>)}</div>
     <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} role="img" tabIndex={0} aria-label={`${name} 技术分析，${count} 根 K 线；左右方向键选择交易日`} onKeyDown={selectKey} onPointerMove={selectPointer} onPointerDown={selectPointer} onPointerLeave={() => setSelected(null)}>
-      {[0, .5, 1].map(t => { const value = price.low + (price.high - price.low) * t; return <g key={t}><line className="chart-grid" x1={left} x2={right} y1={price.y(value)} y2={price.y(value)} /><text x={left - 8} y={price.y(value) + 4} textAnchor="end">{value.toFixed(2)}</text></g> })}
+      {[0, .5, 1].map(t => { const value = price.low + (price.high - price.low) * t; return <g key={t}><line className="chart-grid chart-grid--dashed" x1={left} x2={right} y1={price.y(value)} y2={price.y(value)} /><text x={left - 8} y={price.y(value) + 4} textAnchor="end">{value.toFixed(2)}</text></g> })}
       <path className="strategy-close" d={path(data.closes, price.y)} />
       {priceSeries.map((item, index) => <path key={item.label} className={`strategy-line ${lineClasses[index % 3]}`} d={path(item.values, price.y)} />)}
       {data.signals.map(signal => { const index = dateIndex.get(signal.date); if (index === undefined) return null; const px = x(index), py = price.y(signal.price); return signal.type === 'buy'
         ? <path key={signal.date} className="strategy-buy" d={`M${px},${py + 6} l-5,8 h10 z`}><title>{signal.date} 买入信号：{signal.reason}</title></path>
         : <path key={signal.date} className="strategy-sell" d={`M${px},${py - 6} l-5,-8 h10 z`}><title>{signal.date} 卖出信号：{signal.reason}</title></path> })}
       {indicator && <>
-        {[0, .5, 1].map(t => { const value = indicator.low + (indicator.high - indicator.low) * t; return <g key={t}><line className="chart-grid" x1={left} x2={right} y1={indicator.y(value)} y2={indicator.y(value)} /><text x={left - 8} y={indicator.y(value) + 4} textAnchor="end">{value.toFixed(2)}</text></g> })}
+        {[0, .5, 1].map(t => { const value = indicator.low + (indicator.high - indicator.low) * t; return <g key={t}><line className="chart-grid chart-grid--dashed" x1={left} x2={right} y1={indicator.y(value)} y2={indicator.y(value)} /><text x={left - 8} y={indicator.y(value) + 4} textAnchor="end">{value.toFixed(2)}</text></g> })}
         {data.levels?.map(level => <line key={level} className="strategy-level" x1={left} x2={right} y1={indicator.y(level)} y2={indicator.y(level)} />)}
         {indicatorSeries.filter(item => item.style === 'bar').flatMap(item => item.values.map((value, index) => value === null ? null : <rect key={`${item.label}-${index}`} className={value >= 0 ? 'strategy-bar-up' : 'strategy-bar-down'} x={x(index) - barWidth / 2} width={barWidth} y={Math.min(indicator.y(value), indicator.y(0))} height={Math.abs(indicator.y(value) - indicator.y(0))} />))}
         {indicatorSeries.filter(item => item.style === 'line').map((item, index) => <path key={item.label} className={`strategy-line ${lineClasses[index % 3]}`} d={path(item.values, indicator.y)} />)}
@@ -126,22 +126,26 @@ function LoadedStrategy({ code }: { code: string }) {
   const submit = (event: FormEvent) => { event.preventDefault(); setParams({ ...draft }) }
   const buys = signals.filter(item => item.type === 'buy').length
   return <div className="strategy-page">
-    <div className="section-toolbar"><div className="segmented" role="group" aria-label="策略">{(Object.keys(kinds) as Kind[]).map(item => <button key={item} aria-pressed={kind === item} onClick={() => changeKind(item)}>{kinds[item].title}</button>)}</div>
-      <div className="segmented" role="group" aria-label="K 线周期">{(Object.keys(frequencies) as Frequency[]).map(item => <button key={item} aria-pressed={freq === item} onClick={() => changeFreq(item)}>{frequencies[item].title}</button>)}</div>
-      <label>复权<select aria-label="复权方式" value={fq} onChange={event => setFq(event.target.value as keyof typeof adjustments)}>{Object.entries(adjustments).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label></div>
-    <form className="section-toolbar strategy-form" onSubmit={submit}>
-      {kinds[kind].params.map(([name, label]) => <label key={name}>{label}<input aria-label={label} inputMode="decimal" value={draft[name] ?? ''} onChange={event => setDraft({ ...draft, [name]: event.target.value })} /></label>)}
-      <button type="submit">应用</button>
-      <div className="history-shortcuts">{frequencies[freq].ranges.map(months => <button key={months} type="button" onClick={() => setRange({ begin: monthsAgo(months), end: marketToday() })}>{rangeLabel(months)}</button>)}</div>
-    </form>
-    <p className="data-note">{range.begin} 至 {range.end} · {frequencies[freq].title} · {adjustments[fq]} · {kinds[kind].rule}</p>
-    <ResourceState {...resource} retry={resource.reload} />
-    {data?.source_note && <p className="data-note">{data.source_note}</p>}
-    {data && (data.insufficient ? <div className="empty-state">数据不足：至少需要 {data.required} 根 K 线。</div> : data.dates.length === 0 ? <div className="empty-state">所选区间没有交易记录。</div> : <>
-      <StrategyChart key={`${kind}-${freq}-${data.dates.length}`} data={data} name={code} />
-      <div className="section-caption"><span>信号 {signals.length} 个（买入 {buys} · 卖出 {signals.length - buys}）</span></div>
-      {signals.length ? <div className="table-scroll strategy-signals"><table className="data-table"><thead><tr><th>日期</th><th>信号</th><th>收盘价</th><th>原因</th></tr></thead>
-        <tbody>{signals.map(item => <tr key={item.date}><td>{item.date}</td><td className={item.type === 'buy' ? 'up' : 'down'}>{item.type === 'buy' ? '买入' : '卖出'}</td><td>{item.price.toFixed(2)}</td><td>{item.reason}</td></tr>)}</tbody></table></div> : <div className="empty-state">所选区间没有触发信号。</div>}
+    <section className="research-card card" aria-label="策略参数">
+      <div className="section-toolbar"><div className="segmented" role="group" aria-label="策略">{(Object.keys(kinds) as Kind[]).map(item => <button key={item} aria-pressed={kind === item} onClick={() => changeKind(item)}>{kinds[item].title}</button>)}</div>
+        <div className="segmented" role="group" aria-label="K 线周期">{(Object.keys(frequencies) as Frequency[]).map(item => <button key={item} aria-pressed={freq === item} onClick={() => changeFreq(item)}>{frequencies[item].title}</button>)}</div>
+        <label>复权<select aria-label="复权方式" value={fq} onChange={event => setFq(event.target.value as keyof typeof adjustments)}>{Object.entries(adjustments).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label></div>
+      <form className="section-toolbar strategy-form" onSubmit={submit}>
+        {kinds[kind].params.map(([name, label]) => <label key={name}>{label}<input aria-label={label} inputMode="decimal" value={draft[name] ?? ''} onChange={event => setDraft({ ...draft, [name]: event.target.value })} /></label>)}
+        <button type="submit" className="primary-button">应用</button>
+        <div className="history-shortcuts">{frequencies[freq].ranges.map(months => <button key={months} type="button" onClick={() => setRange({ begin: monthsAgo(months), end: marketToday() })}>{rangeLabel(months)}</button>)}</div>
+      </form>
+      <p className="data-note">{range.begin} 至 {range.end} · {frequencies[freq].title} · {adjustments[fq]} · {kinds[kind].rule}</p>
+      <ResourceState {...resource} retry={resource.reload} />
+      {data?.source_note && <p className="data-note">{data.source_note}</p>}
+    </section>
+    {data && (data.insufficient ? <div className="research-card card empty-state">数据不足：至少需要 {data.required} 根 K 线。</div> : data.dates.length === 0 ? <div className="research-card card empty-state">所选区间没有交易记录。</div> : <>
+      <section className="research-card card" aria-label="策略走势与信号">
+        <StrategyChart key={`${kind}-${freq}-${data.dates.length}`} data={data} name={code} />
+        <div className="section-caption"><span>信号 {signals.length} 个（买入 {buys} · 卖出 {signals.length - buys}）</span></div>
+        {signals.length ? <div className="table-scroll strategy-signals"><table className="data-table"><thead><tr><th>日期</th><th>信号</th><th className="num-col">收盘价</th><th>原因</th></tr></thead>
+          <tbody>{signals.map(item => <tr key={item.date}><td className="mono">{item.date}</td><td className={item.type === 'buy' ? 'up' : 'down'}>{item.type === 'buy' ? '买入' : '卖出'}</td><td className="num-col">{item.price.toFixed(2)}</td><td>{item.reason}</td></tr>)}</tbody></table></div> : <div className="empty-state">所选区间没有触发信号。</div>}
+      </section>
       <Backtest result={data.backtest} note={data.backtest_note} draft={backtestDraft} setDraft={setBacktestDraft} apply={() => setBacktestParams({ ...backtestDraft })} />
     </>)}
     <p className="data-note">信号由规则机械生成，信号表未计入交易成本，交易成本和成交规则见上方回测。默认前复权，避免除权缺口产生假信号；可选等比前复权，涨跌幅和回撤不受分红拆股影响，更适合长区间回测（港股 ETF、指数等没有复权因子时不可用）。命令行 sec strategy 默认使用不复权价格，加 --backtest 时使用等比前复权，选等比前复权时结果和这里一致。</p>

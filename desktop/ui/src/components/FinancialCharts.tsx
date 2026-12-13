@@ -155,7 +155,7 @@ function PeriodChart({ title, labels, data, kind, format, tick, note }: { title:
     <div className="section-caption"><h4>{title}</h4></div>
     {present.length > 1 && <div className="chart-legend">{present.map(item => <span key={item.label}>{kind === 'lines' ? <b style={{ background: series(data.indexOf(item)) }} /> : <i style={{ background: series(data.indexOf(item)) }} />}{item.label}</span>)}</div>}
     <svg width={width} height={height} role="img" tabIndex={0} aria-label={`${title}，左右方向键切换报告期`} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setIndex(null)} onKeyDown={key} onBlur={() => setIndex(null)}>
-      {ticks.map(value => <g key={value}><line className={value === 0 ? 'chart-axis' : 'chart-grid'} x1={left} x2={right} y1={sy(value)} y2={sy(value)} /><text x={left - 6} y={sy(value) + 4} textAnchor="end">{tick(value)}</text></g>)}
+      {ticks.map(value => <g key={value}><line className={value === 0 ? 'chart-axis' : 'chart-grid chart-grid--dashed'} x1={left} x2={right} y1={sy(value)} y2={sy(value)} /><text x={left - 6} y={sy(value) + 4} textAnchor="end">{tick(value)}</text></g>)}
       {index !== null && <rect className="chart-hover-band" x={left + band * index} y={top} width={band} height={bottom - top} />}
       {kind === 'columns' && present.map((item, s) => item.values.map((value, i) => value === null ? null :
         <path key={`${s}-${i}`} d={barPath(cx(i) - present.length * (barW + 2) / 2 + s * (barW + 2) + 1, sy(0), sy(value), barW)} fill={series(data.indexOf(item))} />))}
@@ -197,7 +197,7 @@ function assetSeries(periods: FinancialPeriod[]): Series[] {
 }
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
-  return <section className="financial-chart-section" aria-label={title}><div className="section-caption"><h3>{title}</h3>{aside && <span>{aside}</span>}</div>{children}</section>
+  return <section className="financial-chart-section research-card card" aria-label={title}><div className="section-caption"><h3>{title}</h3>{aside && <span>{aside}</span>}</div>{children}</section>
 }
 
 const typeNotes: Record<ChartData['company_type'], string> = {

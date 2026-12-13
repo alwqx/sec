@@ -36,7 +36,7 @@ export default function WatchShares({ item, onUpdate }: {
 
   if (!editing) {
     return <button type="button" className="watch-shares-btn" onClick={start} aria-label={`编辑 ${item.name} 的持仓股数`} title="编辑持仓股数（留空表示只观察）">
-      {item.shares !== undefined ? formatShares(item.shares) : <span className="data-note">未持有</span>}
+      {item.shares !== undefined ? <span className="mono">{formatShares(item.shares)}</span> : <span className="data-note">只观察</span>}
       <Pencil size={12} aria-hidden="true" />
     </button>
   }
