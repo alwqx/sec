@@ -2,6 +2,7 @@ package pbc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -11,14 +12,17 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
+// LoansEarliestMonth 是人民币贷款结构查询支持的最早所属月份。
+const LoansEarliestMonth = "202001"
+
 type LoanRequest struct{ Begin, End string }
 
 func (r LoanRequest) Validate() error {
 	if err := FinancingRequest(r).Validate(); err != nil {
 		return err
 	}
-	if r.Begin < "202001" {
-		return fmt.Errorf("人民币贷款结构查询支持自 202001 起")
+	if r.Begin < LoansEarliestMonth {
+		return fmt.Errorf("人民币贷款结构查询支持自 %s 起", LoansEarliestMonth)
 	}
 	return nil
 }
@@ -86,7 +90,7 @@ func (c *Client) loanTableURL(ctx context.Context, year int, root *goquery.Docum
 		}
 	})
 	if category == "" {
-		return "", fmt.Errorf("%d 年目录缺少金融机构信贷收支统计", year)
+		return "", missingDirectoryEntryError{msg: fmt.Sprintf("%d 年目录缺少金融机构信贷收支统计", year)}
 	}
 	doc, _, err = c.get(ctx, category)
 	if err != nil {
@@ -125,9 +129,23 @@ func (c *Client) loanTableURL(ctx context.Context, year int, root *goquery.Docum
 		return "", linkErr
 	}
 	if result == "" {
-		return "", fmt.Errorf("%d 年目录缺少金融机构人民币信贷收支 HTML 表", year)
+		return "", missingDirectoryEntryError{msg: fmt.Sprintf("%d 年目录缺少金融机构人民币信贷收支 HTML 表", year)}
 	}
 	return result, nil
+}
+
+func isMissingDirectoryEntry(err error) bool {
+	var target missingDirectoryEntryError
+	return errors.As(err, &target)
+}
+
+func hasAnyLoanBalance(values map[string]*float64) bool {
+	for _, component := range loanComponents {
+		if values[component.key] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 type loanBalances struct {
@@ -225,6 +243,82 @@ func parseLoanBalances(doc *goquery.Document, year int) (loanBalances, error) {
 		}
 	}
 	return result, nil
+}
+
+// RMBLoanBalances 仅读取年度《金融机构人民币信贷收支表》精确余额，不抓取逐期金融统计数据报告。
+// 年初人民银行尚未在统计数据目录挂出当年页面或当年信贷收支表时（且上一年目录链接正常存在），
+// 当年视为尚未发布并跳过，历史年份缺失或页面结构异常仍直接报错。
+func (c *Client) RMBLoanBalances(ctx context.Context, req LoanRequest) ([]LoanObservation, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	root, _, err := c.get(ctx, c.origin+statisticsPath)
+	if err != nil {
+		return nil, err
+	}
+	currentYear := c.currentTime().In(time.FixedZone("CST", 8*3600)).Year()
+	first, _ := strconv.Atoi(req.Begin[:4])
+	last, _ := strconv.Atoi(req.End[:4])
+	var items []LoanObservation
+	for year := first; year <= last; year++ {
+		address, err := c.loanTableURL(ctx, year, root)
+		if err != nil {
+			if year >= currentYear && isMissingDirectoryEntry(err) {
+				if _, prevErr := c.link(root, c.origin+statisticsPath, strconv.Itoa(year-1)+"年统计数据"); prevErr == nil {
+					continue
+				}
+			}
+			return nil, err
+		}
+		var balances loanBalances
+		doc, fetched, err := c.getValidated(ctx, address, func(doc *goquery.Document) error {
+			var parseErr error
+			balances, parseErr = parseLoanBalances(doc, year)
+			return parseErr
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%d 年贷款表: %w", year, err)
+		}
+		if balances.Values == nil {
+			balances, err = parseLoanBalances(doc, year)
+			if err != nil {
+				return nil, fmt.Errorf("%d 年贷款表: %w", year, err)
+			}
+		}
+		var periods []string
+		for period := range balances.Values {
+			if period >= req.Begin && period <= req.End {
+				periods = append(periods, period)
+			}
+		}
+		sort.Strings(periods)
+		for _, period := range periods {
+			values := balances.Values[period]
+			if !hasAnyLoanBalance(values) {
+				continue
+			}
+			item := LoanObservation{
+				Region:           "CN",
+				Period:           period,
+				YTDPeriod:        period[:4] + "01-" + period,
+				Balance:          values["total"],
+				Unit:             "亿元",
+				BalanceSource:    address,
+				BalanceFetchedAt: fetched,
+				BalanceNotes:     balances.Notes,
+			}
+			for _, component := range loanComponents[1:] {
+				item.Components = append(item.Components, LoanComponent{
+					Key:               component.key,
+					Name:              component.name,
+					Balance:           values[component.key],
+					MonthlyFlowMethod: "unavailable",
+				})
+			}
+			items = append(items, item)
+		}
+	}
+	return items, nil
 }
 
 // RMBLoans 精确余额来自年度表，官方同比和新增额来自金融统计数据报告。

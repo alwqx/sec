@@ -28,6 +28,14 @@ type Client struct {
 	CacheDir string
 	Refresh  bool
 	origin   string
+	now      func() time.Time
+}
+
+func (c *Client) currentTime() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 func NewClient(cacheDir string) *Client {
@@ -159,6 +167,10 @@ func compact(s string) string {
 	return string(result)
 }
 
+type missingDirectoryEntryError struct{ msg string }
+
+func (e missingDirectoryEntryError) Error() string { return e.msg }
+
 func (c *Client) link(doc *goquery.Document, base, text string) (string, error) {
 	result := ""
 	var resultErr error
@@ -182,7 +194,7 @@ func (c *Client) link(doc *goquery.Document, base, text string) (string, error) 
 		return "", resultErr
 	}
 	if result == "" {
-		return "", fmt.Errorf("人民银行目录缺少 %s", text)
+		return "", missingDirectoryEntryError{msg: fmt.Sprintf("人民银行目录缺少 %s", text)}
 	}
 	return result, nil
 }

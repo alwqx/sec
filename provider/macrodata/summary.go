@@ -173,7 +173,7 @@ func (d *Dataset) summarizeSeries(s Series, obs []Observation) SeriesSummary {
 	for _, o := range obs {
 		c.byKey[o.Period] = append(c.byKey[o.Period], o)
 	}
-	if policy, ok := seriesStalenessPolicy(d.Region, s); ok && strings.EqualFold(d.Region, "CN") && s.Frequency == "monthly" {
+	if policy, ok := d.seriesStalenessPolicy(s); ok && strings.EqualFold(d.Region, "CN") && s.Frequency == "monthly" {
 		c.skipJan = policy.SkipCNJanSingle
 	}
 	fail := func(reason string) {

@@ -105,6 +105,7 @@ type Series struct {
 }
 
 type Base struct {
+	SeriesID    string   `json:"series_id,omitempty"`
 	Period      string   `json:"period"`
 	Value       *float64 `json:"value"`
 	RawValue    *string  `json:"raw_value"`

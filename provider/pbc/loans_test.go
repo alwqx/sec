@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/require"
@@ -223,4 +224,83 @@ func TestLoanReportPagination(t *testing.T) {
 	require.Contains(t, money[0].Note, "目录未检索到")
 	require.Equal(t, "revised-2025", money[1].M1Definition)
 	require.Equal(t, 3596300.0, *money[1].M2Balance)
+}
+
+func TestRMBLoanBalances(t *testing.T) {
+	files := map[string]string{
+		statisticsPath:   `<a href="/year2026.html">2026年统计数据</a>`,
+		"/year2026.html": `<a href="/credit.html">金融机构信贷收支统计 Sources and Uses</a>`,
+		"/credit.html":   `<table><tr><td>金融机构人民币信贷收支表<br>RMB</td><td><a href="/loans.htm">htm</a></td></tr><tr><td>存款类金融机构人民币信贷收支表</td><td><a href="/wrong.htm">htm</a></td></tr></table>`,
+		"/loans.htm":     sample(t, "loans-2026"),
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path == financialReportsPath {
+			t.Fatalf("RMBLoanBalances 不应请求金融统计报告列表: %s", r.URL.Path)
+		}
+		if body, ok := files[r.URL.Path]; ok {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, body)
+		} else {
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(t.TempDir())
+	client.origin = server.URL
+	req := LoanRequest{"202609", "202610"}
+	items, err := client.RMBLoanBalances(context.Background(), req)
+	require.NoError(t, err)
+	require.Len(t, items, 1, "未发布的 202610 空模板列不应输出")
+	item := items[0]
+	require.Equal(t, "202609", item.Period)
+	require.Equal(t, 2834357.83, *item.Balance)
+	require.Nil(t, item.ReportedBalance)
+	require.Nil(t, item.YoY)
+	require.Empty(t, item.ReportSource)
+	require.Equal(t, server.URL+"/loans.htm", item.BalanceSource)
+	require.Len(t, item.Components, 7)
+	byKey := map[string]LoanComponent{}
+	for _, part := range item.Components {
+		byKey[part.Key] = part
+	}
+	require.Equal(t, 629811.86, *byKey["households-long"].Balance)
+	require.NotNil(t, byKey["enterprises-long"].Balance)
+	require.Equal(t, int32(4), calls.Load())
+
+	cached, err := client.RMBLoanBalances(context.Background(), req)
+	require.NoError(t, err)
+	require.Equal(t, item.Balance, cached[0].Balance)
+	require.Equal(t, int32(4), calls.Load())
+}
+
+func TestRMBLoanBalancesSkipsUnpublishedCurrentYear(t *testing.T) {
+	files := map[string]string{
+		statisticsPath:   `<a href="/year2026.html">2026年统计数据</a>`,
+		"/year2026.html": `<a href="/credit.html">金融机构信贷收支统计 Sources and Uses</a>`,
+		"/credit.html":   `<table><tr><td>金融机构人民币信贷收支表<br>RMB</td><td><a href="/loans.htm">htm</a></td></tr></table>`,
+		"/loans.htm":     sample(t, "loans-2026"),
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, ok := files[r.URL.Path]; ok {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, body)
+		} else {
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := NewClient("")
+	client.origin = server.URL
+	// 2027 年 2 月上旬：北京时间已进入 2027 年，目录有 2026 年表但尚无 2027 年统计数据页面。
+	client.now = func() time.Time { return time.Date(2027, 2, 5, 2, 0, 0, 0, time.UTC) }
+	items, err := client.RMBLoanBalances(context.Background(), LoanRequest{"202609", "202701"})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "202609", items[0].Period)
+
+	// 历史年份缺失（如 2025 年目录缺失）不能静默跳过，必须报错。
+	_, err = client.RMBLoanBalances(context.Background(), LoanRequest{"202509", "202609"})
+	require.ErrorContains(t, err, "人民银行目录缺少 2025年统计数据")
 }

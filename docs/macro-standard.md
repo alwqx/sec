@@ -98,7 +98,7 @@ sec macro us treasury --begin 20260901 --end 20260930 --standard-json
 
 ### 逐序列来源、发布机构与版权使用条件
 
-Desktop 宏观接口（`/api/v1/macro/data`）在返回前端前会删除体积较大的 `original` 字段；AI 工具 `get_macro_series` 也按筛选后的 `series` 输出精简视图。全部 66 个已迁移指标（29 个 `macro cn`、37 个 `macro us`）均在 `series` 层携带规范化的 `publisher`、`distributor`、`source_url` 与 `copyright`，不再依赖 `original` 或仅靠抓取 URL 域名做粗粒度推断：
+Desktop 宏观接口（`/api/v1/macro/data`）在返回前端前会删除体积较大的 `original` 字段；AI 工具 `get_macro_series` 也按筛选后的 `series` 输出精简视图。全部 67 个已迁移指标（30 个 `macro cn`、37 个 `macro us`）均在 `series` 层携带规范化的 `publisher`、`distributor`、`source_url` 与 `copyright`，不再依赖 `original` 或仅靠抓取 URL 域名做粗粒度推断：
 
 - **FRED 分发与上游编制机构分离**：所有经 FRED 抓取的美国序列均设 `distributor="圣路易斯联储 FRED"`，并在 `publisher` 与 `source_url` 中分别保留真实上游机构及官方说明页（BEA、U.S. Census Bureau、HUD、DOL/ETA、美联储委员会、美国财政部财政服务局、FHFA、NAR）。其中联邦政府及 FHFA 序列标注 `Public Domain: Citation Requested`；NAR 成屋销售（`us.housing.existing-sales.*`）保留专有版权声明 `Copyright, 2016, National Association of Realtors. FRED: Reprinted with permission. Copyrighted: Citation Required.`，衍生增速序列同样继承该声明。
 - **BLS、纽约联储与美联储／财政部直连条款**：BLS 直连序列（CPI、核心 CPI、非农、失业率、参与率、时薪、工时）按 BLS Public Data API 服务条款附带 `BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.` 声明；纽约联储 EFFR 保留 `© Federal Reserve Bank of New York. Content from the New York Fed subject to the Terms of Use at newyorkfed.org.`；美联储委员会目标利率、财政部 Fiscal Data（DTS 记账／现金与国债拍卖）及美债平价收益率曲线均为美国联邦政府公有领域数据（`Public Domain: Citation Requested`）。
@@ -113,6 +113,8 @@ CN 官方同比直接保留，不用展示余额重新计算。M1 在 2025 年 1
 铁路货运量 `cn.rail-freight.*` 与发电量 `cn.power-generation.*` 同样各有 `level`、`yoy_percent`（官方单月值）和 `ytd_level`、`ytd_yoy_percent`（官方年初累计值）四条序列，单位分别为 `tonnes_10000`（万吨）与 `kWh_100_million`（亿千瓦时），`price_basis="not_applicable"`、未季调。`definition` 分别为 `national-railway-freight`（全国铁路，不含公路、水运、民航）与 `industrial-above-designated-size`（规模以上工业发电量，不是全社会用电量）。1 月未单独发布时四项为 `missing` 并在 `note` 说明并入 2 月累计；2 月只有 1—2 月累计时单月值为 `missing`，累计观测的 `period_begin` 为当年 1 月。不插值，不用累计值拆分。
 
 全社会用电量 `cn.electricity-consumption.*` 来自国家能源局官网月度发布稿，默认输出 `level`、`yoy_percent`、`ytd_level`、`ytd_yoy_percent` 四条全口径总量序列（单位 `kWh_100_million` / `percent`，`price_basis="not_applicable"`、未季调、`publisher="国家能源局"`）；传 `--sectors` 时额外输出第一、第二、第三产业及城乡居民生活（`primary`、`secondary`、`tertiary`、`residential`）各四条序列。1 月不单独发布、2 月部分年份仅发布 1—2 月累计、12 月仅发布全年累计及栏目缺口月份均保留 `missing`（区分 `report_not_found` 与 `source_value_missing`），不拆分、不插值。
+
+克强指数 `sec macro cn keqiang` 导出四条 `percent` 序列：`cn.keqiang.medium_long_term_loans_yoy_percent`（住户中长期 + 企（事）业单位中长期贷款余额同比，`value_origin="derived"`，仅读人民银行年度信贷收支表余额、由本月与上年同月余额计算，不是人民银行公布的同比；`base` 为上年同月余额，`inputs` 为本月余额）、`cn.keqiang.electricity-consumption_yoy_percent`（默认，国家能源局全社会用电量单月同比）或 `--power-proxy generation` 时的 `cn.keqiang.power-generation_yoy_percent`（国家统计局规上工业发电量单月同比）、`cn.keqiang.rail_freight_yoy_percent`（国家统计局铁路货运量单月同比），以及合成值 `cn.keqiang.index_percent`（`measure="weighted_yoy_percent"`，`formula` 为 `0.40 * medium_long_term_loans_yoy + 0.25 * power_yoy + 0.35 * rail_freight_yoy`，`inputs` 依次为贷款、用电量、铁路货运量同比且每项带对应分项 `series_id`）。每条序列的 `methodology` 都写明权重是市场常用惯例（不是官方定义）及合成值 `inputs` 的分项顺序。分项缺失（1 月、1—2 月合并、全社会用电量 12 月只发布全年累计、缺上年同月贷款余额）时对应观测与合成值为 `missing`（合成值 `missing_reason="calculation_unavailable"`），`note` 列出缺失的分项，不插值、不用累计同比替代。过期策略按口径区分：默认全社会用电量口径下合成值在 12—2 月回退至上年 11 月，`--power-proxy generation` 时 12 月三项分项均有单月值，合成值仅保留 1 月合并豁免。合成值公布日不推定，标记为未知；最早可查询 202101（贷款结构表自 202001 起，需要上年同月余额）。
 
 房地产使用 `cn.property.<component>.<scope_version>.<measure>`，支持 `sales-area`、`sales-value`、`starts-area`。销售金额为亿元，面积为万平方米；销售序列按 provider 的2005年8月前、过渡月、后续范围版本拆开，房屋新开工采用自己的范围版本。原始定义、注释、目录与覆盖起点保留在 `original` 中。
 
@@ -560,7 +562,7 @@ sec macro compare --json
 
 ### 观测公布日
 
-`published_date` 是观测当前数值可被公众获得的日期（YYYY-MM-DD，发布机构所在时区）。它是跨资产按公布日对齐的前提，所以每条观测都带 `published_date_status`，说明日期从何而来；拿不到可靠日期时不估算，标记为未知并写明原因。全部 66 个目录指标在 `macrodata.CatalogPublicationPolicy` 中显式配置规则，缺规则时测试失败。
+`published_date` 是观测当前数值可被公众获得的日期（YYYY-MM-DD，发布机构所在时区）。它是跨资产按公布日对齐的前提，所以每条观测都带 `published_date_status`，说明日期从何而来；拿不到可靠日期时不估算，标记为未知并写明原因。全部 67 个目录指标在 `macrodata.CatalogPublicationPolicy` 中显式配置规则，缺规则时测试失败。
 
 | `published_date_status` | 含义 | `published_date` | `published_date_note` |
 | --- | --- | --- | --- |
@@ -627,10 +629,10 @@ sec macro compare --json
 
 `original` 是适配前的完整 provider JSON 结果，保留原统计注释、方法变化、基期和来源字段。它**不是上游 HTTP 原始响应**；原始 HTML/CSV 的缓存策略仍由 provider 管理。新增适配不会改写原 provider 结果。
 
-网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 66 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，人民银行住户存款官方同比只在季末月份公布、按季末后 60 天判断，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
+网络、解析、编码失败直接报错，不输出部分成功的数据集；状态字段不用于把请求失败伪装为数据缺失。`available` 表示该观测有数值，是否落后于常规发布节奏由序列与顶层的 `stale` 及 `expected_latest_period` 独立给出：系统按当前真实墙钟时间（`time.Now().UTC()`，而非缓存文件的历史 `fetched_at`）结合全部 67 个指标显式声明的频率与常规发布滞后窗口（含中国 1—2 月合并发布的 1 月单月豁免、美国续请失业金多滞后一周、BEA 第四季度企业利润随三月末第三次 GDP 估计发布，人民银行住户存款官方同比只在季末月份公布、按季末后 60 天判断，以及已封存历史序列与不定期政策调整事件豁免）计算预期最新所属期，仅在查询范围覆盖该预期所属期且最新可用观测早于它时标记 `stale=true`，因此即使命中较早缓存也不会掩盖过期状态。
 
 ## 覆盖与后续迁移
 
-全部 66 个宏观指标（29 个 `macro cn`、37 个 `macro us`）均已接入 `--standard-json`、本地缓存（`--refresh` / `--no-cache`）、目录 `EarliestBegin` 边界声明、数据过期判定（`stale`）及结构化统计断点标记（`base_period_note` / `breaks` / `break_note`），并在 Desktop 宏观页完整展示统计口径、过期提示与断点说明。TODO 中完整历史 `as_of` vintage 回测与中美跨国并排可比口径仍按计划保留在后续阶段推进。
+全部 67 个宏观指标（30 个 `macro cn`、37 个 `macro us`）均已接入 `--standard-json`、本地缓存（`--refresh` / `--no-cache`）、目录 `EarliestBegin` 边界声明、数据过期判定（`stale`）及结构化统计断点标记（`base_period_note` / `breaks` / `break_note`），并在 Desktop 宏观页完整展示统计口径、过期提示与断点说明。TODO 中完整历史 `as_of` vintage 回测与中美跨国并排可比口径仍按计划保留在后续阶段推进。
 
 测试覆盖真实离线样本、旧输出回归、官方值／计算值、M1口径边界、房地产范围变化、累计所属期、1—2月合并、零与缺失、严格基期、空结果、元数据空值、重复月份、非法范围、非有限值、上游错误、取消及输出写入失败。
