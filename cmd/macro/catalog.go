@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/alwqx/sec/keqiang"
 	"github.com/alwqx/sec/provider/cnexchange"
 	"github.com/alwqx/sec/provider/federalreserve"
 	"github.com/alwqx/sec/provider/fred"
@@ -77,6 +78,8 @@ var indicators = []Indicator{
 	{"cn", "power-generation", "发电量", "growth", "month", nil, "", "", "199702", 0},
 	// 全社会用电量来自国家能源局官网静态栏目列表，最早可稳定追溯至 201111（1 月不单独发布，201512/201710/202305/202605 列表缺失）。
 	{"cn", "electricity-consumption", "全社会用电量", "growth", "month", []Option{{Flag: "sectors", Label: "分产业与居民"}}, "", "", nea.EarliestMonth, 0},
+	// 克强指数合成视图：贷款结构表自 202001 起，贷款余额同比需要上年同月，合成值最早 202101。
+	{"cn", "keqiang", "克强指数", "growth", "month", []Option{{"power-proxy", "用电量口径", []OptionValue{{keqiang.PowerConsumption, "全社会用电量"}, {keqiang.PowerGeneration, "发电量"}}}}, "", "", keqiang.EarliestMonth, 0},
 	{"cn", "cpi", "CPI", "prices", "month", nil, "", "", "198701", 0},
 	{"cn", "core-cpi", "核心CPI", "prices", "month", nil, "", "", "202101", 0},
 	{"cn", "ppi", "PPI", "prices", "month", nil, "", "", "199610", 0},
@@ -88,7 +91,7 @@ var indicators = []Indicator{
 	{"cn", "enterprise", "工业企业经营", "business", "month", []Option{{"metric", "指标", []OptionValue{{"all", "全部"}, {"profit", "利润"}, {"inventory", "存货"}, {"finished-goods", "产成品存货"}, {"receivables", "应收账款"}}}}, "", "", "199901", 0},
 	{"cn", "money", "M1、M2", "money", "month", nil, "", "", "202001", 0},
 	{"cn", "financing", "社会融资规模", "money", "month", nil, "", "", "201701", 0},
-	{"cn", "loans", "人民币贷款", "money", "month", nil, "", "", "202001", 0},
+	{"cn", "loans", "人民币贷款", "money", "month", nil, "", "", pbc.LoansEarliestMonth, 0},
 	{"cn", "deposits", "住户存款", "money", "month", nil, "", "", "202101", 0},
 	{"cn", "lpr", "LPR", "rates", "month", nil, "", "", "201908", 0},
 	{"cn", "reverse-repo", "七天逆回购政策利率", "rates", "date", nil, "20240722", "", "20240722", 0},

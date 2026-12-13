@@ -94,6 +94,7 @@ var indicatorPublicationPolicies = map[string]PublicationPolicy{
 	"cn:rail-freight":            nbsPolicy,
 	"cn:power-generation":        nbsPolicy,
 	"cn:electricity-consumption": {Rule: RuleSource, Zone: "Asia/Shanghai", Basis: basisNEA, UnknownReason: "该期未匹配到国家能源局发布稿日期"},
+	"cn:keqiang":                 {Rule: RuleSource, Zone: "Asia/Shanghai", Basis: "分项沿用来源日期：全社会用电量取国家能源局发布稿时间，铁路货运量、发电量与人民银行年度贷款表无逐期发布日期；合成值由多个来源计算，不推定公布日，标记为未知", UnknownReason: "国家统计局数据库与人民银行年度贷款表不提供逐期发布日期，合成值未对齐各分项公布日，不估算"},
 	"cn:cpi":                     nbsPolicy,
 	"cn:core-cpi":                nbsPolicy,
 	"cn:ppi":                     nbsPolicy,

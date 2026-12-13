@@ -7,7 +7,7 @@ import (
 )
 
 // StalenessPolicy 显式声明一个宏观指标的发布频率、常规发布滞后窗口（天）、第四季度特殊滞后及豁免标记。
-// 所有 66 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
+// 所有 67 个目录指标及各序列均须在此表中显式声明，避免依赖隐式默认分支或序列 ID 子串猜测。
 type StalenessPolicy struct {
 	Frequency       string
 	LagDays         int
@@ -21,7 +21,7 @@ type StalenessPolicy struct {
 }
 
 var indicatorStalenessPolicies = map[string]StalenessPolicy{
-	// CN（29 个目录指标及其细分 Series.Indicator）
+	// CN（30 个目录指标及其细分 Series.Indicator）
 	"cn:gdp":                     {Frequency: "quarterly", LagDays: 35},
 	"cn:industrial":              {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
 	"cn:pmi":                     {Frequency: "monthly", LagDays: 7},
@@ -29,6 +29,7 @@ var indicatorStalenessPolicies = map[string]StalenessPolicy{
 	"cn:rail-freight":            {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
 	"cn:power-generation":        {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
 	"cn:electricity-consumption": {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true},
+	"cn:keqiang":                 {Frequency: "monthly", LagDays: 30, SkipCNJanSingle: true, SkipCNDecJanFebSingle: true},
 	"cn:cpi":                     {Frequency: "monthly", LagDays: 30},
 	"cn:core-cpi":                {Frequency: "monthly", LagDays: 30},
 	"cn:ppi":                     {Frequency: "monthly", LagDays: 30},
@@ -110,7 +111,7 @@ var indicatorStalenessPolicies = map[string]StalenessPolicy{
 	"us:market-cap-gdp": {Frequency: "quarterly", LagDays: 80},
 }
 
-// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 66 个指标均已配置。
+// CatalogStalenessPolicy 查询目录指标 (region, command) 的显式过期策略；用于回归断言全部 67 个指标均已配置。
 func CatalogStalenessPolicy(region, command string) (StalenessPolicy, bool) {
 	key := strings.ToLower(strings.TrimSpace(region)) + ":" + strings.ToLower(strings.TrimSpace(command))
 	policy, ok := indicatorStalenessPolicies[key]
@@ -147,6 +148,15 @@ func applyMeasureOverrides(policy StalenessPolicy, s Series) StalenessPolicy {
 	if (s.Indicator == "electricity-consumption" || strings.HasPrefix(s.Indicator, "electricity-consumption.")) && s.PeriodBasis == "month" {
 		policy.SkipCNDecJanFebSingle = true
 	}
+	// 克强指数默认口径下合成值随最晚分项（全社会用电量 12 月只发布全年累计，1、2 月常合并）缺失，回退至上年 11 月；
+	// 发电量口径在 Dataset.seriesStalenessPolicy 中切换为仅跳过 1 月单月。
+	// 分项沿用各自来源的空缺规律：贷款逐月有值，铁路货运量与发电量 1 月合并发布，全社会用电量保留 12—2 月回退。
+	switch s.Indicator {
+	case "keqiang.medium-long-term-loans":
+		policy.SkipCNDecJanFebSingle, policy.SkipCNJanSingle = false, false
+	case "keqiang.rail-freight", "keqiang.power-generation":
+		policy.SkipCNDecJanFebSingle, policy.SkipCNJanSingle = false, true
+	}
 	// 美国非农历史首次/第二次/第三次公布值档案分别随初值、次月修正、隔月修正收录。
 	switch s.Measure {
 	case "monthly_change_first_release":
@@ -157,6 +167,27 @@ func applyMeasureOverrides(policy StalenessPolicy, s Series) StalenessPolicy {
 		policy.LagDays = 100
 	}
 	return policy
+}
+
+func (d *Dataset) seriesStalenessPolicy(s Series) (StalenessPolicy, bool) {
+	policy, ok := seriesStalenessPolicy(d.Region, s)
+	if !ok {
+		return policy, false
+	}
+	// 发电量口径（--power-proxy generation）下三项分项 12 月均有单月值，合成值在 12 月不回退至 11 月，仅保留 1 月合并豁免。
+	if s.Indicator == "keqiang" && d.hasSeriesIndicator("keqiang.power-generation") {
+		policy.SkipCNDecJanFebSingle, policy.SkipCNJanSingle = false, true
+	}
+	return policy, true
+}
+
+func (d *Dataset) hasSeriesIndicator(indicator string) bool {
+	for i := range d.Series {
+		if strings.EqualFold(strings.TrimSpace(d.Series[i].Indicator), indicator) {
+			return true
+		}
+	}
+	return false
 }
 
 // EvaluateStaleness 按指定参考时刻（零值时采用当前真实墙钟时间 time.Now().UTC()）计算各序列与顶层的数据过期标记。
@@ -186,7 +217,7 @@ func (d *Dataset) EvaluateStaleness(now time.Time) *Dataset {
 		if s.stalenessExempt {
 			continue
 		}
-		policy, ok := seriesStalenessPolicy(d.Region, *s)
+		policy, ok := d.seriesStalenessPolicy(*s)
 		if !ok || policy.Exempt {
 			continue
 		}
