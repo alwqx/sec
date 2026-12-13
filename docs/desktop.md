@@ -110,6 +110,8 @@ desktop/
 
 ### 布局与视觉规范
 
+Web（`sec web`）与 Desktop 的统一视觉、色板 Token、排版与组件规范见 [SEC 设计准则 v1.0（Quiet Terminal）](design-system.md)，所有新页面与组件改造均以该文档为准。
+
 参考 [CC Switch Desktop 截图](https://github.com/farion1231/cc-switch#screenshots) 的侧栏、紧凑页头与内容分区。SEC 品牌位于约 200px 宽的全高侧栏顶部，设置固定在导航底部；右侧约 64px 页头显示页面图标、标题与页面操作，内容区独立滚动。IPO、贵金属与美债的刷新操作通过 `PageActions` 显示在统一页头，状态仍由各业务组件管理。保留系统标题栏，不绘制模拟窗口按钮。
 
 研究页使用约 240px 的证券列表与可伸展研究区。搜索仅位于证券列表，刷新自选采用带文字无障碍名称的图标按钮。减少行情栏目重复标题和装饰边框，行情摘要、公司指标、K 线依次展示；研究区与列表分别滚动。窗口宽度不超过 1000px 时改为上下排列，窄窗口导航横向滚动；切换页面回到内容顶部。财报长表格限制局部滚动高度，固定表头与第一列，保留横向查看。
@@ -392,7 +394,7 @@ webview_go 创建窗口时总会先按名字 `LoadLibraryW("WebView2Loader.dll")
 
 webview_go 把 WebView2 的用户数据放在 `%APPDATA%\sec-desktop.exe\`（按可执行文件名命名）；`~/.sec/` 下的配置、自选与缓存与 macOS 相同，Windows 上即 `%USERPROFILE%\.sec\`。
 
-应用图标源图为 `desktop/assets/sec-logo.png`，macOS 多尺寸图标为 `desktop/assets/sec.icns`（16–1024 像素，含 Retina）。打包脚本将其放入 `Contents/Resources/`，由 `Info.plist` 的 `CFBundleIconFile` 引用，供 Finder、Dock 和应用切换器显示。直接运行 `go run ./desktop` 或裸二进制不会使用 bundle 图标；本地查看图标请启动打包后的 `.app`。
+应用图标纯矢量源稿为 `desktop/assets/sec-logo.svg`（方案 A · 棱镜双梁 S），衍生生成 `desktop/assets/sec-logo.png`（1024×1024 RGBA，供 Windows `go-winres` 生成 `.ico`）与 macOS 多尺寸图标 `desktop/assets/sec.icns`（16–1024 像素，含 Retina），生成说明见 `desktop/assets/sec-logo.md`。打包脚本将 `sec.icns` 放入 `Contents/Resources/`，由 `Info.plist` 的 `CFBundleIconFile` 引用，供 Finder、Dock 和应用切换器显示。直接运行 `go run ./desktop` 或裸二进制不会使用 bundle 图标；本地查看图标请启动打包后的 `.app`。
 
 ### 发布（macOS）
 
