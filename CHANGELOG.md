@@ -1,5 +1,10 @@
 ## sec change log
 
+### v0.4.14
+
+1. Document the v1.0 Quiet Terminal Web/Desktop design system in `docs/design-system.md` (fixed Obsidian dark and Alabaster light CSS tokens, colorblind-safe 5-series chart palette, typography and tabular-numeral scale, 4px spacing grid, grouped navigation shell, 4-tier button hierarchy, and 8-item new-page checklist) and link it from `README.md` and `docs/desktop.md`.
+2. Replace the raster app icon with the pure-vector Prism Dual-Beam S logo (`desktop/assets/sec-logo.svg`), regenerate the 1024×1024 RGBA `desktop/assets/sec-logo.png` (for Windows `go-winres`) and multi-resolution macOS `desktop/assets/sec.icns`, update `desktop/assets/sec-logo.md`, switch the Desktop/Web sidebar mark in `desktop/ui/src/App.tsx` to the SVG source, and add `/favicon.svg` (`desktop/ui/public/favicon.svg` linked from `desktop/ui/index.html`).
+
 ### v0.4.13
 
 1. Refactor the terminal candlestick renderer (`render/`) and `sec kline` output: detect live TTY width via `golang.org/x/term` (with a new `-W`/`--width` flag), snap the right Y-axis snugly to the plotted candles instead of leaving empty gaps across wide terminals, add nice round Y-axis price ticks with subtle dotted horizontal gridlines and a bold latest-close highlight, and size Y-axis labels across both minimum and maximum prices so negative forward-adjusted prices are not truncated.

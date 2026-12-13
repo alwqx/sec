@@ -30,7 +30,7 @@ import Quality from './components/Quality'
 import Macro from './components/Macro'
 import Fx from './components/Fx'
 import AIChat from './components/AIChat'
-import secLogo from '../../assets/sec-logo.png'
+import secLogo from '../../assets/sec-logo.svg'
 
 type Page = 'watch' | 'research' | 'ask' | 'ipo' | 'announcements' | 'macro' | 'fx' | 'metal' | 'commodity' | 'settings'
 type Tab = 'overview' | 'company' | 'financials' | 'dividends' | 'announcements' | 'technical' | 'valuation' | 'quality'

@@ -1,0 +1,22 @@
+<svg viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgA" x1="16" y1="8" x2="112" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17233D"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#090E1A"/>
+    </linearGradient>
+    <linearGradient id="accentA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#78A8FF"/>
+      <stop offset="100%" stop-color="#2B62E8"/>
+    </linearGradient>
+    <linearGradient id="ivoryA" x1="24" y1="24" x2="100" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DCE4F2"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgA)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5"/>
+  <path d="M91 31H48C37.5066 31 29 39.5066 29 50C29 60.4934 37.5066 69 48 69H79C80.6569 69 82 67.6569 82 66V57C82 55.3431 80.6569 54 79 54H49C46.7909 54 45 52.2091 45 50C45 47.7909 46.7909 46 49 46H91C92.6569 46 94 44.6569 94 43V34C94 32.3431 92.6569 31 91 31Z" fill="url(#ivoryA)"/>
+  <path d="M37 97H80C90.4934 97 99 88.4934 99 78C99 67.5066 90.4934 59 80 59H49C47.3431 59 46 60.3431 46 62V71C46 72.6569 47.3431 74 49 74H79C81.2091 74 83 75.7909 83 78C83 80.2091 81.2091 82 79 82H37C35.3431 82 34 83.3431 34 85V94C34 95.6569 35.3431 97 37 97Z" fill="url(#accentA)"/>
+  <path d="M46 69.5H82" stroke="#0F172A" stroke-width="2.5" stroke-opacity="0.35"/>
+</svg>

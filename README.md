@@ -147,7 +147,7 @@ CLI 终端 K 线（`sec kline`）：
 - 研究：[财报](docs/balance-sheet.md) · [A 股年报摘要与经营计划对照](docs/annual-report.md) · [估值](docs/valuation.md) · [质量面板](docs/quality.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
 - 宏观与市场：[宏观指标一览](docs/macro-coverage.md) · [统一导出](docs/macro-standard.md) · [跨资产对齐](docs/cross-asset.md) · [汇率](docs/forex.md) · [美债](docs/bond.md) · [数据源](docs/data-sources.md)
 - AI：[AI/LLM 设计](docs/ai.md) · [MCP Server](docs/mcp.md) · [Agent Skill](docs/agent-skill.md)
-- 开发：[Desktop 构建与发布](docs/desktop.md) · [AGENTS.md](AGENTS.md) · [变更日志](CHANGELOG.md)
+- 开发：[UI 设计准则](docs/design-system.md) · [Desktop 构建与发布](docs/desktop.md) · [AGENTS.md](AGENTS.md) · [变更日志](CHANGELOG.md)
 
 ## 本地开发
 
