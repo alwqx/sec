@@ -4,7 +4,7 @@ FRED（Federal Reserve Economic Data）由圣路易斯联邦储备银行提供�
 
 实际收入的单位、季调折年口径和命令见 [实际可支配个人收入](real-income.md)；工业总量与NAICS制造业系列、产能利用率及各自历史起点见 [工业生产与产能利用率](us-production.md)。有效联邦基金利率直接由 [纽约联储](nyfed.md) 采集。
 
-季度实际GDP与官方环比年化增速见 [美国实际GDP](us-gdp.md)；月度M2季调余额与变化见 [美国货币供应](us-money.md)。联邦基金目标区间及政策事件见 [美联储政策利率](federalreserve.md)。
+季度实际GDP与官方环比年化增速见 [美国实际GDP](us-gdp.md)；月度M2季调余额与变化见 [美国货币供应](us-money.md)。2008-12-16 起的美联储目标区间及 FOMC 声明事件见 [美联储政策利率](federalreserve.md)；1982-09-27 至 2008-12-15 的美联储单一目标利率历史序列（`DFEDTAR`）由 `provider/fred` 提供 Go API，详见本页末节。
 
 月度名义贸易与季度实际贸易的出口、进口、差额及商品/服务分项见 [美国进出口](us-trade.md)。两种频率与单位分别保留，季度链式实际分项不据此推算可加总的贸易总量。
 
@@ -151,3 +151,29 @@ JSON顶层保存 `component`、系列ID、BEA账户代码、频率、实际消�
 BEA可能修订历史及变更参考年。当前元数据按上述官方系列页面核验；结果为 `data_version="latest-available"`，仅代表抓取时可见版本，CSV不提供逐期实际公布时间、修订编号和完整历史版本档案，`published_at`、`revision_id` 为null。来源链接、编制/分发机构和UTC `fetched_at` 均保留。
 
 `provider/fred/testdata/real-pce.csv` 为本次下载的完整官方快照，仅用于HTTP模拟测试。测试覆盖五个分项的原值、单位/参考年/折年标识、未年化增速、严格基期、起点及未发布月份、缺口/零值、不相加分项、不从其他分项补缺口、CSV校验、缓存共享和隔离、刷新和失败保护、请求取消，以及CLI表格/JSON和分项选择。
+
+## 美联储单一目标利率历史序列（DFEDTAR，1982–2008）
+
+`provider/fred` 通过 `(*Client).FedTargetRate(ctx, req)` 提供 1982-09-27 至 2008-12-15 美联储单一联邦基金目标利率历史序列 [DFEDTAR](https://fred.stlouisfed.org/series/DFEDTAR) 的拉取、校验与变更事件提取能力，供下游 Go 模块复用；**不修改 `sec macro us target-rate` CLI 命令**（该命令继续严格对应 `provider/federalreserve` 自 2008-12-16 起的官方目标区间调整表与 FOMC 声明核验）。
+
+### 上游口径与机制边界
+
+- **数据源**：`GET https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTAR`（原始编制机构为 `Board of Governors of the Federal Reserve System (US)`，FRED 分发）。2026-12-14 实测共 9,577 条日历日观测（表头 `observation_date,DFEDTAR`，172 KB），覆盖 **`1982-09-27` 至 `2008-12-15`**，已停更。
+- **与 `provider/federalreserve` 的严格边界**：
+  - `DFEDTAR`（`1982-09-27` ~ `2008-12-15`）：顶层固定标识 `region="US"`、`series_id="DFEDTAR"`、`regime="single_target"`、`unit="%"`、`data_version="latest-available"`；请求日期范围超过 `2008-12-15` 或早于 `1982-09-27` 会直接报错。
+  - `provider/federalreserve`（`2008-12-16` 起）：目标区间机制（`target_range`，`federalreserve.RangeStartDate = "2008-12-16"`）。
+  - 两者口径不同，**严禁跨机制混拼或将 2008-12-16 区间上下限直接与 2008-12-15 单一目标利率作差**。
+
+### 事件提取与日期规则
+
+- 原始 `DFEDTAR` 为 **7 天/周日历日阶梯序列**（周末及节假日延续前一日目标利率）。`FedTargetRate` 将连续重复值压缩为按时间升序排列的利率变更事件列表 `events`，并在顶层记录 `observation_count`（有效日历观测数）、实际覆盖区间 `begin` / `end`、`baseline`（可选区间查询时严格早于 `begin` 的最近一次事件）及 `current`（截至 `end` 生效的利率事件）。
+- **起点规则**：首条有效观测（`1982-09-27`，`10.2500%`）作为序列起点保留，但 `previous_effective_date` 为空、`change_basis_points` 为 `null`，不伪造前值或调息幅度。
+- **变更幅度精度**：后续仅当有效观测利率相对前一条有效观测发生变化时产出新事件，记录前一次变更事件的 `previous_effective_date`，并以 `math.Round((curr - prev) * 10000) / 100` 计算 `change_basis_points`（保留 `0.01 bp` 精度，完整还原 1980 年代 `1/16% = 6.25 bp`、`1/8% = 12.5 bp` 等分数基点调整，口径与 `provider/federalreserve` 一致）。
+- **缺失值处理**：缺失单元格 `.` 与空字符串直接跳过，不计入有效观测数，也不因缺失产生虚假变更事件。
+- **日期语义**：`effective_date` 来自 FRED 的 `observation_date`（`date_basis="observation-date"`），不据此推断 FOMC 声明发布时刻；顶层及每条事件的 `published_at` 与 `revision_id` 恒为 `null`。
+
+### 校验、客户端与缓存
+
+- 表头兼容 `observation_date` / `DATE`、UTF-8 BOM 及列重排；严格校验列数、列名、严格升序合法 `YYYY-MM-DD` 日期、有效观测落于 `1982-09-27` ~ `2008-12-15` 单一目标利率机制区间内、有限非负数值及非空有效历史，所有校验均在写入缓存前完成。
+- 复用 `Client.csvSnapshot`：支持 `CacheDir == ""` 禁用本地磁盘缓存、6 小时原子缓存（`~/.sec/cache/fred/dfedtar.json`）、`Refresh` 强制刷新、8 MB 响应上限、`ctx` 取消及 `User-Agent: curl`。使用零值 `&fred.Client{}` 调用时安全回退至默认 `DFEDTAR` 下载地址。
+- `provider/fred/fed_target_rate_test.go` 使用 `gock` 离线测试，覆盖正常解析、变更事件去重、分数基点、首条起点 `change_basis_points == nil`、缺失值 `.` / 空单元格、BOM 与表头变体、异常 CSV 校验、`CacheDir == ""` 不写盘、缓存生命周期与失败保护、`ctx` 取消、零值 `Client` 回退及可选日期区间边界校验。
