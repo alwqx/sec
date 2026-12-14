@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist, updateWatchlistItem } from './api'
-import { bottomNavItem, findPage, navGroups, watchNavBadge, type Page } from './navigation'
+import { bottomNavItem, computeSidebarTooltipPosition, findPage, navGroups, sidebarToggleText, watchNavBadge, type Page, type SidebarTooltipPosition } from './navigation'
 import { sameSecurity, securityMarketLabel } from './security'
 import type { BasicSecurity, WatchlistPatch, WorkspaceSettings, WorkspaceState } from './types'
 import SearchBar from './components/SearchBar'
@@ -34,6 +34,11 @@ import AIChat from './components/AIChat'
 import secLogo from '../../assets/sec-logo.svg'
 
 type Tab = 'overview' | 'company' | 'financials' | 'dividends' | 'announcements' | 'technical' | 'valuation' | 'quality'
+type SidebarTooltipTarget = 'sidebar-toggle' | Page
+
+function isFocusVisible(element: HTMLElement): boolean {
+  try { return element.matches(':focus-visible') } catch { return true }
+}
 const pageIcons: Record<Page, LucideIcon> = {
   watch: Star,
   research: ChartCandlestick,
@@ -67,9 +72,12 @@ export default function App() {
   const [searchError, setSearchError] = useState('')
   const [workspace, setWorkspace] = useState(initialWorkspace)
   const [ready, setReady] = useState(false)
-  // 左侧菜单是否隐藏，保存在工作区设置（sidebar_hidden）里：Desktop 每次启动的端口不同，localStorage 记不住。
+  // 左侧菜单是否收起为图标栏，保存在工作区设置（sidebar_hidden）里：Desktop 每次启动的端口不同，localStorage 记不住。
   // 读取工作区之后用保存的值，之后以界面上的状态为准，点击时立即切换、在后台保存。
   const [sidebarHidden, setSidebarHidden] = useState(false)
+  const sidebarRef = useRef<HTMLElement | null>(null)
+  const sidebarToggleRef = useRef<HTMLButtonElement | null>(null)
+  const [sidebarTooltip, setSidebarTooltip] = useState<{ id: SidebarTooltipTarget; position: SidebarTooltipPosition } | null>(null)
   const [storeError, setStoreError] = useState('')
   const [saving, setSaving] = useState(false)
   const [storeRetry, setStoreRetry] = useState(0)
@@ -113,6 +121,38 @@ export default function App() {
   useEffect(() => () => searchController.current?.abort(), [])
   // 对话面板自己回到最新的问答，不回到顶部。
   useEffect(() => { if (page !== 'ask') pageContentRef.current?.scrollTo(0, 0) }, [page])
+  // 侧栏展开/收起后：若键盘焦点仍停留在切换按钮上，按新布局重算提示位置与文案；否则收起旧提示。
+  useLayoutEffect(() => {
+    const toggleEl = sidebarToggleRef.current
+    if (toggleEl && document.activeElement === toggleEl && isFocusVisible(toggleEl)) {
+      const anchorRect = toggleEl.getBoundingClientRect()
+      const railRight = sidebarRef.current?.getBoundingClientRect().right ?? anchorRect.right
+      setSidebarTooltip({
+        id: 'sidebar-toggle',
+        position: computeSidebarTooltipPosition({
+          kind: 'toggle',
+          collapsed: sidebarHidden,
+          anchor: anchorRect,
+          railRight,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        }),
+      })
+      return
+    }
+    setSidebarTooltip(null)
+  }, [sidebarHidden])
+  useEffect(() => {
+    if (!sidebarTooltip) return
+    const dismiss = () => setSidebarTooltip(null)
+    const onKeyDown = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') dismiss() }
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [sidebarTooltip])
 
   useEffect(() => {
     if (!ready || (page !== 'watch' && page !== 'research')) return
@@ -213,6 +253,27 @@ export default function App() {
   // 设置页的草稿是打开时的副本，保存时保留当前的菜单状态，不用旧值覆盖。
   const saveSettings = (settings: WorkspaceSettings) => persist({ ...workspace, settings: { ...settings, sidebar_hidden: sidebarHidden } })
   const sidebarSequence = useRef(0)
+  const showSidebarTooltip = (id: SidebarTooltipTarget, anchor: HTMLElement) => {
+    if (id !== 'sidebar-toggle' && !sidebarHidden) return
+    const anchorRect = anchor.getBoundingClientRect()
+    const railRight = sidebarRef.current?.getBoundingClientRect().right ?? anchorRect.right
+    const position = computeSidebarTooltipPosition({
+      kind: id === 'sidebar-toggle' ? 'toggle' : 'nav',
+      collapsed: sidebarHidden,
+      anchor: anchorRect,
+      railRight,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    })
+    setSidebarTooltip({ id, position })
+  }
+  const hideSidebarTooltip = (id: SidebarTooltipTarget) => {
+    setSidebarTooltip(current => (current?.id === id ? null : current))
+  }
+  const selectPage = (nextPage: Page) => {
+    setSidebarTooltip(null)
+    setPage(nextPage)
+  }
   const toggleSidebar = () => {
     const hidden = !sidebarHidden
     setSidebarHidden(hidden)
@@ -228,6 +289,12 @@ export default function App() {
   const currentPage = findPage(page)
   const CurrentPageIcon = pageIcons[currentPage.id]
   const watchCount = watchNavBadge(ready, workspace.watchlist.length)
+  const toggleCopy = sidebarToggleText(sidebarHidden)
+  const sidebarTooltipContent = sidebarTooltip
+    ? sidebarTooltip.id === 'sidebar-toggle'
+      ? { label: toggleCopy.tip, badge: null }
+      : { label: findPage(sidebarTooltip.id).title, badge: sidebarTooltip.id === 'watch' ? watchCount : null }
+    : null
   const items = listMode === 'watchlist' ? workspace.watchlist : results
   const watchCodes = useMemo(() => workspace.watchlist.map(item => item.ex_code), [workspace.watchlist])
   // 只在能看到行情时轮询：自选页，或研究页左侧显示自选列表时。
@@ -248,10 +315,32 @@ export default function App() {
 
   return <div className="app">
     <div className="app-shell">
-      <aside className="sidebar" id="app-sidebar" hidden={sidebarHidden}>
-        <div className="brand"><img className="brand-mark" src={secLogo} alt="" width={28} height={28} /><strong className="brand-word">SEC</strong></div>
-        <nav className="side-nav" aria-label="主导航">
-          <div className="nav-groups">
+      <aside ref={sidebarRef} className={sidebarHidden ? 'sidebar sidebar--collapsed' : 'sidebar'} id="app-sidebar">
+        <div className="brand">
+          <div className="brand-identity">
+            <img className="brand-mark" src={secLogo} alt="" width={28} height={28} />
+            <strong className="brand-word">SEC</strong>
+          </div>
+          {/* 悬停或键盘聚焦时显示自绘提示；不用 title，系统 WebView 不一定显示原生提示，而且要等一会儿。 */}
+          <button
+            ref={sidebarToggleRef}
+            type="button"
+            className="sidebar-toggle ghost-button icon-button"
+            aria-controls="app-sidebar"
+            aria-expanded={!sidebarHidden}
+            aria-label={toggleCopy.label}
+            aria-describedby={sidebarTooltip?.id === 'sidebar-toggle' ? 'sidebar-tooltip' : undefined}
+            onMouseEnter={e => showSidebarTooltip('sidebar-toggle', e.currentTarget)}
+            onMouseLeave={() => hideSidebarTooltip('sidebar-toggle')}
+            onFocus={e => { if (isFocusVisible(e.currentTarget)) showSidebarTooltip('sidebar-toggle', e.currentTarget) }}
+            onBlur={() => hideSidebarTooltip('sidebar-toggle')}
+            onClick={toggleSidebar}
+          >
+            {sidebarHidden ? <PanelLeftOpen size={17} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={17} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        </div>
+        <nav className="side-nav" aria-label="主导航" onScroll={() => setSidebarTooltip(null)}>
+          <div className="nav-groups" onScroll={() => setSidebarTooltip(null)}>
             {navGroups.map(group => (
               <div key={group.id} className="nav-group" role="group" aria-labelledby={`nav-group-${group.id}`}>
                 <span className="nav-group-label" id={`nav-group-${group.id}`}>{group.title}</span>
@@ -265,7 +354,11 @@ export default function App() {
                         type="button"
                         className="nav-item"
                         aria-current={page === item.id ? 'page' : undefined}
-                        onClick={() => setPage(item.id)}
+                        onMouseEnter={e => showSidebarTooltip(item.id, e.currentTarget)}
+                        onMouseLeave={() => hideSidebarTooltip(item.id)}
+                        onFocus={e => { if (isFocusVisible(e.currentTarget)) showSidebarTooltip(item.id, e.currentTarget) }}
+                        onBlur={() => hideSidebarTooltip(item.id)}
+                        onClick={() => selectPage(item.id)}
                       >
                         <Icon className="nav-icon" size={18} strokeWidth={1.75} aria-hidden="true" focusable="false" />
                         <span className="nav-label">{item.title}</span>
@@ -282,7 +375,11 @@ export default function App() {
               type="button"
               className="nav-item settings-nav"
               aria-current={page === bottomNavItem.id ? 'page' : undefined}
-              onClick={() => setPage(bottomNavItem.id)}
+              onMouseEnter={e => showSidebarTooltip(bottomNavItem.id, e.currentTarget)}
+              onMouseLeave={() => hideSidebarTooltip(bottomNavItem.id)}
+              onFocus={e => { if (isFocusVisible(e.currentTarget)) showSidebarTooltip(bottomNavItem.id, e.currentTarget) }}
+              onBlur={() => hideSidebarTooltip(bottomNavItem.id)}
+              onClick={() => selectPage(bottomNavItem.id)}
             >
               <SettingsIcon className="nav-icon" size={18} strokeWidth={1.75} aria-hidden="true" focusable="false" />
               <span className="nav-label">{bottomNavItem.title}</span>
@@ -292,11 +389,6 @@ export default function App() {
       </aside>
       <main className="main-body" id="main-content">
         <header className="app-header"><div className="page-heading">
-          {/* 悬停或键盘聚焦时显示提示；不用 title，系统 WebView 不一定显示原生提示，而且要等一会儿。 */}
-          <button type="button" className="sidebar-toggle ghost-button icon-button" aria-controls="app-sidebar" aria-expanded={!sidebarHidden} aria-label={sidebarHidden ? '显示左侧菜单' : '隐藏左侧菜单'} aria-describedby="sidebar-toggle-tip" onClick={toggleSidebar}>
-            {sidebarHidden ? <PanelLeftOpen size={17} strokeWidth={1.75} aria-hidden="true" /> : <PanelLeftClose size={17} strokeWidth={1.75} aria-hidden="true" />}
-            <span className="sidebar-toggle-tip" id="sidebar-toggle-tip" role="tooltip">{sidebarHidden ? '点击展开菜单' : '点击隐藏菜单'}</span>
-          </button>
           <CurrentPageIcon className="page-heading-icon" size={18} strokeWidth={1.75} aria-hidden="true" />
           <h1>{currentPage.title}</h1>
           {page === 'research' && selected && (
@@ -393,5 +485,18 @@ export default function App() {
         </div>
       </main>
     </div>
+    {sidebarTooltip && sidebarTooltipContent && (
+      <div
+        id="sidebar-tooltip"
+        className={`sidebar-tooltip sidebar-tooltip--${sidebarTooltip.position.placement}`}
+        role="tooltip"
+        style={{ left: `${sidebarTooltip.position.left}px`, top: `${sidebarTooltip.position.top}px` }}
+      >
+        <span>{sidebarTooltipContent.label}</span>
+        {sidebarTooltipContent.badge !== null && (
+          <span className="sidebar-tooltip-badge mono">{sidebarTooltipContent.badge}</span>
+        )}
+      </div>
+    )}
   </div>
 }

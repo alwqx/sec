@@ -66,6 +66,7 @@
   --radius-lg: 12px;
   --radius-pill: 999px;
   --sidebar-width: 208px;
+  --sidebar-collapsed-width: 60px;
   --header-height: 56px;
   /* 兼容旧变量别名 */
   --bg: var(--bg-canvas);
@@ -417,18 +418,33 @@ h1, h2, h3 {
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-subtle);
 }
-.sidebar[hidden] {
-  display: none;
+.sidebar.sidebar--collapsed {
+  width: var(--sidebar-collapsed-width);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
   height: var(--header-height);
   min-height: var(--header-height);
-  padding: 0 16px;
+  padding: 0 12px 0 16px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-subtle);
+}
+.brand-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+.sidebar--collapsed .brand {
+  justify-content: center;
+  padding: 0 10px;
+}
+.sidebar--collapsed .brand-identity {
+  display: none;
 }
 .brand-mark {
   display: block;
@@ -552,6 +568,58 @@ h1, h2, h3 {
   padding: 10px;
   border-top: 1px solid var(--border-subtle);
 }
+.sidebar--collapsed .nav-groups {
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+}
+.sidebar--collapsed .nav-group {
+  position: relative;
+  width: 100%;
+  align-items: center;
+}
+.sidebar--collapsed .nav-group + .nav-group {
+  padding-top: 9px;
+}
+.sidebar--collapsed .nav-group + .nav-group::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.sidebar--collapsed .nav-group-label,
+.sidebar--collapsed .nav-label,
+.sidebar--collapsed .nav-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.sidebar--collapsed .nav-list {
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+.sidebar--collapsed .nav-item {
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+.sidebar--collapsed .sidebar-bottom {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+}
 
 .main-body {
   display: flex;
@@ -646,28 +714,46 @@ h1, h2, h3 {
   border-color: var(--border-default);
   color: var(--text-primary);
 }
-/* 提示显示在按钮右下方，样式和图表的悬停提示一致；悬停或键盘聚焦时立即出现。 */
-.sidebar-toggle-tip {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
+/* 自绘悬浮提示：fixed 定位避免被侧栏纵向滚动容器裁剪，样式与图表悬停提示一致。 */
+.sidebar-tooltip {
+  position: fixed;
+  z-index: 40;
   pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: var(--bg-elevated);
   color: var(--text-primary);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   padding: 6px 10px;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
+  line-height: 1.35;
   white-space: nowrap;
   box-shadow: var(--shadow-popover);
-  opacity: 0;
-  transition: opacity 0.12s ease;
 }
-.sidebar-toggle:hover .sidebar-toggle-tip,
-.sidebar-toggle:focus-visible .sidebar-toggle-tip {
-  opacity: 1;
+.sidebar-tooltip--right {
+  transform: translateY(-50%);
+}
+.sidebar-tooltip--bottom {
+  transform: translateX(-50%);
+}
+/* bottom-start 按默认左对齐展开，显式声明以与 SidebarTooltipPlacement 枚举一一对应。 */
+.sidebar-tooltip--bottom-start {
+  transform: none;
+}
+.sidebar-tooltip--bottom-end {
+  transform: translateX(-100%);
+}
+.sidebar-tooltip-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  padding: 0 6px;
+  line-height: 1.5;
 }
 
 .context-security {
@@ -3534,7 +3620,7 @@ button.text-link:hover:not(:disabled) {
 
 /* 响应式断点：≤1100px / ≤1000px / ≤680px */
 @media (max-width: 1100px) {
-  .sidebar {
+  .sidebar:not(.sidebar--collapsed) {
     width: 192px;
   }
   .page-content {
@@ -3628,20 +3714,23 @@ button.text-link:hover:not(:disabled) {
   .app-shell {
     flex-direction: column;
   }
-  .sidebar {
+  .sidebar,
+  .sidebar.sidebar--collapsed {
     width: 100%;
     flex-shrink: 0;
     border-right: 0;
     border-bottom: 1px solid var(--border-subtle);
   }
-  .sidebar[hidden] {
-    display: none;
-  }
-  .brand {
+  .brand,
+  .sidebar--collapsed .brand {
     height: 48px;
     min-height: 48px;
+    justify-content: space-between;
     padding: 0 12px;
     border-bottom: 0;
+  }
+  .sidebar--collapsed .brand-identity {
+    display: flex;
   }
   .brand-mark {
     width: 24px;
@@ -3673,15 +3762,32 @@ button.text-link:hover:not(:disabled) {
   .nav-groups,
   .nav-group,
   .nav-list,
-  .sidebar-bottom {
+  .sidebar-bottom,
+  .sidebar--collapsed .nav-groups,
+  .sidebar--collapsed .nav-group,
+  .sidebar--collapsed .nav-list,
+  .sidebar--collapsed .sidebar-bottom {
     display: flex;
     flex: none;
     flex-direction: row;
     align-items: center;
+    width: auto;
     gap: 4px;
     padding: 0;
     border-top: 0;
     overflow: visible;
+  }
+  .sidebar--collapsed .nav-group + .nav-group {
+    padding-top: 0;
+    padding-left: 8px;
+  }
+  .sidebar--collapsed .nav-group + .nav-group::before {
+    top: 6px;
+    bottom: 6px;
+    left: 2px;
+    right: auto;
+    width: 1px;
+    height: auto;
   }
   .nav-item {
     width: auto;
@@ -3690,6 +3796,12 @@ button.text-link:hover:not(:disabled) {
     padding: 7px 10px;
     font-size: 12px;
     gap: 6px;
+  }
+  .sidebar--collapsed .nav-item {
+    width: 34px;
+    height: 32px;
+    padding: 0;
+    gap: 0;
   }
   .nav-item[aria-current='page']::before {
     left: 8px;

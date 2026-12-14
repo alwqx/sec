@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.15
+
+1. Move the Desktop/Web sidebar collapse toggle button from the page header to the right side of the `SEC` brand header inside the left sidebar, and change the collapsed state from hiding the entire sidebar to a `60px` icon rail (and a compact icon strip on `≤680px` narrow viewports) that keeps all navigation icons accessible with custom hover/focus tooltips (including the watchlist count badge) while preserving `sidebar_hidden` workspace persistence.
+
 ### v0.4.14
 
 1. Document the v1.0 Quiet Terminal Web/Desktop design system in `docs/design-system.md` (fixed Obsidian dark and Alabaster light CSS tokens, colorblind-safe 5-series chart palette, typography and tabular-numeral scale, 4px spacing grid, grouped navigation shell, 4-tier button hierarchy, and 8-item new-page checklist) and link it from `README.md` and `docs/desktop.md`.
