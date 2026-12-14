@@ -61,7 +61,9 @@ func (c *Client) CoverShares(ctx context.Context, cik int, since string) (*Cover
 	if err != nil {
 		return nil, err
 	}
-	dir = filepath.Join(dir, "covers", coverCacheVersion, strconv.Itoa(cik))
+	if dir != "" {
+		dir = filepath.Join(dir, "covers", coverCacheVersion, strconv.Itoa(cik))
+	}
 	all, failed, firstErr := readFilings(ctx, "edgar.CoverShares", result.Filings, func(f Filing) (*ClassShares, error) {
 		return c.coverShares(ctx, cik, dir, f)
 	})
@@ -148,9 +150,14 @@ func readFilings[T any](ctx context.Context, task string, filings []Filing, read
 	return results, failed, firstErr
 }
 
-// cachedFiling 读取一份申报的解析结果，按申报号缓存在 dir 下：申报发布后不再变化。read 的 found 为 false 表示页面不存在
-// 或解析为空，较早的申报也缓存空结果，不再重复请求；filingRetryDays 内的申报不缓存空结果，R 页面生成后可以读到。
+// cachedFiling 读取一份申报的解析结果，按申报号缓存在 dir 下：申报发布后不再变化。dir 为空时不读写磁盘缓存。
+// read 的 found 为 false 表示页面不存在或解析为空，较早的申报也缓存空结果，不再重复请求；
+// filingRetryDays 内的申报不缓存空结果，R 页面生成后可以读到。
 func cachedFiling[T any](dir string, f Filing, read func() (T, bool, error)) (T, error) {
+	if dir == "" {
+		v, _, err := read()
+		return v, err
+	}
 	path := filepath.Join(dir, f.Accession+".json")
 	if data, err := os.ReadFile(path); err == nil {
 		var cached T

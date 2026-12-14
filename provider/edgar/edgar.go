@@ -45,8 +45,14 @@ var ErrNotFound = errors.New("SEC EDGAR 没有这个股票代码")
 // Client 访问 EDGAR。Email 是写在 User-Agent 里的联系邮箱。
 type Client struct {
 	Email string
+	// AppName 是写在 User-Agent 前缀里的可选应用标识（如 "opensec/1.0.0"）；
+	// 为空或仅空白时默认使用 "alwqx-sec/" + version.Version。不能包含换行符或控制字符。
+	AppName string
 	// CacheDir 为空时使用 ~/.sec/cache/edgar。
 	CacheDir string
+	// DisableDiskCache 为 true 时禁用本地磁盘缓存（不调用 utils.SecDir，不创建或读写本地文件），
+	// 仍保留进程内内存缓存、全局限速与 ctx 取消语义；优先级高于 CacheDir。
+	DisableDiskCache bool
 
 	mu   sync.Mutex
 	subs map[int]*submissions // 本 Client 已读取的申报列表
@@ -82,7 +88,19 @@ func (e notFoundError) Error() string {
 	return fmt.Sprintf("SEC EDGAR 找不到 %s（HTTP 404）", string(e))
 }
 
-func (c *Client) userAgent() string { return "alwqx-sec/" + version.Version + " " + c.Email }
+func (c *Client) userAgent() (string, error) {
+	for i := 0; i < len(c.AppName); i++ {
+		b := c.AppName[i]
+		if (b < 0x20 && b != '\t') || b == 0x7f {
+			return "", errors.New("SEC 应用标识不能包含换行符或控制字符")
+		}
+	}
+	app := strings.TrimSpace(c.AppName)
+	if app == "" {
+		app = "alwqx-sec/" + version.Version
+	}
+	return app + " " + c.Email, nil
+}
 
 // get 请求 EDGAR，返回正文。403 时说明多半是联系邮箱缺失或被拒绝。
 func (c *Client) get(ctx context.Context, link string) ([]byte, error) {
@@ -94,11 +112,15 @@ func (c *Client) getLimit(ctx context.Context, link string, limit int64) ([]byte
 	if c.Email == "" {
 		return nil, errors.New("没有配置 SEC 联系邮箱，请用 sec config set sec-edgar-email 设置")
 	}
+	ua, err := c.userAgent()
+	if err != nil {
+		return nil, err
+	}
 	if err := wait(ctx); err != nil {
 		return nil, err
 	}
 	headers := http.Header{}
-	headers.Set("User-Agent", c.userAgent())
+	headers.Set("User-Agent", ua)
 	resp, err := utils.MakeRequest(ctx, http.MethodGet, link, headers, nil, 60*time.Second)
 	if err != nil {
 		return nil, err
@@ -127,6 +149,9 @@ func (c *Client) getLimit(ctx context.Context, link string, limit int64) ([]byte
 }
 
 func (c *Client) cacheDir() (string, error) {
+	if c.DisableDiskCache {
+		return "", nil
+	}
 	if c.CacheDir != "" {
 		return c.CacheDir, nil
 	}
@@ -146,26 +171,35 @@ func NormalizeTicker(ticker string) string {
 	return strings.ReplaceAll(ticker, ".", "-")
 }
 
-// tickerCache 在进程内保存解析好的对照表，Desktop 翻页时不用每次读取、解析约 1 MB 的文件。
-var tickerCache struct {
-	sync.Mutex
-	dir       string
+type tickerCacheEntry struct {
 	loadedAt  time.Time
 	companies map[string]Company
 	ordered   []Company
 }
 
+// tickerCache 在进程内保存解析好的对照表，Desktop 翻页和无磁盘服务端复用时不用每次读取、解析约 1 MB 的文件。
+// memory 与 disk 分开保存，避免同一进程混用 DisableDiskCache 与磁盘缓存客户端时互相误命中或驱逐。
+var tickerCache struct {
+	sync.Mutex
+	memory  tickerCacheEntry
+	diskDir string
+	disk    tickerCacheEntry
+}
+
 // loadTickers 读取代码对照表：进程内和磁盘都缓存 24 小时。缓存过期时重新下载，下载失败时用旧缓存；
-// 磁盘缓存解析失败（比如写到一半）时也重新下载。
+// 磁盘缓存解析失败（比如写到一半）时也重新下载。DisableDiskCache 为 true 时仅使用进程内缓存，不触碰磁盘。
 func (c *Client) loadTickers(ctx context.Context) (map[string]Company, []Company, error) {
+	if c.DisableDiskCache {
+		return c.loadTickersMemory(ctx)
+	}
 	dir, err := c.cacheDir()
 	if err != nil {
 		return nil, nil, err
 	}
 	tickerCache.Lock()
 	defer tickerCache.Unlock()
-	if tickerCache.dir == dir && tickerCache.companies != nil && time.Since(tickerCache.loadedAt) < tickersTTL {
-		return tickerCache.companies, tickerCache.ordered, nil
+	if tickerCache.diskDir == dir && tickerCache.disk.companies != nil && time.Since(tickerCache.disk.loadedAt) < tickersTTL {
+		return tickerCache.disk.companies, tickerCache.disk.ordered, nil
 	}
 	path := filepath.Join(dir, "company_tickers.json")
 	var (
@@ -199,8 +233,35 @@ func (c *Client) loadTickers(ctx context.Context) (map[string]Company, []Company
 			return nil, nil, fmt.Errorf("下载 SEC 股票代码对照表失败：%w", err)
 		}
 	}
-	tickerCache.dir, tickerCache.loadedAt, tickerCache.companies, tickerCache.ordered = dir, loadedAt, companies, ordered
+	tickerCache.diskDir = dir
+	tickerCache.disk = tickerCacheEntry{loadedAt: loadedAt, companies: companies, ordered: ordered}
 	return companies, ordered, nil
+}
+
+// loadTickersMemory 在 DisableDiskCache 模式下读取代码对照表：仅缓存于进程内 24 小时，不触碰磁盘；
+// 过期刷新遇到非取消错误时回退旧内存缓存。
+func (c *Client) loadTickersMemory(ctx context.Context) (map[string]Company, []Company, error) {
+	tickerCache.Lock()
+	defer tickerCache.Unlock()
+	if tickerCache.memory.companies != nil && time.Since(tickerCache.memory.loadedAt) < tickersTTL {
+		return tickerCache.memory.companies, tickerCache.memory.ordered, nil
+	}
+	fresh, err := c.get(ctx, tickersURL)
+	var (
+		parsed        map[string]Company
+		parsedOrdered []Company
+	)
+	if err == nil {
+		parsed, parsedOrdered, err = parseTickers(fresh)
+	}
+	if err != nil {
+		if tickerCache.memory.companies != nil && ctx.Err() == nil {
+			return tickerCache.memory.companies, tickerCache.memory.ordered, nil
+		}
+		return nil, nil, fmt.Errorf("下载 SEC 股票代码对照表失败：%w", err)
+	}
+	tickerCache.memory = tickerCacheEntry{loadedAt: time.Now(), companies: parsed, ordered: parsedOrdered}
+	return parsed, parsedOrdered, nil
 }
 
 func (c *Client) tickers(ctx context.Context) (map[string]Company, error) {
