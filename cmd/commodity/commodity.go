@@ -21,7 +21,7 @@ func NewCommodityCLI() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "commodity",
 		Aliases: []string{"co"},
-		Short:   "Print futures quotes of commodities: crude oil, copper, iron ore, rebar, soybean meal; history of one with --inst and --begin/--end",
+		Short:   "Print quotes of commodities: crude oil, copper, iron ore, rebar, soybean meal, gold (SHFE, COMEX, London spot); history of one with --inst and --begin/--end",
 		RunE:    commodityHandler,
 	}
 	cmd.Flags().Bool("json", false, "Output JSON")
@@ -120,7 +120,7 @@ func printQuotes(out io.Writer, quotes []*sina.CommodityQuote) {
 		table.Rich(row, colors)
 	}
 	table.Render()
-	fmt.Fprintln(out, "\n国内为主力连续合约，换月时价格会跳空；涨跌相对昨日结算价，国际品种的日行情没有结算价、用前一日收盘价，和这里的涨跌略有差别。行情来自新浪期货，有延迟，不构成投资建议。")
+	fmt.Fprintln(out, "\n国内为主力连续合约，换月时价格会跳空；期货涨跌相对昨日结算价（伦敦现货金为现货，相对昨日收盘价），国际品种的日行情没有结算价、用前一日收盘价，和这里的涨跌略有差别。行情来自新浪期货，有延迟，不构成投资建议。")
 }
 
 func printHistory(out io.Writer, item sina.Commodity, bars []sina.CommodityBar) {

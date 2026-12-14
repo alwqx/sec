@@ -2,6 +2,8 @@ package sina
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -48,8 +50,24 @@ func TestFindCommodity(t *testing.T) {
 	item, err := FindCommodity(" Brent ")
 	require.NoError(t, err)
 	require.Equal(t, "布伦特原油", item.Name)
-	_, err = FindCommodity("au")
-	require.ErrorContains(t, err, "不支持的品种 au")
+
+	au, err := FindCommodity("au")
+	require.NoError(t, err)
+	require.Equal(t, Commodity{"au", "沪金", "上海期货交易所", "元/克", true, "AU0"}, au)
+
+	gc, err := FindCommodity("GC")
+	require.NoError(t, err)
+	require.Equal(t, Commodity{"gc", "COMEX 黄金", "纽约商品交易所", "美元/盎司", false, "GC"}, gc)
+
+	xau, err := FindCommodity("xau")
+	require.NoError(t, err)
+	require.Equal(t, Commodity{"xau", "伦敦现货金", "伦敦金银市场协会", "美元/盎司", false, "XAU"}, xau)
+
+	_, err = FindCommodity("unknown")
+	require.ErrorContains(t, err, "不支持的品种 unknown")
+	require.ErrorContains(t, err, "au（沪金）")
+	require.ErrorContains(t, err, "gc（COMEX 黄金）")
+	require.ErrorContains(t, err, "xau（伦敦现货金）")
 	require.ErrorContains(t, err, "hg（COMEX 铜）")
 }
 
@@ -99,4 +117,183 @@ func TestParseCommodityHistoryMissingSettle(t *testing.T) {
 	require.InDelta(t, 3, *bars[1].Change, 1e-9)
 	require.Equal(t, "settle", bars[2].Basis)
 	require.InDelta(t, 1, *bars[2].Change, 1e-9)
+}
+
+func TestGoldCommodityQuotes(t *testing.T) {
+	defer gock.Off()
+	// hf_XAU 实测返回 14 个逗号分隔字段（fields[1] 非空，fields[7] 为昨收而非期货昨结算）。
+	xauPayload := "4702.50,0.52,4702.10,4702.90,4718.30,4670.00,19:28:55,4678.20,4680.00,0,0,0,2026-12-11,伦敦金（现货黄金）"
+	require.Len(t, strings.Split(xauPayload, ","), 14)
+
+	body := `var hq_str_nf_AU0="黄金连续,150000,1048.500,1055.200,1040.100,1052.800,1052.600,1052.800,1052.800,1049.600,1045.000,10,8,215000.000,185000,沪,黄金,2026-12-11,1";
+var hq_str_hf_GC="4725.600,,4725.100,4725.800,4740.000,4688.200,19:28:50,4698.400,4701.000,0,12,9,2026-12-11,COMEX黄金,0";
+var hq_str_hf_XAU="` + xauPayload + `";
+`
+	gock.New("https://hq.sinajs.cn").Get("/list=nf_AU0,hf_GC,hf_XAU").Reply(200).BodyString(body)
+
+	au, err := FindCommodity("au")
+	require.NoError(t, err)
+	gc, err := FindCommodity("gc")
+	require.NoError(t, err)
+	xau, err := FindCommodity("xau")
+	require.NoError(t, err)
+
+	quotes, failed, err := QueryCommodities(context.Background(), []Commodity{au, gc, xau})
+	require.NoError(t, err)
+	require.Empty(t, failed)
+	require.Len(t, quotes, 3)
+
+	require.Equal(t, "au", quotes[0].ID)
+	require.Equal(t, "沪金", quotes[0].Name)
+	require.Equal(t, "元/克", quotes[0].Unit)
+	require.Equal(t, 1052.8, quotes[0].Price)
+	require.Equal(t, 1045.0, *quotes[0].PrevSettle)
+	require.InDelta(t, 7.8, *quotes[0].Change, 1e-9)
+	require.Equal(t, "2026-12-11", quotes[0].Date)
+	require.Equal(t, "15:00:00", quotes[0].Time)
+
+	require.Equal(t, "gc", quotes[1].ID)
+	require.Equal(t, "COMEX 黄金", quotes[1].Name)
+	require.Equal(t, "美元/盎司", quotes[1].Unit)
+	require.Equal(t, 4725.6, quotes[1].Price)
+	require.Equal(t, 4698.4, *quotes[1].PrevSettle)
+	require.InDelta(t, 27.2, *quotes[1].Change, 1e-9)
+	require.Equal(t, "19:28:50", quotes[1].Time)
+
+	require.Equal(t, "xau", quotes[2].ID)
+	require.Equal(t, "伦敦现货金", quotes[2].Name)
+	require.Equal(t, "伦敦金银市场协会", quotes[2].Exchange)
+	require.Equal(t, "美元/盎司", quotes[2].Unit)
+	require.Equal(t, 4702.5, quotes[2].Price)
+	require.Equal(t, 4680.0, quotes[2].Open)
+	require.Equal(t, 4718.3, quotes[2].High)
+	require.Equal(t, 4670.0, quotes[2].Low)
+	require.Equal(t, 4678.2, *quotes[2].PrevSettle, "伦敦现货金取昨收作为基准")
+	require.InDelta(t, 24.3, *quotes[2].Change, 1e-9)
+	require.Equal(t, "2026-12-11", quotes[2].Date)
+	require.Equal(t, "19:28:55", quotes[2].Time)
+	require.True(t, gock.IsDone())
+}
+
+func TestGoldCommodityHistory(t *testing.T) {
+	defer gock.Off()
+
+	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/InnerFuturesNewService.getDailyKLine").MatchParam("symbol", "AU0").
+		Reply(200).BodyString(`var t=([{"d":"2026-12-10","o":"1040.000","h":"1048.000","l":"1035.000","c":"1044.200","v":"150000","p":"210000","s":"1045.000"},{"d":"2026-12-11","o":"1048.500","h":"1055.200","l":"1040.100","c":"1052.800","v":"185000","p":"215000","s":"1049.600"}]);`)
+	au, _ := FindCommodity("au")
+	bars, err := QueryCommodityHistory(context.Background(), au, "2026-12-11", "2026-12-11")
+	require.NoError(t, err)
+	require.Len(t, bars, 1)
+	require.Equal(t, "settle", bars[0].Basis)
+	require.Equal(t, 1045.0, *bars[0].PrevClose)
+	require.Equal(t, 1049.6, *bars[0].Settle)
+	require.InDelta(t, 1052.8-1045.0, *bars[0].Change, 1e-9)
+
+	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/GlobalFuturesService.getGlobalFuturesDailyKLine").MatchParam("symbol", "GC").
+		Reply(200).BodyString(`var t=([{"date":"2026-12-10","open":"4680.000","high":"4705.000","low":"4660.000","close":"4698.400","volume":"0","position":"0","s":"0.000","settlement":"0"},{"date":"2026-12-11","open":"4701.000","high":"4740.000","low":"4688.200","close":"4725.600","volume":"0","position":"0","s":"0.000","settlement":"0"}]);`)
+	gc, _ := FindCommodity("gc")
+	bars, err = QueryCommodityHistory(context.Background(), gc, "2026-12-11", "2026-12-11")
+	require.NoError(t, err)
+	require.Len(t, bars, 1)
+	require.Nil(t, bars[0].Settle)
+	require.Equal(t, "close", bars[0].Basis)
+	require.Equal(t, 4698.4, *bars[0].PrevClose)
+	require.InDelta(t, 4725.6-4698.4, *bars[0].Change, 1e-9)
+
+	// hf_XAU 日线不含 settlement 字段，现有解析器兼容。
+	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/GlobalFuturesService.getGlobalFuturesDailyKLine").MatchParam("symbol", "XAU").
+		Reply(200).BodyString(`var t=([{"date":"2026-12-10","open":"4650.00","high":"4690.00","low":"4640.00","close":"4678.20","volume":"0","position":"0","s":"0.000"},{"date":"2026-12-11","open":"4680.00","high":"4718.30","low":"4670.00","close":"4702.50","volume":"0","position":"0","s":"0.000"}]);`)
+	xau, _ := FindCommodity("xau")
+	bars, err = QueryCommodityHistoryAll(context.Background(), xau)
+	require.NoError(t, err)
+	require.Len(t, bars, 2)
+	require.Nil(t, bars[0].Change)
+	require.Nil(t, bars[1].Settle)
+	require.Equal(t, "close", bars[1].Basis)
+	require.Equal(t, 4678.2, *bars[1].PrevClose)
+	require.InDelta(t, 4702.5-4678.2, *bars[1].Change, 1e-9)
+	require.True(t, gock.IsDone())
+}
+
+func TestNewCommodity(t *testing.T) {
+	defer gock.Off()
+
+	ag, err := NewCommodity(" AG ", " 沪银 ", " 上海期货交易所 ", " 元/千克 ", true, " ag0 ")
+	require.NoError(t, err)
+	require.Equal(t, Commodity{"ag", "沪银", "上海期货交易所", "元/千克", true, "AG0"}, ag)
+
+	// 保持 symbol 未导出，JSON 序列化结构不变。
+	raw, err := json.Marshal(ag)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	require.Equal(t, map[string]any{
+		"id":       "ag",
+		"name":     "沪银",
+		"exchange": "上海期货交易所",
+		"unit":     "元/千克",
+		"domestic": true,
+	}, fields)
+
+	// 自定义品种可直接复用实时行情与历史日线接口。
+	gock.New("https://hq.sinajs.cn").Get("/list=nf_AG0").
+		Reply(200).BodyString(`var hq_str_nf_AG0="白银连续,150000,8100.000,8200.000,8050.000,8150.000,8149.000,8150.000,8150.000,8120.000,8080.000,5,3,100000.000,90000,沪,白银,2026-12-11,1";`)
+	quotes, failed, err := QueryCommodities(context.Background(), []Commodity{ag})
+	require.NoError(t, err)
+	require.Empty(t, failed)
+	require.Len(t, quotes, 1)
+	require.Equal(t, 8150.0, quotes[0].Price)
+
+	si, err := NewCommodity("si", "COMEX 白银", "纽约商品交易所", "美元/盎司", false, "si")
+	require.NoError(t, err)
+	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/GlobalFuturesService.getGlobalFuturesDailyKLine").MatchParam("symbol", "SI").
+		Reply(200).BodyString(`var t=([{"date":"2026-12-10","open":"31.0","high":"31.5","low":"30.8","close":"31.2","volume":"0"},{"date":"2026-12-11","open":"31.2","high":"32.0","low":"31.1","close":"31.8","volume":"0"}]);`)
+	bars, err := QueryCommodityHistoryAll(context.Background(), si)
+	require.NoError(t, err)
+	require.Len(t, bars, 2)
+	require.InDelta(t, 0.6, *bars[1].Change, 1e-9)
+	require.True(t, gock.IsDone())
+
+	// 非法参数校验。
+	for _, tc := range []struct {
+		name   string
+		id     string
+		title  string
+		symbol string
+		want   string
+	}{
+		{"空代码", "  ", "沪银", "AG0", "品种代码不能为空"},
+		{"空名称", "ag", "  ", "AG0", "品种名称不能为空"},
+		{"空新浪代码", "ag", "沪银", " ", "新浪期货代码不能为空"},
+		{"含下划线", "ag", "沪银", "nf_AG0", "仅允许字母和数字"},
+		{"含查询字符", "gc", "黄金", "GC&foo=1", "仅允许字母和数字"},
+		{"含路径斜杠", "gc", "黄金", "GC/1", "仅允许字母和数字"},
+		{"含中文", "au", "沪金", "沪金0", "仅允许字母和数字"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewCommodity(tc.id, tc.title, "交易所", "元", true, tc.symbol)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestCommodityEmptySymbolGuard(t *testing.T) {
+	defer gock.Off()
+
+	quotes, failed, err := QueryCommodities(context.Background(), nil)
+	require.NoError(t, err)
+	require.Empty(t, quotes)
+	require.Empty(t, failed)
+
+	_, _, err = QueryCommodities(context.Background(), []Commodity{{}})
+	require.ErrorContains(t, err, "缺少有效的新浪代码")
+
+	_, _, err = QueryCommodities(context.Background(), []Commodity{{ID: "custom", Name: "自定义黄金"}})
+	require.ErrorContains(t, err, "自定义黄金 缺少有效的新浪代码")
+
+	_, err = QueryCommodityHistoryAll(context.Background(), Commodity{})
+	require.ErrorContains(t, err, "缺少有效的新浪代码")
+
+	_, err = QueryCommodityHistory(context.Background(), Commodity{ID: "custom", Name: "自定义黄金"}, "2026-12-01", "2026-12-11")
+	require.ErrorContains(t, err, "自定义黄金 缺少有效的新浪代码")
 }

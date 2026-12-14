@@ -14,8 +14,8 @@ import (
 	"github.com/alwqx/sec/utils"
 )
 
-// Commodity 是一个大宗商品期货品种。国内品种用新浪的主力连续合约（代码以 0 结尾），换月时价格会跳空，
-// 适合看走势，不适合回测；国际品种用新浪的外盘期货。
+// Commodity 是一个大宗商品品种。国内品种用新浪的主力连续合约（代码以 0 结尾），换月时价格会跳空，
+// 适合看走势，不适合回测；国际品种用新浪的外盘期货或现货（如伦敦现货金 xau）。
 type Commodity struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -25,16 +25,65 @@ type Commodity struct {
 	symbol   string
 }
 
+var commoditySymbolPattern = regexp.MustCompile(`^[A-Z0-9]+$`)
+
+// NewCommodity 构造一个自定义大宗商品品种，供外部调用方复用 QueryCommodities 与 QueryCommodityHistory*。
+// id 会归一化为小写并去除首尾空白；symbol 会归一化为大写并仅允许 ASCII 字母与数字（[A-Z0-9]+）。
+func NewCommodity(id, name, exchange, unit string, domestic bool, symbol string) (Commodity, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" {
+		return Commodity{}, fmt.Errorf("品种代码不能为空")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Commodity{}, fmt.Errorf("品种名称不能为空")
+	}
+	rawSymbol := strings.TrimSpace(symbol)
+	if rawSymbol == "" {
+		return Commodity{}, fmt.Errorf("新浪期货代码不能为空")
+	}
+	normSymbol := strings.ToUpper(rawSymbol)
+	if !commoditySymbolPattern.MatchString(normSymbol) {
+		return Commodity{}, fmt.Errorf("无效的新浪期货代码 %q：仅允许字母和数字", symbol)
+	}
+	return Commodity{
+		ID:       id,
+		Name:     name,
+		Exchange: strings.TrimSpace(exchange),
+		Unit:     strings.TrimSpace(unit),
+		Domestic: domestic,
+		symbol:   normSymbol,
+	}, nil
+}
+
+func validateCommoditySymbol(item Commodity) error {
+	if !commoditySymbolPattern.MatchString(item.symbol) {
+		label := strings.TrimSpace(item.Name)
+		if label == "" {
+			label = strings.TrimSpace(item.ID)
+		}
+		if label == "" {
+			return fmt.Errorf("大宗商品品种缺少有效的新浪代码")
+		}
+		return fmt.Errorf("%s 缺少有效的新浪代码", label)
+	}
+	return nil
+}
+
 // Commodities 是支持的品种，按国内、国际排列。
+// 伦敦现货金（xau）为现货，行情与日线的涨跌均相对前一日收盘价（非期货昨结算价）。
 var Commodities = []Commodity{
 	{"sc", "原油", "上海国际能源交易中心", "元/桶", true, "SC0"},
 	{"cu", "铜", "上海期货交易所", "元/吨", true, "CU0"},
 	{"i", "铁矿石", "大连商品交易所", "元/吨", true, "I0"},
 	{"rb", "螺纹钢", "上海期货交易所", "元/吨", true, "RB0"},
 	{"m", "豆粕", "大连商品交易所", "元/吨", true, "M0"},
+	{"au", "沪金", "上海期货交易所", "元/克", true, "AU0"},
 	{"cl", "WTI 原油", "纽约商品交易所", "美元/桶", false, "CL"},
 	{"brent", "布伦特原油", "洲际交易所", "美元/桶", false, "OIL"},
 	{"hg", "COMEX 铜", "纽约商品交易所", "美分/磅", false, "HG"},
+	{"gc", "COMEX 黄金", "纽约商品交易所", "美元/盎司", false, "GC"},
+	{"xau", "伦敦现货金", "伦敦金银市场协会", "美元/盎司", false, "XAU"},
 }
 
 // FindCommodity 按代码查找品种，不区分大小写。
@@ -64,7 +113,8 @@ func (c Commodity) quoteKey() string {
 	return "hf_" + c.symbol
 }
 
-// CommodityQuote 是一个品种的最新行情。涨跌相对昨日结算价，没有昨结算时为 nil。
+// CommodityQuote 是一个品种的最新行情。期货品种的涨跌相对昨日结算价，现货品种（如伦敦现货金 xau）相对昨日收盘价，
+// 没有基准价时为 nil。
 type CommodityQuote struct {
 	Commodity
 	Date       string   `json:"date"`
@@ -89,7 +139,7 @@ func numberAt(fields []string, i int) (float64, error) {
 
 // parseCommodityQuote 解析一行行情。
 // 国内：名称,时间 HHMMSS,开盘,最高,最低,收盘,买价,卖价,最新价,结算价,昨结算,买量,卖量,持仓量,成交量,交易所,品种,日期,…
-// 国际：最新价,,买价,卖价,最高,最低,时间 HH:MM:SS,昨结算,开盘,持仓量,买量,卖量,日期,名称,…
+// 国际：最新价,,买价,卖价,最高,最低,时间 HH:MM:SS,昨结算(现货为昨收),开盘,持仓量,买量,卖量,日期,名称,…
 func parseCommodityQuote(item Commodity, value string) (*CommodityQuote, error) {
 	fields := strings.Split(value, ",")
 	quote := &CommodityQuote{Commodity: item}
@@ -130,8 +180,14 @@ func parseCommodityQuote(item Commodity, value string) (*CommodityQuote, error) 
 // QueryCommodities 一次请求查询多个品种的最新行情，按传入顺序返回。个别品种缺少行情或格式无效时，
 // 其余品种照常返回，failed 说明失败的品种；请求本身失败时返回错误。
 func QueryCommodities(ctx context.Context, items []Commodity) (quotes []*CommodityQuote, failed []string, err error) {
+	if len(items) == 0 {
+		return []*CommodityQuote{}, []string{}, nil
+	}
 	keys := make([]string, 0, len(items))
 	for _, item := range items {
+		if err := validateCommoditySymbol(item); err != nil {
+			return nil, nil, err
+		}
 		keys = append(keys, item.quoteKey())
 	}
 	resp, err := utils.MakeRequest(ctx, http.MethodGet, "https://hq.sinajs.cn/list="+strings.Join(keys, ","), defaultHTTPHeaders(), nil, 0)
@@ -286,6 +342,9 @@ func FilterCommodityBars(all []CommodityBar, start, end string) []CommodityBar {
 
 // QueryCommodityHistoryAll 查询一个品种的全部日行情，日期升序。
 func QueryCommodityHistoryAll(ctx context.Context, item Commodity) ([]CommodityBar, error) {
+	if err := validateCommoditySymbol(item); err != nil {
+		return nil, err
+	}
 	link := "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=" + item.symbol
 	if item.Domestic {
 		link = "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=" + item.symbol
