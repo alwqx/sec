@@ -3,6 +3,7 @@
 ### v0.4.16
 
 1. Add `DisableDiskCache` and `AppName` options to `edgar.Client` for stateless server reuse of `provider/edgar`: `DisableDiskCache` skips all `~/.sec` and local disk cache reads/writes across `loadTickers`, `CoverShares`, and `ClassEarnings` while preserving in-memory caching (with isolated memory vs. disk `tickerCache` slots), rate limiting, and context cancellation; `AppName` sets a custom `User-Agent` application prefix (falling back to `alwqx-sec/<version>` when blank and rejecting header-unsafe control characters or newlines).
+2. Add gold commodities to `provider/sina` (`au` SHFE gold continuous `AU0`, `gc` COMEX gold continuous `GC`, and `xau` LBMA London spot gold `XAU`, bringing `sina.Commodities` from 8 to 11 items and exposing them in `sec commodity` and the Desktop Commodities page), add `sina.NewCommodity` for constructing custom commodities with uppercase `[A-Z0-9]+` symbol validation while keeping `Commodity.symbol` unexported and JSON output unchanged, guard `QueryCommodities` and `QueryCommodityHistoryAll` against zero-value or empty-symbol commodities, and update tests and documentation (`docs/commands.md`, `docs/desktop.md`).
 
 ### v0.4.15
 
