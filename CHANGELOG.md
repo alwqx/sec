@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.16
+
+1. Add `DisableDiskCache` and `AppName` options to `edgar.Client` for stateless server reuse of `provider/edgar`: `DisableDiskCache` skips all `~/.sec` and local disk cache reads/writes across `loadTickers`, `CoverShares`, and `ClassEarnings` while preserving in-memory caching (with isolated memory vs. disk `tickerCache` slots), rate limiting, and context cancellation; `AppName` sets a custom `User-Agent` application prefix (falling back to `alwqx-sec/<version>` when blank and rejecting header-unsafe control characters or newlines).
+
 ### v0.4.15
 
 1. Move the Desktop/Web sidebar collapse toggle button from the page header to the right side of the `SEC` brand header inside the left sidebar, and change the collapsed state from hiding the entire sidebar to a `60px` icon rail (and a compact icon strip on `≤680px` narrow viewports) that keeps all navigation icons accessible with custom hover/focus tooltips (including the watchlist count badge) while preserving `sidebar_hidden` workspace persistence.

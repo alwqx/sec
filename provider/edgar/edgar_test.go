@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
@@ -26,6 +27,34 @@ const submissionsBody = `{"cik":"320193","name":"Apple Inc.","tickers":["AAPL"],
 const olderBody = `{"accessionNumber":["0001104659-05-058421"],"filingDate":["2005-12-01"],"reportDate":["2005-09-24"],"form":["10-K"],"size":[1],"primaryDocument":["a05-20674_110k.htm"],"primaryDocDescription":["10-K"]}`
 
 func client(t *testing.T) *Client { return &Client{Email: "me@example.org", CacheDir: t.TempDir()} }
+
+func isolateHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	return home
+}
+
+func resetTickerCache(t *testing.T) {
+	t.Helper()
+	clear := func() {
+		tickerCache.Lock()
+		tickerCache.memory = tickerCacheEntry{}
+		tickerCache.diskDir = ""
+		tickerCache.disk = tickerCacheEntry{}
+		tickerCache.Unlock()
+	}
+	clear()
+	t.Cleanup(clear)
+}
+
+func requireEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, entries, "目录 %s 不应写入任何文件", dir)
+}
 
 func TestLookup(t *testing.T) {
 	defer gock.Off()
@@ -216,4 +245,141 @@ func TestProfile(t *testing.T) {
 	require.Equal(t, "ONE APPLE PARK WAY, CUPERTINO, CA 95014", p.Address)
 	require.Equal(t, "3571", p.SIC)
 	require.Equal(t, []FormerName{{"APPLE INC", "2007-01-10", "2019-08-05"}}, p.FormerNames)
+}
+
+func TestDisableDiskCacheTickers(t *testing.T) {
+	defer gock.Off()
+	resetTickerCache(t)
+	home := isolateHome(t)
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	ignoredDir := t.TempDir()
+
+	// 冷缓存时尊重 ctx 取消，且不触碰磁盘。
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := (&Client{Email: "me@example.org", DisableDiskCache: true}).Lookup(canceledCtx, "AAPL")
+	require.ErrorIs(t, err, context.Canceled)
+
+	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").Reply(200).BodyString(tickersBody)
+	c1 := &Client{Email: "me@example.org", DisableDiskCache: true}
+	company, err := c1.Lookup(context.Background(), "AAPL")
+	require.NoError(t, err)
+	require.Equal(t, 320193, company.CIK)
+
+	// 同一进程内另一 DisableDiskCache 客户端（即使配置了 CacheDir）复用内存缓存，不再请求且不写磁盘。
+	c2 := &Client{Email: "me@example.org", CacheDir: ignoredDir, DisableDiskCache: true}
+	list, err := c2.Companies(context.Background())
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	require.Equal(t, "AAPL", list[0].Ticker)
+	require.True(t, gock.IsDone())
+
+	// 内存缓存过期后，上游短暂错误回退旧缓存；若 ctx 已取消则返回取消错误。
+	tickerCache.Lock()
+	tickerCache.memory.loadedAt = time.Now().Add(-tickersTTL - time.Minute)
+	tickerCache.Unlock()
+
+	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").Reply(500)
+	company, err = c1.Lookup(context.Background(), "BRK.B")
+	require.NoError(t, err)
+	require.Equal(t, 1067983, company.CIK)
+	require.True(t, gock.IsDone())
+
+	_, err = c1.Lookup(canceledCtx, "AAPL")
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = os.Stat(filepath.Join(home, ".sec"))
+	require.ErrorIs(t, err, os.ErrNotExist, "禁用磁盘缓存时不应创建 ~/.sec")
+	requireEmptyDir(t, workDir)
+	requireEmptyDir(t, ignoredDir)
+}
+
+func TestTickerCacheMemoryDiskIsolation(t *testing.T) {
+	defer gock.Off()
+	resetTickerCache(t)
+	home := isolateHome(t)
+	diskDir := t.TempDir()
+
+	memBody := `{"0":{"cik_str":1001,"ticker":"MEMA","title":"Memory Corp"}}`
+	diskBody := `{"0":{"cik_str":2002,"ticker":"DSKB","title":"Disk Corp"}}`
+
+	memClient := &Client{Email: "me@example.org", DisableDiskCache: true}
+	diskClient := &Client{Email: "me@example.org", CacheDir: diskDir}
+
+	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").Reply(200).BodyString(memBody)
+	got, err := memClient.Lookup(context.Background(), "MEMA")
+	require.NoError(t, err)
+	require.Equal(t, 1001, got.CIK)
+	require.True(t, gock.IsDone())
+
+	gock.New("https://www.sec.gov").Get("/files/company_tickers.json").Reply(200).BodyString(diskBody)
+	got, err = diskClient.Lookup(context.Background(), "DSKB")
+	require.NoError(t, err)
+	require.Equal(t, 2002, got.CIK)
+	require.True(t, gock.IsDone())
+
+	// 交替查询互不误命中、互不驱逐，均命中各自内存缓存（不再发起 HTTP 请求）。
+	got, err = memClient.Lookup(context.Background(), "MEMA")
+	require.NoError(t, err)
+	require.Equal(t, 1001, got.CIK)
+	_, err = memClient.Lookup(context.Background(), "DSKB")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	got, err = diskClient.Lookup(context.Background(), "DSKB")
+	require.NoError(t, err)
+	require.Equal(t, 2002, got.CIK)
+	_, err = diskClient.Lookup(context.Background(), "MEMA")
+	require.ErrorIs(t, err, ErrNotFound)
+
+	// DisableDiskCache: true 即使设置了相同 CacheDir 也只命中内存模式缓存，不读磁盘缓存。
+	memWithDir := &Client{Email: "me@example.org", CacheDir: diskDir, DisableDiskCache: true}
+	got, err = memWithDir.Lookup(context.Background(), "MEMA")
+	require.NoError(t, err)
+	require.Equal(t, 1001, got.CIK)
+	require.True(t, gock.IsDone())
+
+	_, err = os.Stat(filepath.Join(diskDir, "company_tickers.json"))
+	require.NoError(t, err, "磁盘模式客户端仍应正常写入 CacheDir")
+	_, err = os.Stat(filepath.Join(home, ".sec"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestCustomAppName(t *testing.T) {
+	defer gock.Off()
+
+	// 自定义 AppName（自动裁剪前后空白）生效。
+	gock.New("https://data.sec.gov").
+		Get("/submissions/CIK0000320193.json").
+		MatchHeader("User-Agent", `^opensec/1\.2\.3 me@example\.org$`).
+		Reply(200).BodyString(submissionsBody)
+	c := &Client{Email: "me@example.org", AppName: "  opensec/1.2.3  ", DisableDiskCache: true}
+	p, err := c.Profile(context.Background(), 320193)
+	require.NoError(t, err)
+	require.Equal(t, "Apple Inc.", p.Name)
+	require.True(t, gock.IsDone())
+
+	// 仅空白 AppName 回退默认 alwqx-sec/<version>。
+	gock.New("https://data.sec.gov").
+		Get("/submissions/CIK0000320193.json").
+		MatchHeader("User-Agent", `^alwqx-sec/.* me@example\.org$`).
+		Reply(200).BodyString(submissionsBody)
+	blankClient := &Client{Email: "me@example.org", AppName: "  \t  ", DisableDiskCache: true}
+	_, err = blankClient.Profile(context.Background(), 320193)
+	require.NoError(t, err)
+	require.True(t, gock.IsDone())
+
+	// 含换行符或非法控制字符的 AppName 应直接拒绝，不发起 HTTP 请求。
+	for _, bad := range []string{
+		"opensec/1.0\r\nX-Injected: 1",
+		"opensec/1.0\n",
+		"opensec/1.0\r",
+		"\r\n",
+		"opensec\x00/1.0",
+		"opensec\x7f/1.0",
+	} {
+		badClient := &Client{Email: "me@example.org", AppName: bad, DisableDiskCache: true}
+		_, err := badClient.Profile(context.Background(), 320193)
+		require.ErrorContains(t, err, "换行符或控制字符", "bad AppName: %q", bad)
+	}
 }

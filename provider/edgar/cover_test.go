@@ -3,6 +3,8 @@ package edgar
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -163,4 +165,38 @@ func TestReadFilingsRecoversPanic(t *testing.T) {
 	require.Len(t, results, 4)
 	require.Equal(t, 6, failed)
 	require.ErrorIs(t, firstErr, utils.ErrPanic)
+}
+
+func TestCoverSharesDisableDiskCache(t *testing.T) {
+	defer gock.Off()
+	home := isolateHome(t)
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	ignoredDir := t.TempDir()
+
+	c := &Client{Email: "me@example.org", CacheDir: ignoredDir, DisableDiskCache: true}
+	gock.New("https://data.sec.gov").Get("/submissions/CIK0001067983.json").Reply(200).
+		BodyString(`{"name":"BERKSHIRE","filings":{"recent":{"accessionNumber":["0001-26-000002"],"filingDate":["2026-08-10"],"form":["10-Q"]}}}`)
+	page := coverPage("Document and Entity Information - shares", []string{"Jun. 30, 2026", "Jul. 29, 2026"},
+		[3]string{"us-gaap_StatementClassOfStockAxis=us-gaap_CommonClassBMember", "", ""},
+		[3]string{"dei_EntityCommonStockSharesOutstanding", "", "1,408,503,417"})
+	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1067983/000126000002/R1.htm").Reply(200).BodyString(page)
+
+	result, err := c.CoverShares(context.Background(), 1067983, "2026-01-01")
+	require.NoError(t, err)
+	require.Len(t, result.Points, 1)
+	require.Equal(t, 1408503417.0, result.Points[0].Classes[0].Shares)
+	require.True(t, gock.IsDone())
+
+	// 第二次调用复用 Client.subs 内存缓存（不再请求 submissions），但 R1.htm 未写磁盘缓存故重新拉取。
+	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1067983/000126000002/R1.htm").Reply(200).BodyString(page)
+	result, err = c.CoverShares(context.Background(), 1067983, "2026-01-01")
+	require.NoError(t, err)
+	require.Len(t, result.Points, 1)
+	require.True(t, gock.IsDone())
+
+	_, err = os.Stat(filepath.Join(home, ".sec"))
+	require.ErrorIs(t, err, os.ErrNotExist, "禁用磁盘缓存时不应创建 ~/.sec")
+	requireEmptyDir(t, workDir)
+	requireEmptyDir(t, ignoredDir)
 }

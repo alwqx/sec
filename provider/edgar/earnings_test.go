@@ -3,6 +3,8 @@ package edgar
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -140,4 +142,41 @@ func TestClassEarnings(t *testing.T) {
 	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1067983/000126000001/FilingSummary.xml").Reply(500)
 	_, err = c.ClassEarnings(context.Background(), 1067983, "2015-01-01")
 	require.ErrorContains(t, err, "利润表")
+}
+
+func TestClassEarningsDisableDiskCache(t *testing.T) {
+	defer gock.Off()
+	home := isolateHome(t)
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	ignoredDir := t.TempDir()
+
+	c := &Client{Email: "me@example.org", CacheDir: ignoredDir, DisableDiskCache: true}
+	gock.New("https://data.sec.gov").Get("/submissions/CIK0001403161.json").Reply(200).
+		BodyString(`{"name":"VISA","filings":{"recent":{"accessionNumber":["0002-25-000002"],"filingDate":["2025-11-06"],"form":["10-K"]}}}`)
+	summary := `<FilingSummary><MyReports><Report><HtmlFileName>R4.htm</HtmlFileName><LongName>2 - Statement - CONSOLIDATED STATEMENTS OF OPERATIONS</LongName><MenuCategory>Statements</MenuCategory></Report></MyReports></FilingSummary>`
+	page := earningsPage("CONSOLIDATED STATEMENTS OF OPERATIONS - USD ($) shares in Millions", []string{"Sep. 30, 2025", "Sep. 30, 2024"},
+		[4]string{"us-gaap_StatementClassOfStockAxis=us-gaap_CommonClassAMember", "", "", ""},
+		[4]string{"us-gaap_EarningsPerShareDiluted", "", "$ 10.20", "$ 9.73"},
+		[4]string{"us-gaap_WeightedAverageNumberOfDilutedSharesOutstanding", "", "1,966", "2,029"})
+	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1403161/000225000002/FilingSummary.xml").Reply(200).BodyString(summary)
+	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1403161/000225000002/R4.htm").Reply(200).BodyString(page)
+
+	result, err := c.ClassEarnings(context.Background(), 1403161, "2025-01-01")
+	require.NoError(t, err)
+	require.Len(t, result.Earnings, 2)
+	require.True(t, gock.IsDone())
+
+	// 第二次调用复用 Client.subs 内存缓存，但申报页未写磁盘缓存故重新拉取。
+	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1403161/000225000002/FilingSummary.xml").Reply(200).BodyString(summary)
+	gock.New("https://www.sec.gov").Get("/Archives/edgar/data/1403161/000225000002/R4.htm").Reply(200).BodyString(page)
+	result, err = c.ClassEarnings(context.Background(), 1403161, "2025-01-01")
+	require.NoError(t, err)
+	require.Len(t, result.Earnings, 2)
+	require.True(t, gock.IsDone())
+
+	_, err = os.Stat(filepath.Join(home, ".sec"))
+	require.ErrorIs(t, err, os.ErrNotExist, "禁用磁盘缓存时不应创建 ~/.sec")
+	requireEmptyDir(t, workDir)
+	requireEmptyDir(t, ignoredDir)
 }
