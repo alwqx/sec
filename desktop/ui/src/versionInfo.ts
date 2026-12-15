@@ -21,8 +21,20 @@ export function showInstaller(web: boolean, update: UpdateDetails): boolean {
   return !web && update.asset !== null
 }
 
+// canAutoUpdate 决定是否给出「自动更新」按钮：后端确认当前 Desktop 可以原地替换为该版本。
+export function canAutoUpdate(web: boolean, update: UpdateDetails): boolean {
+  return !web && update.status === 'available' && update.auto_update === true
+}
+
+// restartNote 返回新版本安装后、重启前的说明；canRestart 表示窗口提供了重启入口。
+export function restartNote(version: string, canRestart: boolean): string {
+  return canRestart
+    ? `${version} 已安装，重启应用后生效。`
+    : `${version} 已安装，请退出并重新打开应用后生效。`
+}
+
 export function footerNote(web: boolean): string {
   return web
     ? '仅在点击时检查更新；Web 版的服务由终端里的 sec web 提供，关闭终端或按 Ctrl+C 即停止。'
-    : '仅在点击时检查更新；下载和安装通过系统浏览器进行，安装前请退出应用。'
+    : '仅在点击时检查更新；自动更新会下载官方安装包、校验 sha256 后替换当前应用，重启后生效。也可下载安装包手动安装，安装前请退出应用。'
 }

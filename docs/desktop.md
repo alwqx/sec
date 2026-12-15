@@ -299,14 +299,26 @@ provider 在保持原有数值字段的同时，通过 `MissingTenors` 记录上
 
 设置页「关于 SEC Desktop」展示链接器注入的版本、构建时间、提交号及当前平台；未注入版本时显示开发构建，其他缺失字段显示未知。仅点击「检查更新」时查询 GitHub 最新正式 Release，CLI 与 Desktop 共用 `release.FetchLatest`。版本按语义版本比较，区分可更新、已是最新、当前版本更高及无法比较；查询失败时保留直接访问 Release 的入口。
 
-macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Windows amd64 匹配 `sec-<tag>-desktop-windows-amd64.zip`，不将 CLI 压缩包（如 `sec-<tag>-windows-amd64.zip`）作为安装包。无匹配文件时提示用户前往 Release 查看。原生应用通过绑定在系统浏览器打开官方发布页面或安装包链接，开发浏览器使用新标签；下载和安装由用户完成，不替换运行中的应用。链接仅允许 `https://github.com/alwqx/sec/releases/` 下的发布与下载路径。
+macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Windows amd64 匹配 `sec-<tag>-desktop-windows-amd64.zip`，不将 CLI 压缩包（如 `sec-<tag>-windows-amd64.zip`）作为安装包。无匹配文件时提示用户前往 Release 查看。原生应用通过绑定在系统浏览器打开官方发布页面或安装包链接，开发浏览器使用新标签；链接仅允许 `https://github.com/alwqx/sec/releases/` 下的发布与下载路径。
+
+#### 自动更新
+
+macOS 与 Windows 的 Desktop 窗口在检查到新版本且有匹配安装包时显示「自动更新到 vX」（`/api/v1/updates` 返回 `auto_update: true`）。点击后后端重新查询最新 Release，只升不降：开发版本、无法比较或不低于最新版本时拒绝（409），与不带 `--force` 的 `sec upgrade` 一致。安装包经 `release.DownloadAsset` 下载到临时目录，只接受官方 `releases/download/` 链接，按 GitHub 提供的 sha256 校验，没有校验值或不一致时拒绝安装。
+
+- **macOS**：可执行文件须位于 `*.app/Contents/MacOS/` 下；从系统隔离位置（App Translocation）运行时提示先拖到「应用程序」。下载前先在安装目录试建临时目录确认可写：直接从 DMG 运行时镜像只读，同样提示拖到「应用程序」；外接磁盘等 `/Volumes/` 下的可写位置照常更新。挂载 DMG（只读、不显示），用 `ditto` 把 `sec.app` 复制到当前 `.app` 所在目录，`codesign --verify --deep --strict` 校验后，把当前 `.app` 改名为 `.sec-desktop-old-*.app`，再把新 `.app` 改名到原位置。
+- **Windows**：下载前同样确认 exe 所在目录可写；从 ZIP 取出根目录的 `sec-desktop.exe` 写到 `sec-desktop.exe.new`，把运行中的 exe 改名为 `sec-desktop.exe.old`，再把新文件改名到原位置。
+
+替换都在同一目录内改名完成，失败时回滚，当前程序保持可用；目录不可写时提示手动下载安装包。安装完成后显示「立即重启」：窗口绑定 `secRestartForUpdate` 启动新版本并关闭当前窗口（macOS 由 shell 等待旧进程退出后 `open` 新 `.app`，Windows 直接启动新 exe，都带 `-wait-pid <旧 PID>`，新进程等旧进程退出再打开窗口；子进程用新会话（macOS `Setsid`）或独立进程组（Windows `CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS`）脱离当前应用）。启动时 `CleanupUpdateLeftovers` 删除上次更新留下的旧版本；安装中途的文件（`.sec-desktop-new-*`、`sec-desktop.exe.new`）只在带 `-wait-pid` 的更新后启动时清理，避免更新进行中另开的窗口删掉它们。同一进程内只安装一次，安装后再次请求直接返回待重启的版本。`sec web` 不提供自动更新，仍提示使用 `sec upgrade`。
+
+**已知限制（来源校验）**：sha256 校验值与下载链接来自同一个 GitHub Release API 响应，能发现传输损坏，但不能防御 Release 本身被篡改（如发布账号或 GitHub 被攻破）。macOS 包只有 ad-hoc 签名，`codesign --verify` 只确认包内容与签名一致，不校验签名者；Windows 包没有 Authenticode 签名，不做签名校验。今后 macOS 改用 Developer ID 签名、Windows 加 Authenticode 签名后，应在替换前额外校验签名者（macOS 用 `codesign --verify -R` 指定 Team ID 的要求，或比对当前应用的 designated requirement）。Go 下载的文件不带隔离属性（quarantine），新版本首次启动不会被 Gatekeeper 拦截。
 
 ### 新增 API
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/version` | 当前版本、构建时间、提交号、平台与官方 Release 地址，无外部网络请求 |
-| GET | `/api/v1/updates` | 手动查询最新正式版本、比较状态及匹配当前平台的 Desktop 安装包；GitHub 错误返回 502 |
+| GET | `/api/v1/updates` | 手动查询最新正式版本、比较状态及匹配当前平台的 Desktop 安装包，`auto_update` 表示能否应用内自动更新，`pending_restart` 为已安装待重启的版本；GitHub 错误返回 502 |
+| POST | `/api/v1/updates/install` | Desktop（macOS／Windows）下载、校验并安装最新正式版本，返回 `version` 与 `restart_required`；Web 版或不支持的平台 400，正在安装、开发版本或已是最新 409，无匹配安装包 404，下载或校验失败 502 |
 | GET | `/api/v1/watchlist` | 读取 CLI／Desktop 共享自选（含投资逻辑、备注、标签与清单勾选摘要），返回 results |
 | POST | `/api/v1/watchlist` | JSON `action=add` 与 `security`、`action=remove` 与 `code`，或 `action=update` 与 `code` 及局部修改字段（`thesis`/`note`/`tags`/`add_tags`/`remove_tags`/`checklist`/`check`/`shares`/`clear_shares`；`shares` 须为不超过 1e12 的正数，指数不能设置，与 `clear_shares` 同时指定返回 400）；按文件锁内最新列表执行读改写，要求鉴权与同源 |
 | GET | `/api/v1/watchlist/checklist` | 不传 `code` 返回内置四类检查清单模板；传 `code` 返回该自选证券的检查清单视图，`quality=1` 时附带 `sec quality` 事实参考指标（港股、美股外国公司标注暂不支持） |

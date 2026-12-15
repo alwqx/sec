@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -62,4 +64,9 @@ func messageBox(text string, style uint32) int32 {
 	textPtr, _ := windows.UTF16PtrFromString(text)
 	answer, _ := windows.MessageBox(0, textPtr, titlePtr, style)
 	return answer
+}
+
+// detachProcess 让自动更新后启动的新版本脱离当前进程组和控制台，当前应用退出时不受影响。
+func detachProcess(command *exec.Cmd) {
+	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
 }

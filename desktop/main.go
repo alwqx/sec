@@ -22,6 +22,7 @@ import (
 func main() {
 	dev := flag.Bool("dev", false, "开发模式：加载 Vite dev server（5173）并打开 CORS")
 	debug := flag.Bool("debug", false, "开启 debug 日志与 WebView 调试工具")
+	waitPID := flag.Int("wait-pid", 0, "自动更新后重启时使用：等待旧版本进程退出再打开窗口")
 	flag.Parse()
 
 	level := slog.LevelInfo
@@ -34,6 +35,10 @@ func main() {
 	if !ensureWebViewRuntime() {
 		os.Exit(1)
 	}
+
+	// 自动更新重启时先等旧版本退出，再清理它留下的旧文件。
+	app.WaitForExit(*waitPID, 15*time.Second)
+	app.CleanupUpdateLeftovers(*waitPID > 0)
 
 	// 监听随机端口；dev 模式固定 3001，便于 Vite 代理。
 	addr := "127.0.0.1:0"
@@ -74,6 +79,16 @@ func main() {
 	}
 	if err := w.Bind("secOpenRelease", app.OpenRelease); err != nil {
 		slog.Error("绑定 Release 入口失败", "error", err)
+	}
+	// 自动更新安装完成后由前端调用：启动新版本，再关闭当前窗口退出。
+	if err := w.Bind("secRestartForUpdate", func() error {
+		if err := backend.RestartForUpdate(detachProcess); err != nil {
+			return err
+		}
+		w.Dispatch(w.Terminate)
+		return nil
+	}); err != nil {
+		slog.Error("绑定更新重启入口失败", "error", err)
 	}
 	w.Navigate(url)
 

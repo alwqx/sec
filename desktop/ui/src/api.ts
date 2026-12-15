@@ -213,6 +213,10 @@ export function versionDetails(signal?: AbortSignal): Promise<import('./types').
 export function checkUpdates(signal?: AbortSignal): Promise<import('./types').UpdateDetails> {
   return request('/api/v1/updates', signal)
 }
+// installUpdate 下载、校验并安装最新版本，完成后需重启应用生效；下载较大，耗时取决于网络。
+export function installUpdate(signal?: AbortSignal): Promise<import('./types').UpdateInstallResult> {
+  return request('/api/v1/updates/install', signal, { method: 'POST' })
+}
 
 export function macroCatalog(signal?: AbortSignal): Promise<MacroCatalog> {
   return request('/api/v1/macro/catalog', signal)

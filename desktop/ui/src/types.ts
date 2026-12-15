@@ -654,6 +654,14 @@ export interface UpdateDetails {
   status: 'available' | 'current' | 'ahead' | 'unknown'
   release_url: string
   asset: { name: string; browser_download_url: string; size: number } | null
+  // auto_update：Desktop 能在应用内下载、校验并安装该版本；pending_restart：已安装、等待重启的版本。旧版后端没有这两个字段。
+  auto_update?: boolean
+  pending_restart?: string
+}
+
+export interface UpdateInstallResult {
+  version: string
+  restart_required: boolean
 }
 
 export interface MacroOption { flag: string; label: string; values?: { value: string; label: string }[] }

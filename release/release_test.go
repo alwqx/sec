@@ -1,7 +1,11 @@
 package release
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -67,5 +71,38 @@ func TestReleaseURLValidation(t *testing.T) {
 	}
 	for _, raw := range []string{"http://github.com/alwqx/sec/releases/latest", "https://github.com@evil.example/alwqx/sec/releases/latest", "https://github.com/other/repo/releases/latest", LatestURL + "?redirect=evil", "https://github.com/alwqx/sec/releases/tag/../../other", "javascript:alert(1)"} {
 		require.Error(t, ValidateURL(raw))
+	}
+}
+
+func TestDownloadAsset(t *testing.T) {
+	defer gock.Off()
+	payload := []byte("desktop installer")
+	sum := sha256.Sum256(payload)
+	good := &Asset{Name: "sec.dmg", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v1.0.0/sec.dmg", Size: int64(len(payload)), Digest: "sha256:" + hex.EncodeToString(sum[:])}
+	dir := t.TempDir()
+
+	gock.New("https://github.com").Get("/alwqx/sec/releases/download/v1.0.0/sec.dmg").Reply(200).Body(bytes.NewReader(payload))
+	path, err := DownloadAsset(context.Background(), good, dir)
+	require.NoError(t, err)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, payload, data)
+	require.NoError(t, os.Remove(path))
+
+	bad := *good
+	bad.Digest = "sha256:00"
+	gock.New("https://github.com").Get("/alwqx/sec/releases/download/v1.0.0/sec.dmg").Reply(200).Body(bytes.NewReader(payload))
+	_, err = DownloadAsset(context.Background(), &bad, dir)
+	require.ErrorContains(t, err, "校验失败")
+	entries, _ := os.ReadDir(dir)
+	require.Empty(t, entries, "校验失败不留下文件")
+
+	for _, asset := range []Asset{
+		{Name: "sec.dmg", BrowserDownloadURL: "https://example.com/alwqx/sec/releases/download/v1.0.0/sec.dmg"},
+		{Name: "sec.dmg", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/latest"},
+		{Name: "../sec.dmg", BrowserDownloadURL: good.BrowserDownloadURL},
+	} {
+		_, err = DownloadAsset(context.Background(), &asset, dir)
+		require.Error(t, err, asset)
 	}
 }
