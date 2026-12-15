@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { UpdateDetails, VersionDetails } from './types'
-import { footerNote, isWeb, platformLabel, showInstaller, updateNote } from './versionInfo.ts'
+import { canAutoUpdate, footerNote, isWeb, platformLabel, restartNote, showInstaller, updateNote } from './versionInfo.ts'
 
 const details: VersionDetails = { version: 'v0.4.10', build_time: '', git_commit: '', os: 'linux', arch: 'amd64', release_url: '' }
 const asset = { name: 'sec-v0.4.10-desktop-darwin-arm64.dmg', browser_download_url: 'https://example.org/a.dmg', size: 1 }
@@ -30,4 +30,15 @@ test('Desktop 有安装包时给出下载链接，没有时说明原因', () => 
   assert.equal(showInstaller(false, update(false)), false)
   assert.match(updateNote(false, update(false)), /Desktop 安装包/)
   assert.match(footerNote(false), /退出应用/)
+})
+
+test('只有后端确认可以自动更新的 Desktop 新版本才给出自动更新按钮', () => {
+  const available: UpdateDetails = { ...update(true), status: 'available', auto_update: true }
+  assert.equal(canAutoUpdate(false, available), true)
+  assert.equal(canAutoUpdate(true, available), false)
+  assert.equal(canAutoUpdate(false, { ...available, auto_update: false }), false)
+  assert.equal(canAutoUpdate(false, { ...available, auto_update: undefined }), false, '旧版后端没有该字段')
+  assert.equal(canAutoUpdate(false, { ...available, status: 'current' }), false)
+  assert.match(restartNote('v0.5.0', true), /重启应用/)
+  assert.match(restartNote('v0.5.0', false), /退出并重新打开/)
 })

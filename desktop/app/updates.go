@@ -35,9 +35,11 @@ func (s *desktopServer) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	// Web 版随 CLI 发布，用 sec upgrade 升级，不提供 Desktop 安装包。
 	var asset *release.Asset
 	if !s.web {
-		asset = release.DesktopAsset(info, runtime.GOOS, runtime.GOARCH)
+		asset = release.DesktopAsset(info, updateGOOS, runtime.GOARCH)
 	}
-	writeJSON(w, map[string]any{"latest_version": info.TagName, "status": status, "release_url": release.PageURL(info.TagName), "asset": asset})
+	// auto_update：Desktop 能否在应用内下载并替换为新版本；pending_restart：已安装、等待重启的版本。
+	autoUpdate := status == "available" && asset != nil && s.autoUpdateSupported()
+	writeJSON(w, map[string]any{"latest_version": info.TagName, "status": status, "release_url": release.PageURL(info.TagName), "asset": asset, "auto_update": autoUpdate, "pending_restart": s.updates.pending()})
 }
 
 // mode 返回前端运行形态：desktop 或 web。

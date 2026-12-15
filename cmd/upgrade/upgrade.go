@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -129,17 +128,8 @@ func shouldUpgrade(current, latest string, force bool) (bool, error) {
 	return false, nil
 }
 
-// verifyDigest 校验下载内容。digest 是 GitHub 对 Release 文件计算的 sha256，没有校验值时拒绝安装。
-func verifyDigest(digest string, sum []byte) error {
-	want, ok := strings.CutPrefix(digest, "sha256:")
-	if !ok || want == "" {
-		return fmt.Errorf("发布文件没有 sha256 校验值（%q），拒绝安装", digest)
-	}
-	if got := hex.EncodeToString(sum); !strings.EqualFold(got, want) {
-		return fmt.Errorf("sha256 校验失败，文件可能已损坏或被篡改：期望 %s，实际 %s", want, got)
-	}
-	return nil
-}
+// verifyDigest 校验下载内容，与 Desktop 自动更新共用 release.VerifyDigest。
+var verifyDigest = release.VerifyDigest
 
 // fetchLatestRelease 获取最新的 release 信息
 func fetchLatestRelease(ctx context.Context) (*releaseInfo, error) { return release.FetchLatest(ctx) }

@@ -3,12 +3,16 @@ package release
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -101,4 +105,61 @@ func desktopAssetName(tag, goos, arch string) string {
 		return "sec-" + tag + "-desktop-windows-amd64.zip"
 	}
 	return ""
+}
+
+// VerifyDigest 校验下载内容。digest 是 GitHub 对 Release 文件计算的 sha256，没有校验值时拒绝安装。
+func VerifyDigest(digest string, sum []byte) error {
+	want, ok := strings.CutPrefix(digest, "sha256:")
+	if !ok || want == "" {
+		return fmt.Errorf("发布文件没有 sha256 校验值（%q），拒绝安装", digest)
+	}
+	if got := hex.EncodeToString(sum); !strings.EqualFold(got, want) {
+		return fmt.Errorf("sha256 校验失败，文件可能已损坏或被篡改：期望 %s，实际 %s", want, got)
+	}
+	return nil
+}
+
+// maxAssetSize 是下载 Release 文件的上限，防止异常响应写满磁盘。
+const maxAssetSize = 1 << 30
+
+// DownloadAsset 把官方 Release 文件下载到 dir 下，sha256 校验通过后返回文件路径；失败时不留下文件。
+func DownloadAsset(ctx context.Context, a *Asset, dir string) (string, error) {
+	if err := ValidateURL(a.BrowserDownloadURL); err != nil || !strings.HasPrefix(a.BrowserDownloadURL, "https://github.com/alwqx/sec/releases/download/") {
+		return "", fmt.Errorf("仅支持从 SEC 官方 GitHub Release 下载")
+	}
+	if a.Name == "" || a.Name != path.Base(a.Name) || strings.ContainsAny(a.Name, `/\`) {
+		return "", fmt.Errorf("发布文件名无效：%q", a.Name)
+	}
+	response, err := utils.MakeRequest(ctx, http.MethodGet, a.BrowserDownloadURL, nil, nil, 10*time.Minute)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("下载 %s 返回状态 %d", a.Name, response.StatusCode)
+	}
+	target := filepath.Join(dir, a.Name)
+	file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, maxAssetSize+1))
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil && written > maxAssetSize {
+		err = fmt.Errorf("发布文件过大")
+	}
+	if err == nil && a.Size > 0 && written != a.Size {
+		err = fmt.Errorf("下载不完整：期望 %d 字节，实际 %d 字节", a.Size, written)
+	}
+	if err == nil {
+		err = VerifyDigest(a.Digest, hash.Sum(nil))
+	}
+	if err != nil {
+		_ = os.Remove(target)
+		return "", err
+	}
+	return target, nil
 }
