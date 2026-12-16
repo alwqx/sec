@@ -8,6 +8,12 @@ on:
   release:
     types: [created] # 表示在创建新的 Release 时触发
 
+env:
+  # 匿名使用统计上报端点，注入 github.com/alwqx/sec/telemetry.Endpoint；优先读取仓库变量 SEC_TELEMETRY_ENDPOINT。
+  # CLI、macOS Desktop、Windows Desktop 三处构建都必须注入（telemetry/release_injection_test.go 在每次 CI 中校验），
+  # 否则对应平台会静默无数据。用户未开启统计时客户端不会发出任何请求，见 docs/telemetry.md。
+  SEC_TELEMETRY_ENDPOINT: ${{ vars.SEC_TELEMETRY_ENDPOINT || 'https://telemetry.alwq.xyz/v1/events' }}
+
 jobs:
   build-go-binary:
     runs-on: ubuntu-24.04
@@ -52,7 +58,7 @@ jobs:
           extra_files: README.md # 需要包含的额外文件
           project_path: "./"
           build_flags: -v
-          ldflags: -X "github.com/alwqx/sec/version.Version=${{ env.SEC_VERSION }}" -X "github.com/alwqx/sec/version.BuildTime=${{ env.SEC_BUILD_TIME }}" -X github.com/alwqx/sec/version.GitCommit=${{ env.SEC_SHORT_SHA }}
+          ldflags: -X "github.com/alwqx/sec/version.Version=${{ env.SEC_VERSION }}" -X "github.com/alwqx/sec/version.BuildTime=${{ env.SEC_BUILD_TIME }}" -X github.com/alwqx/sec/version.GitCommit=${{ env.SEC_SHORT_SHA }} -X "github.com/alwqx/sec/telemetry.Endpoint=${{ env.SEC_TELEMETRY_ENDPOINT }}"
 
   # macOS 桌面版：构建前端 → 编译桌面二进制 → 封装 .app → 打包 .dmg 上传。
   # 当前只在 macos-15（Apple Silicon，arm64）上构建；固定版本，避免 macos-latest 切换时构建环境悄悄变化；Intel/通用二进制留待后续。
@@ -89,8 +95,14 @@ jobs:
       - name: Build desktop binary
         run: |
           CGO_ENABLED=1 go build -o sec-desktop \
-            -ldflags '-X "github.com/alwqx/sec/version.Version=${{ env.SEC_VERSION }}" -X "github.com/alwqx/sec/version.BuildTime=${{ env.SEC_BUILD_TIME }}" -X "github.com/alwqx/sec/version.GitCommit=${{ env.SEC_SHORT_SHA }}"' \
+            -ldflags '-X "github.com/alwqx/sec/version.Version=${{ env.SEC_VERSION }}" -X "github.com/alwqx/sec/version.BuildTime=${{ env.SEC_BUILD_TIME }}" -X "github.com/alwqx/sec/version.GitCommit=${{ env.SEC_SHORT_SHA }}" -X "github.com/alwqx/sec/telemetry.Endpoint=${{ env.SEC_TELEMETRY_ENDPOINT }}"' \
             ./desktop
+
+      - name: Verify telemetry endpoint injection
+        run: |
+          set -euo pipefail
+          test -n "${SEC_TELEMETRY_ENDPOINT}"
+          go version -m sec-desktop | grep -F "telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}"
 
       - name: Package macOS app (.app → .dmg)
         run: |
@@ -173,6 +185,8 @@ jobs:
           STAGING="sec-${SEC_VERSION}-desktop-windows-amd64"
           mkdir -p "${STAGING}"
           bash desktop/build-windows.sh "${STAGING}/sec-desktop.exe" "${SEC_VERSION}"
+          test -n "${SEC_TELEMETRY_ENDPOINT}"
+          go version -m "${STAGING}/sec-desktop.exe" | grep -F "telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}"
           echo "STAGING=${STAGING}" >> "$GITHUB_ENV"
 
       # zip 内只有 sec-desktop.exe，解压即可运行；文件名和 release.DesktopAsset 的匹配规则一致。

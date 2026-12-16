@@ -5,6 +5,7 @@
 #
 # 需要 cgo 和 MinGW-w64 编译器（GitHub windows runner 自带）；在其他系统交叉编译时自行设置 CC/CXX。
 # 环境变量 SEC_VERSION、SEC_BUILD_TIME、SEC_SHORT_SHA 存在时注入到 version 包，和 CLI、macOS 版一致。
+# 环境变量 SEC_TELEMETRY_ENDPOINT 存在时注入 telemetry.Endpoint（Release 构建必须设置），构建后校验已写入二进制。
 # 前端需先 npm run build，否则只内嵌占位页面。
 set -euo pipefail
 
@@ -31,6 +32,13 @@ LDFLAGS="-H windowsgui"
 [[ -n "${SEC_VERSION:-}" ]] && LDFLAGS+=" -X github.com/alwqx/sec/version.Version=${SEC_VERSION}"
 [[ -n "${SEC_BUILD_TIME:-}" ]] && LDFLAGS+=" -X github.com/alwqx/sec/version.BuildTime=${SEC_BUILD_TIME}"
 [[ -n "${SEC_SHORT_SHA:-}" ]] && LDFLAGS+=" -X github.com/alwqx/sec/version.GitCommit=${SEC_SHORT_SHA}"
+[[ -n "${SEC_TELEMETRY_ENDPOINT:-}" ]] && LDFLAGS+=" -X github.com/alwqx/sec/telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}"
 
 GOOS=windows GOARCH="${GOARCH:-amd64}" CGO_ENABLED=1 go build -ldflags "${LDFLAGS}" -o "${OUTPUT}" "${SCRIPT_DIR}"
+if [[ -n "${SEC_TELEMETRY_ENDPOINT:-}" ]]; then
+	go version -m "${OUTPUT}" | grep -qF "telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}" || {
+		echo "构建产物缺少 telemetry.Endpoint 注入" >&2
+		exit 1
+	}
+fi
 echo "已生成 ${OUTPUT}（版本 ${NUMERIC_VERSION}）"
