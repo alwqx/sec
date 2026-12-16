@@ -1,6 +1,7 @@
 import type { BasicSecurity, WatchlistEntry, WatchlistPatch, ChecklistView, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, LookThroughReport, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
+import type { TelemetrySettings } from './telemetry.ts'
 
 // APIError 保留请求失败时的 HTTP 状态码，便于界面区分资源不存在（404）和临时故障。
 export class APIError extends Error {
@@ -359,4 +360,18 @@ export function usFinancials(code: string, statement: string, period: string, si
 
 export function quality(code: string, signal?: AbortSignal): Promise<import('./types').QualityResult> {
   return request(`/api/v1/quality?${new URLSearchParams({ code })}`, signal)
+}
+
+export function telemetrySettings(signal?: AbortSignal): Promise<TelemetrySettings> {
+  return request('/api/v1/telemetry/settings', signal)
+}
+
+export function setTelemetryEnabled(enabled: boolean): Promise<TelemetrySettings> {
+  return request('/api/v1/telemetry/settings', undefined, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+  })
+}
+
+export function resetTelemetryID(): Promise<TelemetrySettings> {
+  return request('/api/v1/telemetry/reset-id', undefined, { method: 'POST' })
 }

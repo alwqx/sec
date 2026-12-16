@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/provider/metal"
+	"github.com/alwqx/sec/telemetry"
 )
 
 // Options 配置工作台服务。
@@ -41,7 +42,11 @@ func New(opts Options) *Server {
 	if token == "" {
 		token = newToken()
 	}
-	return &Server{s: &desktopServer{token: token, dev: opts.Dev, web: opts.Web, persistentToken: opts.Token != ""}}
+	surface := telemetry.SurfaceDesktop
+	if opts.Web {
+		surface = telemetry.SurfaceWeb
+	}
+	return &Server{s: &desktopServer{token: token, dev: opts.Dev, web: opts.Web, persistentToken: opts.Token != "", telemetry: newTelemetryRecorder(surface)}}
 }
 
 // LaunchURL 返回带一次性凭据的启动链接，base 是首页地址（如 http://127.0.0.1:8686/）。

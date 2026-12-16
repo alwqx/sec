@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist, updateWatchlistItem } from './api'
+import { tracker } from './telemetry'
 import { bottomNavItem, computeSidebarTooltipPosition, findPage, navGroups, sidebarToggleText, watchNavBadge, type Page, type SidebarTooltipPosition } from './navigation'
 import { sameSecurity, securityMarketLabel } from './security'
 import type { BasicSecurity, WatchlistPatch, WorkspaceSettings, WorkspaceState } from './types'
@@ -103,6 +104,7 @@ export default function App() {
       setWorkspace(state)
       setSelected(current => current ?? state.watchlist[0] ?? null)
       setSidebarHidden(state.settings.sidebar_hidden ?? false)
+      tracker.markReady(performance.now())
       setReady(true)
     }).catch((e: unknown) => {
       if (!controller.signal.aborted) setStoreError(e instanceof Error ? e.message : String(e))
@@ -119,6 +121,9 @@ export default function App() {
   }, [workspace.settings.theme])
 
   useEffect(() => () => searchController.current?.abort(), [])
+  // 使用统计（开关在 main.tsx 读取）：首个页面浏览带上首次可交互耗时。研究页只有选中证券时才记录栏目。
+  const researchTab = page === 'research' && selected ? tab : undefined
+  useEffect(() => { if (ready) tracker.pageView(page, researchTab) }, [ready, page, researchTab])
   // 对话面板自己回到最新的问答，不回到顶部。
   useEffect(() => { if (page !== 'ask') pageContentRef.current?.scrollTo(0, 0) }, [page])
   // 侧栏展开/收起后：若键盘焦点仍停留在切换按钮上，按新布局重算提示位置与文案；否则收起旧提示。
@@ -447,7 +452,7 @@ export default function App() {
                 <div className="research-tabs" role="tablist" aria-label="个股研究栏目">{tabs.map((item, index) => <button key={item.id} id={`tab-${item.id}`} role="tab" aria-controls="research-panel" aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} onKeyDown={e => tabKey(e, index)} onClick={() => setTab(item.id)}>{item.title}</button>)}</div>
               </div>
               <div className="research-panel" role="tabpanel" id="research-panel" aria-labelledby={`tab-${tab}`} key={`${selected.ex_code}-${tab}`}>
-                <ErrorBoundary>{tab === 'overview' ? <Overview security={selected} interval={workspace.settings.refresh_seconds} />
+                <ErrorBoundary boundary="panel">{tab === 'overview' ? <Overview security={selected} interval={workspace.settings.refresh_seconds} />
                   : tab === 'technical' ? <Strategy code={selected.ex_code} />
                   : usStock && tab === 'announcements' ? <Filings code={selected.ex_code} />
                   : usStock && tab === 'company' ? <USCompany code={selected.ex_code} />
@@ -472,8 +477,8 @@ export default function App() {
             </> : <div className="welcome-state"><div className="welcome-symbol" aria-hidden="true">↗</div><h2>从一只证券开始研究</h2><p>搜索证券，或从自选列表中选择。<br />行情、公司资料、财报与公告都在这里。</p><div className="welcome-examples">试试 <button onClick={() => void onSearch('招商银行')}>招商银行</button><button onClick={() => void onSearch('腾讯控股')}>腾讯控股</button><button onClick={() => void onSearch('AAPL')}>AAPL</button></div></div>}
           </section>
         </div>}
-        {askOpened && <div hidden={page !== 'ask'}><ErrorBoundary><AIChat security={selected} active={page === 'ask'} contextPulse={askContextPulse} /></ErrorBoundary></div>}
-        <ErrorBoundary key={page}>
+        {askOpened && <div hidden={page !== 'ask'}><ErrorBoundary boundary="page"><AIChat security={selected} active={page === 'ask'} contextPulse={askContextPulse} /></ErrorBoundary></div>}
+        <ErrorBoundary key={page} boundary="page">
         {page === 'macro' && <Macro />}
         {page === 'fx' && <Fx />}
         {page === 'metal' && <Metal />}

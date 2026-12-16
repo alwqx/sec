@@ -40,6 +40,7 @@ func NewWebCLI() *cobra.Command {
 			"The pages and features are the same as sec Desktop. Only this computer can access it. Press Ctrl+C to stop.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			started := time.Now()
 			level := slog.LevelInfo
 			if debug, _ := cmd.Flags().GetBool("debug"); debug {
 				level = slog.LevelDebug
@@ -72,7 +73,9 @@ func NewWebCLI() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return serve(ctx, ln, app.New(app.Options{Web: true, Token: token}), cmd.OutOrStdout(), open)
+			backend := app.New(app.Options{Web: true, Token: token})
+			backend.RecordLaunch(time.Since(started))
+			return serve(ctx, ln, backend, cmd.OutOrStdout(), open)
 		},
 	}
 	cmd.Flags().IntP("port", "p", DefaultPort, "Port to listen on 127.0.0.1 (0 picks a random free port)")
@@ -103,6 +106,11 @@ func serve(ctx context.Context, ln net.Listener, backend *app.Server, out io.Wri
 	srv := &http.Server{Handler: backend.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
+	telemetryCtx, stopTelemetry := context.WithCancel(ctx)
+	defer stopTelemetry()
+	go backend.RunTelemetry(telemetryCtx)
+	// 退出前冲刷埋点，最多等待 1.5 秒，不卡住关闭。
+	defer backend.FlushTelemetry(app.TelemetryExitFlushTimeout)
 
 	fmt.Fprintf(out, "SEC 研究工作台已启动：%s\n", url)
 	fmt.Fprintf(out, "在其他浏览器首次打开请访问（只能用一次）：%s\n", backend.LaunchURL(url))
