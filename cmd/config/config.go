@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/alwqx/sec/config"
+	"github.com/alwqx/sec/telemetry"
 	"github.com/alwqx/sec/utils"
 	"github.com/spf13/cobra"
 )
@@ -59,11 +60,12 @@ func NewConfigCLI() *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s = %s\t# %s\n", name, keys[name].get(cfg), keys[name].description)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "ai = %s\t# 调用模型的 AI 功能，见 docs/ai.md\n", aiSummary(cfg.AI))
+			fmt.Fprintf(cmd.OutOrStdout(), "telemetry = %s\t# 使用统计（独立保存于 ~/.sec/telemetry/state.json），见 docs/telemetry.md\n", telemetrySummary(telemetry.Status(cmd.Context())))
 			return nil
 		},
 	}
 	cmd.Flags().Bool("json", false, "Output JSON")
-	cmd.AddCommand(newAICLI())
+	cmd.AddCommand(newAICLI(), newTelemetryCLI())
 	cmd.AddCommand(&cobra.Command{
 		Use:       "get <key>",
 		Short:     "Print one setting",
