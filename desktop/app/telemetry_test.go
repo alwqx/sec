@@ -66,7 +66,9 @@ func TestTelemetrySettingsGetPutReset(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 	var got telemetrySettings
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
-	require.False(t, got.Enabled, "默认关闭")
+	require.True(t, got.Enabled, "默认开启（Opt-out）")
+	require.True(t, got.ConfigEnabled)
+	require.False(t, got.StateExists, "只读查询不创建 state.json")
 	require.Empty(t, got.InstallID)
 	require.NotContains(t, rr.Body.String(), "state_path", "不返回本地路径")
 
@@ -79,6 +81,7 @@ func TestTelemetrySettingsGetPutReset(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
 	require.True(t, got.Enabled)
 	require.True(t, got.ConfigEnabled)
+	require.True(t, got.StateExists)
 	require.NotEmpty(t, got.InstallID)
 	require.True(t, telemetry.Enabled(context.Background()), "与 CLI 共用 state.json")
 	oldID := got.InstallID
@@ -115,7 +118,7 @@ func TestTelemetrySettingsRequireAuth(t *testing.T) {
 		s.Handler().ServeHTTP(rr, httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"enabled":true}`)))
 		require.Equal(t, http.StatusForbidden, rr.Code, tc.path)
 	}
-	require.False(t, telemetry.Status(context.Background()).ConfigEnabled)
+	require.False(t, telemetry.Status(context.Background()).StateExists, "未鉴权请求不得写入 state.json")
 }
 
 func TestTelemetryFrontendEventWhitelist(t *testing.T) {
@@ -174,8 +177,15 @@ func TestTelemetryFrontendEventWhitelist(t *testing.T) {
 	require.Equal(t, map[string]any{"boundary": "panel", "page": "research"}, events[3].Props)
 }
 
+func disableTelemetry(t *testing.T) {
+	t.Helper()
+	_, err := telemetry.SetEnabled(context.Background(), false)
+	require.NoError(t, err)
+}
+
 func TestTelemetryFrontendEventDisabledNotQueued(t *testing.T) {
 	isolateTelemetry(t)
+	disableTelemetry(t)
 	s := telemetryServer(false)
 	rr := serve(s, http.MethodPost, "/api/v1/telemetry", `{"event":"page_view","props":{"page":"research"}}`)
 	require.Equal(t, http.StatusNoContent, rr.Code)
@@ -248,9 +258,35 @@ func TestTelemetryMiddlewareUsesRoutePattern(t *testing.T) {
 
 func TestTelemetryMiddlewareDisabledRecordsNothing(t *testing.T) {
 	isolateTelemetry(t)
+	disableTelemetry(t)
 	s := telemetryServer(false)
 	serve(s, http.MethodGet, "/api/v1/company?code=bad", "")
 	require.Empty(t, queued(t))
+}
+
+func TestTelemetryDefaultOnThenSettingsOff(t *testing.T) {
+	isolateTelemetry(t)
+	s := telemetryServer(false)
+
+	// 新用户首次请求：默认开启，记录事件并原子初始化 state.json。
+	serve(s, http.MethodGet, "/api/v1/company?code=bad", "")
+	require.Len(t, queued(t), 1)
+	st := telemetry.Status(context.Background())
+	require.True(t, st.Enabled)
+	require.True(t, st.StateExists)
+	require.NotEmpty(t, st.InstallID)
+
+	// 设置页点击关闭：立即持久化 enabled=false，之后不再记录。
+	rr := serve(s, http.MethodPut, "/api/v1/telemetry/settings", `{"enabled":false}`)
+	require.Equal(t, http.StatusOK, rr.Code)
+	var got telemetrySettings
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
+	require.False(t, got.Enabled)
+	require.False(t, got.ConfigEnabled)
+	require.True(t, got.StateExists)
+	serve(s, http.MethodGet, "/api/v1/company?code=bad", "")
+	require.Len(t, queued(t), 1, "关闭后不再新增事件")
+	require.False(t, telemetry.Enabled(context.Background()))
 }
 
 func TestStatusRecorderKeepsFlusher(t *testing.T) {

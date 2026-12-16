@@ -18,7 +18,8 @@ func NewTelemetryCLI() *cobra.Command {
 		Use:   "telemetry",
 		Short: "Inspect and manage local telemetry queue and install ID",
 		Long: "Inspect queued telemetry events in ~/.sec/telemetry/queue.jsonl, reset the random install_id, " +
-			"or clear the local queue. Enable or disable telemetry with `sec config telemetry on|off|status`.",
+			"or clear the local queue. Telemetry is enabled by default (opt-out); disable it at any time with " +
+			"`sec config telemetry off`, or check it with `sec config telemetry status`.",
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(

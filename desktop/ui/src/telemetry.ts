@@ -1,4 +1,4 @@
-// 工作台使用统计（设计见 docs/telemetry.md）：只在用户开启统计后，向同源 POST /api/v1/telemetry
+// 工作台使用统计（设计见 docs/telemetry.md）：默认开启（Opt-out），统计生效时向同源 POST /api/v1/telemetry
 // 发送页面浏览、首屏耗时和错误边界名称。只发送固定枚举，绝不发送证券代码、搜索词、错误信息或堆栈；
 // 所有失败静默忽略，不影响界面。后端会再按白名单校验并补齐版本、系统与安装标识。
 
@@ -7,6 +7,8 @@ import type { Page } from './navigation'
 export interface TelemetrySettings {
   enabled: boolean
   config_enabled: boolean
+  // false 表示尚未生成 ~/.sec/telemetry/state.json，按默认开启处理（旧后端不返回该字段）。
+  state_exists?: boolean
   disabled_by_env?: string
   disabled_reason?: string
   install_id: string
@@ -145,6 +147,16 @@ export const telemetryNeverCollected: readonly string[] = [
   'SEC 联系邮箱、本地路径、用户名、主机名与设备指纹',
   '错误信息原文与堆栈、IP 地址（接收端不保留）',
 ]
+
+// telemetryToggleNote 是开关行的状态说明：环境变量覆盖优先，其次区分状态文件异常、默认开启、已开启与已手动关闭。
+export function telemetryToggleNote(s: Pick<TelemetrySettings, 'config_enabled' | 'state_exists' | 'disabled_by_env' | 'state_error'>): string {
+  const env = telemetryDisabledNote(s)
+  if (env) return env
+  if (s.state_error) return '状态文件异常，已按 Fail-Closed 规则关闭；可点击开启重新写入。'
+  if (s.config_enabled && s.state_exists === false) return '默认开启，可随时关闭。'
+  if (s.config_enabled) return '已开启，可随时关闭。'
+  return '已关闭，可随时重新开启。'
+}
 
 // telemetryDisabledNote 说明环境变量强制关闭的原因；没有环境变量覆盖时返回空字符串。
 export function telemetryDisabledNote(s: Pick<TelemetrySettings, 'disabled_by_env'>): string {

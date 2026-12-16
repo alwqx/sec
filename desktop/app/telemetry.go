@@ -280,9 +280,11 @@ func (s *desktopServer) recordAPIRequest(r *http.Request, rec *statusRecorder, s
 }
 
 // telemetrySettings 是设置页读取的埋点状态，不含本地文件路径。
+// 采集默认开启（Opt-out）：StateExists=false 表示尚未生成 state.json，此时按默认开启展示。
 type telemetrySettings struct {
 	Enabled        bool   `json:"enabled"`
 	ConfigEnabled  bool   `json:"config_enabled"`
+	StateExists    bool   `json:"state_exists"`
 	DisabledByEnv  string `json:"disabled_by_env,omitempty"`
 	DisabledReason string `json:"disabled_reason,omitempty"`
 	InstallID      string `json:"install_id"`
@@ -302,7 +304,7 @@ func (s *desktopServer) telemetryStore(w http.ResponseWriter) *telemetry.Store {
 func writeTelemetrySettings(w http.ResponseWriter, r *http.Request, store *telemetry.Store) {
 	info := store.Status(r.Context())
 	writeJSON(w, telemetrySettings{
-		Enabled: info.Enabled, ConfigEnabled: info.ConfigEnabled, DisabledByEnv: info.DisabledByEnv,
+		Enabled: info.Enabled, ConfigEnabled: info.ConfigEnabled, StateExists: info.StateExists, DisabledByEnv: info.DisabledByEnv,
 		DisabledReason: info.DisabledReason, InstallID: info.InstallID, QueueCount: info.QueueCount, StateError: info.StateError,
 	})
 }

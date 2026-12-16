@@ -16,7 +16,8 @@ func newTelemetryCLI() *cobra.Command {
 		Use:   "telemetry",
 		Short: "Manage local usage telemetry settings (~/.sec/telemetry/state.json)",
 		Long: "Manage usage telemetry preferences stored independently in ~/.sec/telemetry/state.json.\n" +
-			"Telemetry is disabled by default (opt-in) and can always be overridden by DO_NOT_TRACK=1, SEC_TELEMETRY=0, or CI=true.",
+			"Anonymous usage and performance telemetry is enabled by default (opt-out): turn it off at any time with\n" +
+			"`sec config telemetry off`; DO_NOT_TRACK=1, SEC_TELEMETRY=0, or CI=true always force it off. See docs/telemetry.md.",
 		Args: cobra.NoArgs,
 		RunE: runTelemetryStatus,
 	}
@@ -52,7 +53,7 @@ func runTelemetryStatus(cmd *cobra.Command, _ []string) error {
 func newTelemetryToggleCLI(enable bool) *cobra.Command {
 	use, short := "off", "Disable usage telemetry"
 	if enable {
-		use, short = "on", "Enable usage telemetry (opt-in)"
+		use, short = "on", "Re-enable usage telemetry (enabled by default)"
 	}
 	return &cobra.Command{
 		Use:   use,
@@ -92,8 +93,13 @@ func printTelemetryStatus(out io.Writer, status telemetry.StatusInfo) {
 	if status.Enabled {
 		effectiveText = "已开启"
 	}
-	configText := "未开启"
-	if status.ConfigEnabled {
+	configText := "已手动关闭"
+	switch {
+	case status.StateError != "":
+		configText = "状态文件异常（Fail-Closed）"
+	case !status.StateExists:
+		configText = "默认开启（尚未生成状态文件，首次记录时自动创建）"
+	case status.ConfigEnabled:
 		configText = "已开启"
 	}
 	installID := status.InstallID
@@ -107,7 +113,10 @@ func printTelemetryStatus(out io.Writer, status telemetry.StatusInfo) {
 	} else if status.StateError != "" {
 		fmt.Fprintf(out, "禁用原因：%s\n", status.StateError)
 	} else if !status.Enabled {
-		fmt.Fprintln(out, "禁用原因：默认关闭（可用 sec config telemetry on 开启）")
+		fmt.Fprintln(out, "禁用原因：已手动关闭（可用 sec config telemetry on 重新开启）")
+	}
+	if status.Enabled {
+		fmt.Fprintln(out, "关闭方式：sec config telemetry off，或设置 DO_NOT_TRACK=1 / SEC_TELEMETRY=0")
 	}
 	fmt.Fprintf(out, "状态文件：%s\n", status.StatePath)
 	fmt.Fprintf(out, "安装标识：%s（随机 UUID v4，可用 sec telemetry reset-id 重置）\n", installID)
@@ -122,19 +131,20 @@ func printTelemetryStatus(out io.Writer, status telemetry.StatusInfo) {
 // telemetrySummary 是 sec config 概览里 telemetry 的一行摘要。
 func telemetrySummary(status telemetry.StatusInfo) string {
 	if status.Enabled {
-		if status.QueueError != "" {
-			return "已启用（本地队列读取失败）；详情用 sec config telemetry status"
+		prefix := "已启用"
+		if !status.StateExists {
+			prefix = "已启用（默认开启）"
 		}
-		return fmt.Sprintf("已启用（本地队列 %d 条）；详情用 sec config telemetry status", status.QueueCount)
+		if status.QueueError != "" {
+			return prefix + "（本地队列读取失败）；可用 sec config telemetry off 关闭"
+		}
+		return fmt.Sprintf("%s（本地队列 %d 条）；可用 sec config telemetry off 关闭", prefix, status.QueueCount)
 	}
 	if status.DisabledByEnv != "" {
-		if status.ConfigEnabled {
-			return fmt.Sprintf("已关闭（配置已开启，但被环境变量 %s 禁用）；详情用 sec config telemetry status", status.DisabledByEnv)
-		}
-		return fmt.Sprintf("未启用（被环境变量 %s 禁用）；详情用 sec config telemetry status", status.DisabledByEnv)
+		return fmt.Sprintf("已关闭（被环境变量 %s 禁用）；详情用 sec config telemetry status", status.DisabledByEnv)
 	}
 	if status.StateError != "" {
 		return "已关闭（状态文件异常，Fail-Closed）；详情用 sec config telemetry status"
 	}
-	return "未启用；用 sec config telemetry on 开启，详情用 sec config telemetry status"
+	return "已手动关闭；用 sec config telemetry on 重新开启，详情用 sec config telemetry status"
 }

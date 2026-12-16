@@ -25,10 +25,11 @@ func isolateHomeAndEnv(t *testing.T) string {
 func TestConfigTelemetryCommands(t *testing.T) {
 	home := isolateHomeAndEnv(t)
 
-	// 初始状态：默认关闭，且 sec config 概览展示 telemetry 行但不破坏 --json 契约。
+	// 初始状态：默认开启（Opt-out），且 sec config 概览展示 telemetry 行但不破坏 --json 契约。
 	out, err := run(t)
 	require.NoError(t, err)
-	require.Contains(t, out, "telemetry = 未启用")
+	require.Contains(t, out, "telemetry = 已启用（默认开启）")
+	require.Contains(t, out, "sec config telemetry off")
 
 	jsonOut, err := run(t, "--json")
 	require.NoError(t, err)
@@ -37,15 +38,24 @@ func TestConfigTelemetryCommands(t *testing.T) {
 	_, hasTelemetry := cfgMap["telemetry"]
 	require.False(t, hasTelemetry, "sec config --json 契约不得写入或暴露 telemetry 字段")
 
-	// status --json 默认关闭。
+	// status --json 默认开启，且只读查询不创建 state.json。
 	statusJSON, err := run(t, "telemetry", "status", "--json")
 	require.NoError(t, err)
 	var st telemetry.StatusInfo
 	require.NoError(t, json.Unmarshal([]byte(statusJSON), &st))
-	require.False(t, st.Enabled)
-	require.False(t, st.ConfigEnabled)
-	require.Equal(t, telemetry.ReasonStateMissing, st.DisabledReason)
+	require.True(t, st.Enabled)
+	require.True(t, st.ConfigEnabled)
+	require.False(t, st.StateExists)
+	require.Empty(t, st.DisabledReason)
 	require.Equal(t, 0, st.QueueCount)
+	_, err = os.Stat(filepath.Join(home, ".sec", "telemetry"))
+	require.True(t, os.IsNotExist(err), "status 只读不写盘")
+
+	statusText, err := run(t, "telemetry", "status")
+	require.NoError(t, err)
+	require.Contains(t, statusText, "生效状态：已开启")
+	require.Contains(t, statusText, "配置开关：默认开启（尚未生成状态文件")
+	require.Contains(t, statusText, "关闭方式：sec config telemetry off")
 
 	// 开启 telemetry。
 	onOut, err := run(t, "telemetry", "on")
@@ -94,4 +104,23 @@ func TestConfigTelemetryCommands(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, offOut, "已关闭使用统计")
 	require.Contains(t, offOut, "sec telemetry clear")
+
+	// 显式关闭后持久保持关闭，记录不再落盘。
+	offStatus, err := run(t, "telemetry", "status")
+	require.NoError(t, err)
+	require.Contains(t, offStatus, "配置开关：已手动关闭")
+	require.Contains(t, offStatus, "禁用原因：已手动关闭")
+	overviewOff, err := run(t)
+	require.NoError(t, err)
+	require.Contains(t, overviewOff, "telemetry = 已手动关闭")
+
+	// 状态文件损坏时 Fail-Closed 并明确提示。
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".sec", "telemetry", "state.json"), []byte("{broken"), 0600))
+	brokenStatus, err := run(t, "telemetry", "status")
+	require.NoError(t, err)
+	require.Contains(t, brokenStatus, "生效状态：已关闭")
+	require.Contains(t, brokenStatus, "状态文件异常（Fail-Closed）")
+	overviewBroken, err := run(t)
+	require.NoError(t, err)
+	require.Contains(t, overviewBroken, "Fail-Closed")
 }
