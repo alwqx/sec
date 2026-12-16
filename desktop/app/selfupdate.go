@@ -354,6 +354,8 @@ func (s *Server) RestartForUpdate(detach func(*exec.Cmd)) error {
 	if detach != nil {
 		detach(command)
 	}
+	// 新版本启动前冲刷埋点，最多等待 1.5 秒。
+	s.FlushTelemetry(TelemetryExitFlushTimeout)
 	if err = command.Start(); err != nil {
 		return fmt.Errorf("启动新版本失败，请手动重新打开应用：%w", err)
 	}

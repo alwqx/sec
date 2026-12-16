@@ -20,6 +20,7 @@ import (
 )
 
 func main() {
+	started := time.Now()
 	dev := flag.Bool("dev", false, "开发模式：加载 Vite dev server（5173）并打开 CORS")
 	debug := flag.Bool("debug", false, "开启 debug 日志与 WebView 调试工具")
 	waitPID := flag.Int("wait-pid", 0, "自动更新后重启时使用：等待旧版本进程退出再打开窗口")
@@ -39,6 +40,10 @@ func main() {
 	// 自动更新重启时先等旧版本退出，再清理它留下的旧文件。
 	app.WaitForExit(*waitPID, 15*time.Second)
 	app.CleanupUpdateLeftovers(*waitPID > 0)
+	if *waitPID > 0 {
+		// 启动耗时不计入等待旧版本退出的时间。
+		started = time.Now()
+	}
 
 	// 监听随机端口；dev 模式固定 3001，便于 Vite 代理。
 	addr := "127.0.0.1:0"
@@ -59,6 +64,11 @@ func main() {
 			slog.Error("http server", "error", err)
 		}
 	}()
+
+	backend.RecordLaunch(time.Since(started))
+	telemetryCtx, stopTelemetry := context.WithCancel(context.Background())
+	defer stopTelemetry()
+	go backend.RunTelemetry(telemetryCtx)
 
 	// 窗口在进程内打开启动链接，凭据不经过命令行或其他进程。
 	url := backend.LaunchURL(fmt.Sprintf("http://127.0.0.1:%d/", port))
@@ -104,4 +114,6 @@ func main() {
 	}()
 
 	w.Run()
+	// 窗口关闭后冲刷埋点，最多等待 1.5 秒，不卡住退出。
+	backend.FlushTelemetry(app.TelemetryExitFlushTimeout)
 }

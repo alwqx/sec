@@ -26,6 +26,7 @@ type desktopServer struct {
 	downloadRoot    string
 	asks            askConversations
 	updates         selfUpdate
+	telemetry       *telemetryRecorder // 为 nil 时不记录埋点（单元测试直接构造 desktopServer）
 }
 
 // Handler 返回装配好的路由。
@@ -103,12 +104,16 @@ func (s *desktopServer) Handler() http.Handler {
 	mux.Handle("POST /api/v1/ai/ask", s.withAuth(http.HandlerFunc(s.handleAIAsk)))
 	mux.Handle("PUT /api/v1/ai/default", s.withAuth(http.HandlerFunc(s.handleAIDefault)))
 	mux.Handle("PUT /api/v1/ai/enabled", s.withAuth(http.HandlerFunc(s.handleAIEnabled)))
+	mux.Handle("GET /api/v1/telemetry/settings", s.withAuth(http.HandlerFunc(s.handleTelemetrySettings)))
+	mux.Handle("PUT /api/v1/telemetry/settings", s.withAuth(http.HandlerFunc(s.handleTelemetrySetEnabled)))
+	mux.Handle("POST /api/v1/telemetry/reset-id", s.withAuth(http.HandlerFunc(s.handleTelemetryResetID)))
+	mux.Handle("POST /api/v1/telemetry", s.withAuth(http.HandlerFunc(s.handleTelemetryEvent)))
 
 	// 前端 SPA：先尝试真实文件，否则回退 index.html（支持前端路由）。
 	mux.Handle("GET /", s.spa())
 
 	// 兜底捕获 panic，避免单个 provider 异常拖垮整个桌面进程。
-	return s.withRecover(mux)
+	return s.withRecover(s.withTelemetry(mux))
 }
 
 // publicHandler 是实际对外提供服务的 handler，比 Handler 多一层 Host 校验。
@@ -165,6 +170,7 @@ func (s *desktopServer) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		if !s.authorized(r) {
+			skipTelemetry(w)
 			writeError(w, http.StatusForbidden, "访问验证失败，请刷新页面或重新打开应用")
 			return
 		}

@@ -3928,3 +3928,29 @@ button.text-link:hover:not(:disabled) {
     scroll-behavior: auto !important;
   }
 }
+
+/* 使用统计说明 */
+.telemetry-id {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+.telemetry-scope {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 20px;
+  margin-top: 18px;
+}
+.telemetry-scope h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.telemetry-scope ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}

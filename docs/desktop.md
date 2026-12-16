@@ -312,10 +312,17 @@ macOS 与 Windows 的 Desktop 窗口在检查到新版本且有匹配安装包�
 
 **已知限制（来源校验）**：sha256 校验值与下载链接来自同一个 GitHub Release API 响应，能发现传输损坏，但不能防御 Release 本身被篡改（如发布账号或 GitHub 被攻破）。macOS 包只有 ad-hoc 签名，`codesign --verify` 只确认包内容与签名一致，不校验签名者；Windows 包没有 Authenticode 签名，不做签名校验。今后 macOS 改用 Developer ID 签名、Windows 加 Authenticode 签名后，应在替换前额外校验签名者（macOS 用 `codesign --verify -R` 指定 Team ID 的要求，或比对当前应用的 designated requirement）。Go 下载的文件不带隔离属性（quarantine），新版本首次启动不会被 Gatekeeper 拦截。
 
+### 使用统计
+
+设置页「使用统计与性能改进」面板与 `sec config telemetry` 共用 `~/.sec/telemetry/state.json`，默认关闭（Opt-in），开启后才记录页面浏览、首屏耗时、接口耗时（只记路由模板）与错误边界名称。环境变量 `DO_NOT_TRACK`、`SEC_TELEMETRY=0`、`CI=true` 强制关闭时开关置灰并说明原因。窗口关闭和自动更新重启前最多等待 1.5 秒上报。采集范围、接口与红线见 [telemetry.md](telemetry.md)。
+
 ### 新增 API
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET／PUT | `/api/v1/telemetry/settings` | 使用统计开关状态（不含本地路径）／开启或关闭，详见 [telemetry.md](telemetry.md) |
+| POST | `/api/v1/telemetry/reset-id` | 重置随机安装标识 |
+| POST | `/api/v1/telemetry` | 前端白名单埋点事件（`page_view`／`ui_action`／`ui_error`），同源校验，非法事件 400 |
 | GET | `/api/v1/version` | 当前版本、构建时间、提交号、平台与官方 Release 地址，无外部网络请求 |
 | GET | `/api/v1/updates` | 手动查询最新正式版本、比较状态及匹配当前平台的 Desktop 安装包，`auto_update` 表示能否应用内自动更新，`pending_restart` 为已安装待重启的版本；GitHub 错误返回 502 |
 | POST | `/api/v1/updates/install` | Desktop（macOS／Windows）下载、校验并安装最新正式版本，返回 `version` 与 `restart_required`；Web 版或不支持的平台 400，正在安装、开发版本或已是最新 409，无匹配安装包 404，下载或校验失败 502 |

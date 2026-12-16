@@ -165,6 +165,7 @@ var (
 
 	allowedTabs = map[string]bool{
 		"overview":      true,
+		"company":       true,
 		"quote":         true,
 		"kline":         true,
 		"financials":    true,
@@ -440,6 +441,10 @@ var (
 		"POST /api/v1/ai/ask":                    true,
 		"PUT /api/v1/ai/default":                 true,
 		"PUT /api/v1/ai/enabled":                 true,
+		"GET /api/v1/telemetry/settings":         true,
+		"PUT /api/v1/telemetry/settings":         true,
+		"POST /api/v1/telemetry/reset-id":        true,
+		"POST /api/v1/telemetry":                 true,
 	}
 
 	appVersionPattern = regexp.MustCompile(`^(?:dev|v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$`)
