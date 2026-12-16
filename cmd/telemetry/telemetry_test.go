@@ -128,3 +128,33 @@ func TestTelemetryInspectResetClear(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, strings.Contains(out, "本地待发队列为空"))
 }
+
+// TestTelemetryFlushHiddenAndSilent 校验隐藏子命令 flush 不出现在帮助中，且在未注入 Endpoint 时静默跳过、不改动队列、以 0 退出。
+func TestTelemetryFlushHiddenAndSilent(t *testing.T) {
+	isolateEnv(t)
+	ctx := context.Background()
+	_, err := sectelemetry.SetEnabled(ctx, true)
+	require.NoError(t, err)
+	require.NoError(t, sectelemetry.Record(ctx, sectelemetry.Event{
+		Event:   sectelemetry.EventCLICommand,
+		Surface: sectelemetry.SurfaceCLI,
+		Props:   map[string]any{"command": "quote", "ok": true},
+	}))
+
+	help, err := runTelemetryCmd(t, "--help")
+	require.NoError(t, err)
+	require.NotContains(t, help, "flush")
+
+	cmd := NewTelemetryCLI()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"flush"})
+	require.NoError(t, cmd.Execute())
+	require.Empty(t, out.String())
+	require.Empty(t, errOut.String())
+
+	events, err := sectelemetry.Inspect(ctx)
+	require.NoError(t, err)
+	require.Len(t, events, 1, "未注入 Endpoint 时不发包也不截断队列")
+}

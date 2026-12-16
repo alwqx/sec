@@ -1,6 +1,6 @@
 // Package telemetry 提供 sec 客户端埋点的纯本地底座：独立状态文件（Fail-Closed）、
 // 环境变量优先级判定、白名单事件 Schema 与强脱敏，以及并发安全的本地有界队列。
-// 本包不发起任何网络请求，且不读写 ~/.sec/config.json。
+// 网络上报仅在 Release 构建注入 Endpoint 且用户开启后由 Flush 执行（见 sender.go），本包不读写 ~/.sec/config.json。
 package telemetry
 
 import (
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,17 @@ type Store struct {
 	ReadLockTimeout   time.Duration
 	WriteLockTimeout  time.Duration
 	RecordLockTimeout time.Duration
+
+	// 以下字段控制异步上报（见 sender.go），零值使用默认值；Endpoint/Version 为 nil 时读取包级 Endpoint 与 version.Version，便于测试覆盖构建门控。
+	Endpoint            *string
+	Version             *string
+	HTTPClient          *http.Client
+	RequestTimeout      time.Duration
+	BatchMaxEvents      int
+	BatchMaxBytes       int
+	FlushQueueThreshold int
+	FlushInterval       time.Duration
+	FlushMinInterval    time.Duration
 }
 
 // NewStore 创建指向自定义目录的 Store，便于单元测试隔离目录、时钟与环境变量。
@@ -464,10 +476,18 @@ func (s *Store) SetEnabled(ctx context.Context, enabled bool) (State, error) {
 
 // ResetInstallID 生成全新的随机 UUID v4 写入 state.json，并保留原有的开关状态
 // （若原文件缺失或损坏，则遵循 Fail-Closed 保持 enabled=false）。
+// 由于队列事件本身不携带 install_id（上报时按当前标识附加），重置时会在同一把队列锁内清空待发队列，
+// 确保重置前的旧事件不会以新标识上报。锁顺序与 Record / Flush 一致：先队列锁、后状态锁。
 func (s *Store) ResetInstallID(ctx context.Context) (State, error) {
 	path := s.StatePath()
 	lockCtx, cancel := s.writeLockContext(ctx)
 	defer cancel()
+	queuePath := s.QueuePath()
+	unlockQueue, err := watchlist.FileLock(lockCtx, queuePath)
+	if err != nil {
+		return State{}, fmt.Errorf("锁定埋点队列失败: %w", err)
+	}
+	defer unlockQueue()
 	unlock, err := watchlist.FileLock(lockCtx, path)
 	if err != nil {
 		return State{}, fmt.Errorf("锁定 telemetry 状态文件失败: %w", err)
@@ -495,6 +515,10 @@ func (s *Store) ResetInstallID(ctx context.Context) (State, error) {
 	current.InstallID = newID
 	current.UpdatedAt = s.now().UTC().Format(time.RFC3339)
 
+	// 先清空队列、成功后再写入新标识：清空失败（如 Windows 上文件被占用）时保持旧标识，旧事件不会挂到新 ID 上。
+	if err := os.Remove(queuePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return State{}, fmt.Errorf("清空埋点队列失败，未重置安装标识: %w", err)
+	}
 	if err := writeStateLocked(path, current); err != nil {
 		return State{}, err
 	}

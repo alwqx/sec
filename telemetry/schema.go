@@ -339,6 +339,7 @@ var (
 		"strategy rsi":                     true,
 		"telemetry":                        true,
 		"telemetry clear":                  true,
+		"telemetry flush":                  true,
 		"telemetry inspect":                true,
 		"telemetry reset-id":               true,
 		"upgrade":                          true,
