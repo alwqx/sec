@@ -3,11 +3,21 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/alwqx/sec/aitool"
 	"github.com/alwqx/sec/classify"
+	"github.com/alwqx/sec/cmd/macro"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/telemetry"
 	"github.com/alwqx/sec/types"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -91,4 +101,87 @@ func TestInfoJSONSWIndustry(t *testing.T) {
 	require.Equal(t, "申万行业查询失败：超时", raw["sw_industry_note"])
 	require.Contains(t, raw, "gics")
 	require.Nil(t, raw["gics"])
+}
+
+func TestTelemetryCommandsRegistered(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("SEC_TELEMETRY", "")
+	t.Setenv("CI", "")
+
+	for _, args := range [][]string{
+		{"config", "telemetry", "status", "--json"},
+		{"telemetry", "inspect", "--json"},
+	} {
+		root := NewCLI()
+		var out bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&bytes.Buffer{})
+		root.SetArgs(args)
+		require.NoError(t, root.Execute(), "args=%v", args)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(out.Bytes(), &decoded), "args=%v", args)
+	}
+}
+
+// TestTelemetryWhitelistSync 确保 telemetry 包中的 CLI 命令、MCP 工具和 Desktop/Web API 路由白名单
+// 与实际注册表保持 1:1 同步，防止新增或删除入口后产生漂移。
+func TestTelemetryWhitelistSync(t *testing.T) {
+	t.Run("cli commands", func(t *testing.T) {
+		root := NewCLI()
+		var got []string
+		var walk func(*cobra.Command)
+		walk = func(c *cobra.Command) {
+			for _, sub := range c.Commands() {
+				got = append(got, strings.TrimPrefix(sub.CommandPath(), "sec "))
+				walk(sub)
+			}
+		}
+		walk(root)
+		slices.Sort(got)
+		require.Equal(t, telemetry.AllowedCLICommands(), got, "新增或修改 CLI 命令时请同步更新 telemetry.allowedCLICommands")
+	})
+
+	t.Run("mcp tools", func(t *testing.T) {
+		reg := aitool.Default(macro.AISource())
+		var got []string
+		for _, tool := range reg.Tools() {
+			got = append(got, tool.Name)
+		}
+		slices.Sort(got)
+		require.Equal(t, telemetry.AllowedMCPTools(), got, "新增或修改 MCP 工具时请同步更新 telemetry.allowedMCPTools")
+	})
+
+	t.Run("desktop api routes", func(t *testing.T) {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, filepath.Join("..", "desktop", "app", "server.go"), nil, 0)
+		require.NoError(t, err)
+		var got []string
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) < 1 {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Handle" {
+				return true
+			}
+			lit, ok := call.Args[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			pattern, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				return true
+			}
+			if strings.Contains(pattern, " /api/v1/") {
+				got = append(got, pattern)
+			}
+			return true
+		})
+		slices.Sort(got)
+		require.Equal(t, telemetry.AllowedAPIRoutes(), got, "新增或修改 desktop/app /api/v1/* 路由时请同步更新 telemetry.allowedAPIRoutes")
+	})
 }

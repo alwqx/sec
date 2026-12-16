@@ -105,7 +105,7 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 | 商品与美债 | `metal`、`commodity`、`bond`、`bond-history` |
 | AI 与 Agent | `ask`、`mcp` |
 | 网页界面 | `web`（在浏览器中使用和 Desktop 一样的工作台） |
-| 配置与版本 | `config`、`config ai`、`upgrade`、`--version` |
+| 配置与版本 | `config`、`config ai`、`config telemetry`、`telemetry`、`upgrade`、`--version` |
 
 每个命令的数据来源、口径和 Desktop 对应位置见 [命令与 Desktop 功能对照](docs/commands.md)，宏观指标清单见 [宏观指标一览](docs/macro-coverage.md)。
 
@@ -140,10 +140,11 @@ CLI 终端 K 线（`sec kline`）：
 | `~/.sec/watchlist.json` | CLI 与 Desktop 共享的自选列表、投资逻辑、能力圈标签、检查清单与持仓股数（最多 500 只，带文件锁） |
 | `~/.sec/cache/` | 证券列表、宏观历史、SEC 数据等缓存 |
 | `~/.sec/desktop/` | Desktop 界面偏好 |
+| `~/.sec/telemetry/` | 使用统计独立状态（`state.json`，默认关闭）与本地有界队列（`queue.jsonl`） |
 
 ## 文档
 
-- 使用：[命令与 Desktop 对照](docs/commands.md) · [JSON 输出约定](docs/json.md) · [复权口径](docs/adjust.md) · [K 线](docs/kline.md) · [行情](docs/quote.md) · [自选](docs/watch.md) · [升级](docs/upgrade.md)
+- 使用：[命令与 Desktop 对照](docs/commands.md) · [JSON 输出约定](docs/json.md) · [复权口径](docs/adjust.md) · [K 线](docs/kline.md) · [行情](docs/quote.md) · [自选](docs/watch.md) · [使用统计与隐私](docs/telemetry.md) · [升级](docs/upgrade.md)
 - 研究：[财报](docs/balance-sheet.md) · [A 股年报摘要与经营计划对照](docs/annual-report.md) · [估值](docs/valuation.md) · [质量面板](docs/quality.md) · [港股数据](docs/hk-research.md) · [IPO 招股书](docs/research-ipo.md)
 - 宏观与市场：[宏观指标一览](docs/macro-coverage.md) · [统一导出](docs/macro-standard.md) · [跨资产对齐](docs/cross-asset.md) · [汇率](docs/forex.md) · [美债](docs/bond.md) · [数据源](docs/data-sources.md)
 - AI：[AI/LLM 设计](docs/ai.md) · [MCP Server](docs/mcp.md) · [Agent Skill](docs/agent-skill.md)
