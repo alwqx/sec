@@ -140,7 +140,7 @@ CLI 终端 K 线（`sec kline`）：
 | `~/.sec/watchlist.json` | CLI 与 Desktop 共享的自选列表、投资逻辑、能力圈标签、检查清单与持仓股数（最多 500 只，带文件锁） |
 | `~/.sec/cache/` | 证券列表、宏观历史、SEC 数据等缓存 |
 | `~/.sec/desktop/` | Desktop 界面偏好 |
-| `~/.sec/telemetry/` | 使用统计独立状态（`state.json`，默认关闭）与本地有界队列（`queue.jsonl`） |
+| `~/.sec/telemetry/` | 使用统计独立状态（`state.json`，默认开启，可用 `sec config telemetry off` 关闭）与本地有界队列（`queue.jsonl`） |
 
 ## 文档
 

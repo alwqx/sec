@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { allPages } from './navigation.ts'
-import { actionEvent, createTracker, errorEvent, pageViewEvent, telemetryDisabledNote, telemetryPage, type TelemetryEvent } from './telemetry.ts'
+import { actionEvent, createTracker, errorEvent, pageViewEvent, telemetryDisabledNote, telemetryPage, telemetryToggleNote, type TelemetryEvent } from './telemetry.ts'
 
 // 与 telemetry/schema.go 的 allowedPages 保持一致。
 const backendPages = ['watchlist', 'research', 'ai', 'ipo', 'announcements', 'macro', 'fx', 'metal', 'commodity', 'settings']
@@ -74,4 +74,13 @@ test('createTracker 发送失败静默，不抛出', async () => {
 test('telemetryDisabledNote 说明环境变量关闭原因', () => {
   assert.equal(telemetryDisabledNote({}), '')
   assert.match(telemetryDisabledNote({ disabled_by_env: 'DO_NOT_TRACK' }), /DO_NOT_TRACK/)
+})
+
+test('telemetryToggleNote 区分默认开启、已开启、已手动关闭、状态文件异常与环境变量关闭', () => {
+  assert.match(telemetryToggleNote({ config_enabled: true, state_exists: false }), /默认开启/)
+  assert.match(telemetryToggleNote({ config_enabled: true, state_exists: true }), /^已开启/)
+  assert.match(telemetryToggleNote({ config_enabled: true }), /^已开启/, '旧后端不返回 state_exists')
+  assert.match(telemetryToggleNote({ config_enabled: false, state_exists: true }), /已关闭/)
+  assert.match(telemetryToggleNote({ config_enabled: false, state_exists: true, state_error: 'x' }), /Fail-Closed/)
+  assert.match(telemetryToggleNote({ config_enabled: true, state_exists: false, disabled_by_env: 'CI' }), /CI/)
 })

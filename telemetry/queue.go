@@ -54,29 +54,36 @@ type queueLine struct {
 // 同时过滤过期与不合规条目，并按 FIFO 裁剪以满足条数（默认 500）与字节数（默认 1 MiB）上限。
 // 所有失败仅以 debug 级别记录并返回错误，不向 stdout/stderr 输出噪音，也不影响主流程。
 func (s *Store) Record(ctx context.Context, ev Event) error {
+	_, err := s.RecordWithInit(ctx, ev)
+	return err
+}
+
+// RecordWithInit 与 Record 相同，额外返回本次调用是否首次初始化了 state.json（默认开启语义下的首次落盘）。
+// 调用方（如 CLI 交互终端）可据此向 stderr 打印一次性透明提示。
+func (s *Store) RecordWithInit(ctx context.Context, ev Event) (initialized bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if !s.enabledForRecord(ctx) {
-		return nil
+		return false, nil
 	}
 	now := s.now().UTC()
 	validated, err := validateEventAt(ev, now)
 	if err != nil {
 		slog.DebugContext(ctx, "忽略未通过白名单校验的埋点事件", "error", err)
-		return err
+		return false, err
 	}
 	raw, err := marshalQueueLine(validated)
 	if err != nil {
 		slog.DebugContext(ctx, "序列化埋点事件失败", "error", err)
-		return err
+		return false, err
 	}
 
 	maxBytes := s.maxQueueBytes()
 	if len(raw) > maxBytes {
 		err = fmt.Errorf("单条埋点事件大小 %d 超过队列字节上限 %d", len(raw), maxBytes)
 		slog.DebugContext(ctx, "忽略超限埋点事件", "error", err)
-		return err
+		return false, err
 	}
 
 	queuePath := s.QueuePath()
@@ -85,20 +92,29 @@ func (s *Store) Record(ctx context.Context, ev Event) error {
 	unlock, err := watchlist.FileLock(lockCtx, queuePath)
 	if err != nil {
 		slog.DebugContext(ctx, "锁定埋点队列失败", "error", err)
-		return err
+		return false, err
 	}
 	defer unlock()
 
-	// 持有队列锁后再次确认开关状态，避免等锁期间用户执行 off + clear 后仍被落盘。
-	if !s.enabledForRecord(ctx) {
-		return nil
+	// 持有队列锁后再次确认开关状态，避免等锁期间用户执行 off + clear 后仍被落盘；
+	// state.json 尚不存在时在状态文件锁内二次确认并原子初始化为默认开启，绝不覆盖并发写入的 enabled=false。
+	if envName, _ := EnvDisableReason(s.getenv); envName != "" {
+		return false, nil
+	}
+	st, initialized, err := s.ensureStateLocked(lockCtx)
+	if err != nil {
+		slog.DebugContext(ctx, "读取或初始化埋点状态文件失败，按 Fail-Closed 跳过", "error", err)
+		return false, nil
+	}
+	if !st.Enabled {
+		return initialized, nil
 	}
 
 	cutoff := now.Add(-s.queueTTL())
 	lines, err := readValidQueueLines(queuePath, cutoff)
 	if err != nil {
 		slog.DebugContext(ctx, "读取埋点队列失败", "error", err)
-		return err
+		return initialized, err
 	}
 
 	ts, _ := time.Parse(time.RFC3339Nano, validated.Timestamp)
@@ -113,9 +129,9 @@ func (s *Store) Record(ctx context.Context, ev Event) error {
 	}
 	if err := watchlist.AtomicWrite(queuePath, buf.Bytes()); err != nil {
 		slog.DebugContext(ctx, "写入埋点队列失败", "error", err)
-		return err
+		return initialized, err
 	}
-	return nil
+	return initialized, nil
 }
 
 // Inspect 以只读方式读取本地队列中所有未过期（默认 7 天内）且通过白名单复验的有效事件，按 FIFO 顺序返回。
@@ -251,15 +267,21 @@ func pruneQueueLines(lines []queueLine, maxEvents, maxBytes int) []queueLine {
 
 // Record 使用默认存储目录记录一条本地埋点事件。
 func Record(ctx context.Context, ev Event) error {
+	_, err := RecordWithInit(ctx, ev)
+	return err
+}
+
+// RecordWithInit 使用默认存储目录记录事件，并返回本次是否首次初始化了 state.json。
+func RecordWithInit(ctx context.Context, ev Event) (bool, error) {
 	if envName, _ := EnvDisableReason(os.Getenv); envName != "" {
-		return nil
+		return false, nil
 	}
 	store, err := DefaultStore()
 	if err != nil {
 		slog.DebugContext(ctx, "定位埋点目录失败", "error", err)
-		return err
+		return false, err
 	}
-	return store.Record(ctx, ev)
+	return store.RecordWithInit(ctx, ev)
 }
 
 // Inspect 读取默认本地队列中所有未过期且合规的待发事件。

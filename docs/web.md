@@ -25,7 +25,7 @@ Desktop 的后端（HTTP JSON API、前端静态资源、鉴权）在 `desktop/a
 | 「打开下载目录」按钮 | 有 | 没有，页面显示保存的完整路径 |
 | 检查更新 | 给出 Desktop 安装包 | 不给安装包，提示用 `sec upgrade` 升级后重新执行 `sec web` |
 
-使用统计（默认关闭）与 Desktop 相同，事件的 `surface` 为 `web`；收到 Ctrl+C 等退出信号优雅停机后，最多等待 1.5 秒上报。详见 [telemetry.md](telemetry.md)。
+使用统计（默认开启，可在设置页或用 `sec config telemetry off` 关闭）与 Desktop 相同，事件的 `surface` 为 `web`；收到 Ctrl+C 等退出信号优雅停机后，最多等待 1.5 秒上报。详见 [telemetry.md](telemetry.md)。
 
 后端用 `GET /api/v1/version` 的 `mode` 字段（`desktop` 或 `web`）告诉前端当前形态。
 

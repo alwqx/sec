@@ -276,8 +276,9 @@ func (s *Store) nextBatch(ctx context.Context) (batch []wireEvent, ids map[strin
 	if envName, _ := EnvDisableReason(s.getenv); envName != "" {
 		return nil, nil, nil, false, nil
 	}
-	st, exists, err := s.readStateLockedCtx(lockCtx)
-	if err != nil || !exists || !st.Enabled || !isValidUUIDv4(st.InstallID) {
+	// 默认开启：state.json 缺失时在状态锁内二次确认并原子初始化；已存在（含并发写入的 enabled=false）则严格尊重。
+	st, _, err := s.ensureStateLocked(lockCtx)
+	if err != nil || !st.Enabled || !isValidUUIDv4(st.InstallID) {
 		return nil, nil, nil, false, nil
 	}
 

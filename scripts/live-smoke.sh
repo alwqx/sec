@@ -152,7 +152,9 @@ rm -rf "$out/failed-logs"
 mkdir -p "$out/logs" "$out/failed-logs"
 export HOME=$out/home
 export USERPROFILE=$HOME
+# 显式禁用使用统计：手动拨测的大量命令不得写入本地队列或污染线上统计。
 export DO_NOT_TRACK=1
+export SEC_TELEMETRY=0
 mkdir -p "$HOME/.sec"
 
 if [[ -n ${SEC_EDGAR_EMAIL:-} ]]; then

@@ -487,3 +487,32 @@ func TestFlushPayloadHasNoSensitiveFields(t *testing.T) {
 	}
 	require.False(t, strings.Contains(body, s.Dir))
 }
+
+func TestFlushInitializesMissingStateAndRespectsOff(t *testing.T) {
+	ctx := context.Background()
+	srv, requests := captureServer(t, http.StatusOK)
+	s := newSenderStore(t, srv.URL+"/v1/events")
+	recordN(t, s, 3)
+	// 模拟队列已有事件但 state.json 被删除（默认开启语义）：Flush 在锁内初始化后正常上报。
+	require.NoError(t, os.Remove(s.StatePath()))
+	require.True(t, s.Enabled(ctx))
+	res, err := s.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 3, res.Sent)
+	st, exists, err := s.readState(ctx)
+	require.NoError(t, err)
+	require.True(t, exists)
+	require.True(t, st.Enabled)
+	reqs := requests()
+	require.Len(t, reqs, 1)
+	require.Equal(t, st.InstallID, reqs[0].payload["events"][0]["install_id"])
+
+	// 显式关闭后不再上报。
+	recordN(t, s, 2)
+	_, err = s.SetEnabled(ctx, false)
+	require.NoError(t, err)
+	res, err = s.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, SkipDisabled, res.Skipped)
+	require.Len(t, requests(), 1)
+}

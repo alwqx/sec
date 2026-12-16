@@ -314,7 +314,7 @@ macOS 与 Windows 的 Desktop 窗口在检查到新版本且有匹配安装包�
 
 ### 使用统计
 
-设置页「使用统计与性能改进」面板与 `sec config telemetry` 共用 `~/.sec/telemetry/state.json`，默认关闭（Opt-in），开启后才记录页面浏览、首屏耗时、接口耗时（只记路由模板）与错误边界名称。环境变量 `DO_NOT_TRACK`、`SEC_TELEMETRY=0`、`CI=true` 强制关闭时开关置灰并说明原因。窗口关闭和自动更新重启前最多等待 1.5 秒上报。采集范围、接口与红线见 [telemetry.md](telemetry.md)。
+设置页「使用统计与性能改进」面板与 `sec config telemetry` 共用 `~/.sec/telemetry/state.json`，默认开启（Opt-out），可随时在设置页关闭（立即持久化并停止记录），记录页面浏览、首屏耗时、接口耗时（只记路由模板）与错误边界名称。环境变量 `DO_NOT_TRACK`、`SEC_TELEMETRY=0`、`CI=true` 强制关闭时开关置灰并说明原因。窗口关闭和自动更新重启前最多等待 1.5 秒上报。采集范围、接口与红线见 [telemetry.md](telemetry.md)。
 
 ### 新增 API
 

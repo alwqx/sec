@@ -24,6 +24,7 @@ import (
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/watchlist"
 	"github.com/gofrs/flock"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,13 +51,14 @@ func TestStateFailClosed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
-	t.Run("missing state file defaults to disabled without creating directory", func(t *testing.T) {
+	t.Run("missing state file defaults to enabled without creating directory", func(t *testing.T) {
 		s := newTestStore(t, now)
-		require.False(t, s.Enabled(ctx))
+		require.True(t, s.Enabled(ctx))
 		st := s.Status(ctx)
-		require.False(t, st.Enabled)
-		require.False(t, st.ConfigEnabled)
-		require.Equal(t, ReasonStateMissing, st.DisabledReason)
+		require.True(t, st.Enabled)
+		require.True(t, st.ConfigEnabled)
+		require.False(t, st.StateExists)
+		require.Empty(t, st.DisabledReason)
 		require.Empty(t, st.InstallID)
 		require.Equal(t, 0, st.QueueCount)
 		_, err := os.Stat(s.Dir)
@@ -121,7 +123,17 @@ func TestStateFailClosed(t *testing.T) {
 		require.Contains(t, st.StateError, "加锁超时")
 	})
 
-	t.Run("reset-id on missing or corrupt state keeps enabled false", func(t *testing.T) {
+	t.Run("reset-id on missing state keeps default enabled", func(t *testing.T) {
+		s := newTestStore(t, now)
+		st, err := s.ResetInstallID(ctx)
+		require.NoError(t, err)
+		require.True(t, st.Enabled)
+		require.True(t, isValidUUIDv4(st.InstallID))
+		require.True(t, s.Enabled(ctx))
+		require.True(t, s.Status(ctx).StateExists)
+	})
+
+	t.Run("reset-id on corrupt state keeps enabled false", func(t *testing.T) {
 		s := newTestStore(t, now)
 		require.NoError(t, os.MkdirAll(s.Dir, 0700))
 		require.NoError(t, os.WriteFile(s.StatePath(), []byte("{broken"), 0600))
@@ -637,7 +649,9 @@ func TestQueueRecordPruneExpireClear(t *testing.T) {
 
 	t.Run("disabled store does not write queue", func(t *testing.T) {
 		s := newTestStore(t, baseTime)
-		err := s.Record(ctx, Event{Event: EventCLICommand, Surface: SurfaceCLI, Props: map[string]any{"command": "quote"}})
+		_, err := s.SetEnabled(ctx, false)
+		require.NoError(t, err)
+		err = s.Record(ctx, Event{Event: EventCLICommand, Surface: SurfaceCLI, Props: map[string]any{"command": "quote"}})
 		require.NoError(t, err)
 		_, statErr := os.Stat(s.QueuePath())
 		require.True(t, os.IsNotExist(statErr))
@@ -1005,4 +1019,133 @@ func TestQueueConcurrentWritesNoCorruption(t *testing.T) {
 	events, err := s.Inspect(ctx)
 	require.NoError(t, err)
 	require.Len(t, events, workers*perWorker)
+}
+
+func TestDefaultOnInitialization(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	ev := Event{Event: EventCLICommand, Surface: SurfaceCLI, Props: map[string]any{"command": "quote"}}
+
+	t.Run("first Record atomically initializes enabled state once", func(t *testing.T) {
+		s := newTestStore(t, now)
+		initialized, err := s.RecordWithInit(ctx, ev)
+		require.NoError(t, err)
+		require.True(t, initialized)
+
+		data, err := os.ReadFile(s.StatePath())
+		require.NoError(t, err)
+		st, err := decodeState(data)
+		require.NoError(t, err)
+		require.True(t, st.Enabled)
+		require.True(t, isValidUUIDv4(st.InstallID))
+		require.Equal(t, now.Format(time.RFC3339), st.UpdatedAt)
+
+		events, err := s.Inspect(ctx)
+		require.NoError(t, err)
+		require.Len(t, events, 1)
+
+		initialized, err = s.RecordWithInit(ctx, ev)
+		require.NoError(t, err)
+		require.False(t, initialized, "state.json 已存在时不再初始化")
+		data2, err := os.ReadFile(s.StatePath())
+		require.NoError(t, err)
+		require.Equal(t, string(data), string(data2), "后续记录不改写 state.json")
+	})
+
+	t.Run("existing enabled=false is never overwritten", func(t *testing.T) {
+		s := newTestStore(t, now)
+		_, err := s.SetEnabled(ctx, false)
+		require.NoError(t, err)
+		initialized, err := s.RecordWithInit(ctx, ev)
+		require.NoError(t, err)
+		require.False(t, initialized)
+		require.False(t, s.Enabled(ctx))
+		_, statErr := os.Stat(s.QueuePath())
+		require.True(t, os.IsNotExist(statErr))
+	})
+
+	t.Run("off written while waiting for the lock wins over initialization", func(t *testing.T) {
+		s := newTestStore(t, now)
+		s.RecordLockTimeout = 3 * time.Second
+		require.NoError(t, os.MkdirAll(s.Dir, 0700))
+		// 先占住队列锁，Record 的只读预检看到 !exists（默认开启）后阻塞在队列锁上；
+		// 期间另一个进程写入 enabled=false，Record 拿到锁后的二次确认必须尊重该关闭操作。
+		lock := flock.New(s.QueuePath() + ".lock")
+		locked, err := lock.TryLock()
+		require.NoError(t, err)
+		require.True(t, locked)
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.RecordWithInit(ctx, ev)
+			done <- err
+		}()
+		time.Sleep(100 * time.Millisecond)
+		_, err = s.SetEnabled(ctx, false)
+		require.NoError(t, err)
+		require.NoError(t, lock.Unlock())
+		require.NoError(t, lock.Close())
+		require.NoError(t, <-done)
+
+		require.False(t, s.Enabled(ctx))
+		events, err := s.Inspect(ctx)
+		require.NoError(t, err)
+		require.Empty(t, events)
+	})
+
+	t.Run("concurrent first records initialize exactly once", func(t *testing.T) {
+		s := newTestStore(t, now)
+		s.RecordLockTimeout = 5 * time.Second
+		const n = 8
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		inits := 0
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				initialized, err := s.RecordWithInit(ctx, ev)
+				assert.NoError(t, err) // 子 goroutine 中不能调用 require（FailNow）
+				if initialized {
+					mu.Lock()
+					inits++
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		require.Equal(t, 1, inits)
+		events, err := s.Inspect(ctx)
+		require.NoError(t, err)
+		require.Len(t, events, n)
+	})
+
+	t.Run("corrupt state stays fail-closed and is not repaired by Record", func(t *testing.T) {
+		s := newTestStore(t, now)
+		require.NoError(t, os.MkdirAll(s.Dir, 0700))
+		require.NoError(t, os.WriteFile(s.StatePath(), []byte("{broken"), 0600))
+		initialized, err := s.RecordWithInit(ctx, ev)
+		require.NoError(t, err)
+		require.False(t, initialized)
+		data, err := os.ReadFile(s.StatePath())
+		require.NoError(t, err)
+		require.Equal(t, "{broken", string(data))
+		_, statErr := os.Stat(s.QueuePath())
+		require.True(t, os.IsNotExist(statErr))
+	})
+
+	t.Run("env disable never creates state", func(t *testing.T) {
+		for _, env := range []map[string]string{
+			{EnvDoNotTrack: "1"}, {EnvTelemetry: "0"}, {EnvTelemetry: "off"}, {EnvCI: "true"},
+		} {
+			s := newTestStore(t, now)
+			s.Getenv = func(k string) string { return env[k] }
+			require.False(t, s.Enabled(ctx))
+			initialized, err := s.RecordWithInit(ctx, ev)
+			require.NoError(t, err)
+			require.False(t, initialized)
+			_, statErr := os.Stat(s.Dir)
+			require.True(t, os.IsNotExist(statErr), "环境变量禁用时不创建目录: %v", env)
+		}
+	})
 }

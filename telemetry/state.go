@@ -1,6 +1,8 @@
 // Package telemetry 提供 sec 客户端埋点的纯本地底座：独立状态文件（Fail-Closed）、
 // 环境变量优先级判定、白名单事件 Schema 与强脱敏，以及并发安全的本地有界队列。
-// 网络上报仅在 Release 构建注入 Endpoint 且用户开启后由 Flush 执行（见 sender.go），本包不读写 ~/.sec/config.json。
+// 采集默认开启（Opt-out）：state.json 缺失时视为开启，首次 Record / Flush 时在文件锁内原子初始化；
+// 用户随时可通过 `sec config telemetry off` 或环境变量关闭，state.json 存在但损坏、加锁超时时仍 Fail-Closed。
+// 网络上报仅在 Release 构建注入 Endpoint 后由 Flush 执行（见 sender.go），本包不读写 ~/.sec/config.json。
 package telemetry
 
 import (
@@ -31,7 +33,6 @@ const (
 	ReasonEnvTelemetry   = "env:SEC_TELEMETRY"
 	ReasonEnvCI          = "env:CI"
 	ReasonConfigDisabled = "config_disabled"
-	ReasonStateMissing   = "state_missing"
 	ReasonStateError     = "state_error"
 
 	defaultReadLockTimeout   = 2 * time.Second
@@ -53,9 +54,11 @@ type State struct {
 }
 
 // StatusInfo 描述当前埋点开关的生效状态、配置值、环境变量覆盖原因及本地队列情况。
+// StateExists=false 表示尚未生成 state.json，此时按默认开启（Opt-out）处理。
 type StatusInfo struct {
 	Enabled        bool   `json:"enabled"`
 	ConfigEnabled  bool   `json:"config_enabled"`
+	StateExists    bool   `json:"state_exists"`
 	DisabledByEnv  string `json:"disabled_by_env,omitempty"`
 	DisabledReason string `json:"disabled_reason,omitempty"`
 	StatePath      string `json:"state_path"`
@@ -345,34 +348,73 @@ func (s *Store) readStateLockedCtx(lockCtx context.Context) (st State, exists bo
 	return st, true, nil
 }
 
-// enabledForRecord 使用 Record 专属短超时判定开关状态，避免锁竞争拖慢主流程。
+// effectiveEnabled 把一次状态读取结果折算为是否生效：读取失败（损坏、非法字段、加锁超时等）Fail-Closed 关闭；
+// 文件缺失按默认开启（Opt-out）处理；否则以文件中的 enabled 为准。
+func effectiveEnabled(st State, exists bool, err error) bool {
+	if err != nil {
+		return false
+	}
+	if !exists {
+		return true
+	}
+	return st.Enabled
+}
+
+// enabledForRecord 使用 Record 专属短超时只读判定开关状态（不写盘），避免锁竞争拖慢主流程。
 func (s *Store) enabledForRecord(ctx context.Context) bool {
 	if envName, _ := EnvDisableReason(s.getenv); envName != "" {
 		return false
 	}
 	lockCtx, cancel := s.recordLockContext(ctx)
 	defer cancel()
-	st, exists, err := s.readStateLockedCtx(lockCtx)
-	if err != nil || !exists {
-		return false
-	}
-	return st.Enabled
+	return effectiveEnabled(s.readStateLockedCtx(lockCtx))
 }
 
-// Enabled 判断当前埋点是否生效。遵循 Fail-Closed：环境变量强制关闭、文件缺失、
-// JSON 损坏、字段非法、读取失败或加锁超时，一律返回 false。
+// ensureStateLocked 在 state.json 文件锁内读取状态；若文件仍不存在（二次确认），原子创建
+// {enabled: true, install_id: 随机 UUID v4, updated_at: now} 并返回 created=true。
+// 文件已存在时严格以其内容为准（包括并发进程刚写入的 enabled=false），绝不覆盖；
+// 文件损坏、非法或加锁超时返回错误，调用方据此 Fail-Closed。调用方须已检查环境变量。
+func (s *Store) ensureStateLocked(lockCtx context.Context) (st State, created bool, err error) {
+	path := s.StatePath()
+	unlock, err := watchlist.FileLock(lockCtx, path)
+	if err != nil {
+		return State{}, false, err
+	}
+	defer unlock()
+
+	data, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		st, err = decodeState(data)
+		if err != nil {
+			return State{}, false, err
+		}
+		return st, false, nil
+	case !errors.Is(err, os.ErrNotExist):
+		return State{}, false, err
+	}
+
+	id, err := newUUIDv4()
+	if err != nil {
+		return State{}, false, err
+	}
+	st = State{Enabled: true, InstallID: id, UpdatedAt: s.now().UTC().Format(time.RFC3339)}
+	if err := writeStateLocked(path, st); err != nil {
+		return State{}, false, err
+	}
+	return st, true, nil
+}
+
+// Enabled 判断当前埋点是否生效（只读，不创建目录或文件）。state.json 缺失时按默认开启处理；
+// 遵循 Fail-Closed：环境变量强制关闭、JSON 损坏、字段非法、读取失败或加锁超时，一律返回 false。
 func (s *Store) Enabled(ctx context.Context) bool {
 	if envName, _ := EnvDisableReason(s.getenv); envName != "" {
 		return false
 	}
-	st, exists, err := s.readState(ctx)
-	if err != nil || !exists {
-		return false
-	}
-	return st.Enabled
+	return effectiveEnabled(s.readState(ctx))
 }
 
-// Status 返回当前埋点的完整结构化状态（不修改磁盘文件）。
+// Status 返回当前埋点的完整结构化状态（只读，不创建目录或文件；state.json 缺失时按默认开启展示）。
 func (s *Store) Status(ctx context.Context) StatusInfo {
 	info := StatusInfo{
 		StatePath: s.StatePath(),
@@ -387,8 +429,9 @@ func (s *Store) Status(ctx context.Context) StatusInfo {
 		info.ConfigEnabled = false
 		info.StateError = safeStateErrorText(err)
 	case !exists:
-		info.ConfigEnabled = false
+		info.ConfigEnabled = true
 	default:
+		info.StateExists = true
 		info.ConfigEnabled = st.Enabled
 		info.InstallID = st.InstallID
 		info.UpdatedAt = st.UpdatedAt
@@ -401,10 +444,7 @@ func (s *Store) Status(ctx context.Context) StatusInfo {
 	case err != nil:
 		info.Enabled = false
 		info.DisabledReason = ReasonStateError
-	case !exists:
-		info.Enabled = false
-		info.DisabledReason = ReasonStateMissing
-	case !st.Enabled:
+	case exists && !st.Enabled:
 		info.Enabled = false
 		info.DisabledReason = ReasonConfigDisabled
 	default:
@@ -475,7 +515,7 @@ func (s *Store) SetEnabled(ctx context.Context, enabled bool) (State, error) {
 }
 
 // ResetInstallID 生成全新的随机 UUID v4 写入 state.json，并保留原有的开关状态
-// （若原文件缺失或损坏，则遵循 Fail-Closed 保持 enabled=false）。
+// （原文件缺失时按默认开启写入 enabled=true；原文件损坏则遵循 Fail-Closed 写入 enabled=false）。
 // 由于队列事件本身不携带 install_id（上报时按当前标识附加），重置时会在同一把队列锁内清空待发队列，
 // 确保重置前的旧事件不会以新标识上报。锁顺序与 Record / Flush 一致：先队列锁、后状态锁。
 func (s *Store) ResetInstallID(ctx context.Context) (State, error) {
@@ -499,6 +539,8 @@ func (s *Store) ResetInstallID(ctx context.Context) (State, error) {
 		if parsed, parseErr := decodeState(data); parseErr == nil {
 			current = parsed
 		}
+	} else if errors.Is(readErr, os.ErrNotExist) {
+		current.Enabled = true
 	}
 
 	oldID := current.InstallID

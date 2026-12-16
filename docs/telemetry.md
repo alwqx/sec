@@ -2,15 +2,16 @@
 
 `sec` 的使用统计用于了解常用功能分布、各平台/版本覆盖情况与端到端耗时表现，帮助确定迭代优先级和性能优化方向。
 
-> **上报范围说明**：只有**官方 Release 构建**（构建时注入了上报端点）且**用户主动开启**统计时，才会把本地队列中的事件异步上报到 `https://telemetry.alwq.xyz/v1/events`。本地开发构建（`go build`、`go run`，版本为空或 `dev`）与第三方自编译版本未注入端点，**永远不会发起任何上报请求**。当前已接入 CLI、MCP、Desktop 与 `sec web`。
+> **上报范围说明**：只有**官方 Release 构建**（构建时注入了上报端点）且统计处于开启状态（**默认开启**，可随时关闭）时，才会把本地队列中的事件异步上报到 `https://telemetry.alwq.xyz/v1/events`。本地开发构建（`go build`、`go run`，版本为空或 `dev`）与第三方自编译版本未注入端点，**永远不会发起任何上报请求**。当前已接入 CLI、MCP、Desktop 与 `sec web`。
 
 ## 设计原则
 
-1. **默认关闭（Opt-in）**：所有入口（CLI、Desktop、Web、MCP）默认不采集、不记录任何事件，仅在用户主动开启后生效。
-2. **Fail-Closed（异常即关闭）**：状态文件缺失、读取失败、JSON 损坏、包含未知或非法字段，或文件锁超时，**一律视为关闭**，绝不因异常误开启采集。
-3. **独立状态存储，防旧版覆盖**：统计状态独立保存在 `~/.sec/telemetry/state.json`，**绝不写入 `~/.sec/config.json`**，避免旧版 CLI 或 Desktop 保存邮箱/AI 配置时静默抹除开关状态。
-4. **强白名单与代码级脱敏**：仅允许预定义事件名、预定义属性键及受控枚举/数值/布尔值，拒绝任意自由文本与原始错误信息。
-5. **完全透明可审计**：本地待发事件以明文 JSONL 存储在 `~/.sec/telemetry/queue.jsonl`，随时可通过 `sec telemetry inspect` 原样查看，并可随时重置标识或清空队列。
+1. **默认开启（Opt-out），随时可关**：所有入口（CLI、Desktop、Web、MCP）在 `~/.sec/telemetry/state.json` 尚不存在且未被环境变量禁用时，默认记录匿名使用与性能统计；执行 `sec config telemetry off`、在 Desktop / `sec web` 设置页关闭，或设置 `DO_NOT_TRACK=1` / `SEC_TELEMETRY=0`，即可立即并持久关闭。
+2. **首次透明提示**：CLI 在交互式终端中首次初始化 `state.json` 时，向 **stderr** 打印一行提示（说明默认开启、不含证券代码/自选/AI 对话，并给出关闭命令与本文档）。提示只出现一次，绝不写入 stdout，不影响 `--json` 输出与管道；非交互脚本与 `sec mcp` 不输出任何提示。
+3. **Fail-Closed（异常即关闭）**：状态文件**存在**但读取失败、JSON 损坏、包含未知或非法字段，或文件锁超时，**一律视为关闭**，且不会被自动修复或覆盖，避免因文件损坏让已关闭的用户被重新开启。
+4. **独立状态存储，防旧版覆盖**：统计状态独立保存在 `~/.sec/telemetry/state.json`，**绝不写入 `~/.sec/config.json`**，避免旧版 CLI 或 Desktop 保存邮箱/AI 配置时静默抹除开关状态。
+5. **强白名单与代码级脱敏**：仅允许预定义事件名、预定义属性键及受控枚举/数值/布尔值，拒绝任意自由文本与原始错误信息。
+6. **完全透明可审计**：本地待发事件以明文 JSONL 存储在 `~/.sec/telemetry/queue.jsonl`，随时可通过 `sec telemetry inspect` 原样查看，并可随时重置标识或清空队列。
 
 ## 开关优先级
 
@@ -21,9 +22,9 @@
 | 1（最高） | `DO_NOT_TRACK` | 非空且不为 `0`、`false`（忽略大小写与首尾空白） | 遵循 [consoledonottrack.com](https://consoledonottrack.com/) 标准，强制关闭 |
 | 2 | `SEC_TELEMETRY` | 值为 `0`、`false`、`off` 或 `no`（忽略大小写与首尾空白） | `sec` 专用环境变量，强制关闭 |
 | 3 | `CI` | 值为 `1` 或 `true`（忽略大小写与首尾空白） | CI / 自动化测试环境自动关闭 |
-| 4 | `~/.sec/telemetry/state.json` | 文件可读、格式严格合法且 `enabled == true` | 仅在此条件成立且未被上述环境变量关闭时生效 |
+| 4 | `~/.sec/telemetry/state.json` | 文件**不存在** → 默认开启；文件可读且格式严格合法 → 以 `enabled` 为准；文件存在但损坏/非法/加锁超时 → 关闭（Fail-Closed） | 仅在未被上述环境变量关闭时生效 |
 
-> 环境变量**只用于强制关闭**，不会强制开启统计（例如设置 `SEC_TELEMETRY=1` 不会绕过 `state.json` 的默认关闭状态）。
+> 环境变量**只用于强制关闭**，不会强制开启统计（例如设置 `SEC_TELEMETRY=1` 不会绕过 `state.json` 中的 `enabled: false`）。
 
 ## 本地存储与队列治理
 
@@ -31,12 +32,12 @@
 
 | 文件 | 用途 | 治理规则 |
 | --- | --- | --- |
-| `~/.sec/telemetry/state.json` | 保存 `enabled`、`install_id`、`updated_at` | 未开启前只读查询不会创建目录或文件；解析启用严格校验（拒绝大小写变体或重复键、未知字段、非法 UUID 与非法时间戳） |
+| `~/.sec/telemetry/state.json` | 保存 `enabled`、`install_id`、`updated_at` | 只读查询（`status`、设置页读取等）不会创建目录或文件；首次记录事件或上报时，在文件锁内二次确认文件仍不存在后原子创建 `{"enabled": true, "install_id": <随机 UUID v4>, "updated_at": <now>}`，若并发进程已写入 `enabled: false` 则严格尊重、绝不覆盖；解析启用严格校验（拒绝大小写变体或重复键、未知字段、非法 UUID 与非法时间戳） |
 | `~/.sec/telemetry/queue.jsonl` | 本地待发事件队列（每行一条紧凑 JSON） | 写入时使用短锁超时并在锁内二次确认开关状态，按 FIFO 自动裁剪至 **≤ 500 条** 且 **≤ 1 MiB**；读取与写入均严格复验白名单（丢弃含未知字段或篡改内容的行）并过滤超过 **7 天** 的过期记录 |
 
 ### 关于 `install_id`
 
-- `install_id` 是在开启统计或执行 `sec telemetry reset-id` 时由 `crypto/rand` 生成的随机 UUID v4，**不含任何硬件指纹（MAC 地址、磁盘序列号等）、主机名或用户信息**。
+- `install_id` 是在首次初始化 `state.json`、开启统计或执行 `sec telemetry reset-id` 时由 `crypto/rand` 生成的随机 UUID v4，**不含任何硬件指纹（MAC 地址、磁盘序列号等）、主机名或用户信息**。
 - 它是一个用于统计活跃度与留存的**可重置随机安装标识（假名标识）**，而非不可关联的一次性值；你可以随时执行 `sec telemetry reset-id` 更换为全新的随机 UUID v4。
 
 ## 收集白名单
@@ -97,9 +98,9 @@
 sec config telemetry status
 sec config telemetry status --json
 
-# 开启或关闭使用统计（仅写入 ~/.sec/telemetry/state.json）
-sec config telemetry on
+# 关闭或重新开启使用统计（默认开启；仅写入 ~/.sec/telemetry/state.json，关闭后持久保持直至再次开启）
 sec config telemetry off
+sec config telemetry on
 
 # 原样查看本地待发队列内容（自动过滤超过 7 天的过期记录）
 sec telemetry inspect
@@ -112,7 +113,7 @@ sec telemetry reset-id
 sec telemetry clear
 ```
 
-运行 `sec config` 查看配置概览时也会显示一行 `telemetry` 摘要，而 `sec config --json` 保持原有 `~/.sec/config.json` 结构不变。
+`sec config telemetry status` 会区分「默认开启（尚未生成状态文件）」「已开启」「已手动关闭」「被环境变量禁用」与「状态文件异常（Fail-Closed）」。运行 `sec config` 查看配置概览时也会显示一行 `telemetry` 摘要，而 `sec config --json` 保持原有 `~/.sec/config.json` 结构不变。
 
 ## 异步上报（Release 构建）
 
@@ -120,7 +121,7 @@ sec telemetry clear
 
 - 上报端点是编译期变量 `github.com/alwqx/sec/telemetry.Endpoint`，**默认为空字符串**；仅 Release CI 通过 `-ldflags -X github.com/alwqx/sec/telemetry.Endpoint=...` 注入（读取仓库变量 `SEC_TELEMETRY_ENDPOINT`，默认 `https://telemetry.alwq.xyz/v1/events`）。
 - `Endpoint` 为空，或 `version.Version` 为空 / `dev` 时，`Flush` 硬性跳过，不发起任何网络请求。
-- 环境变量强制关闭（`DO_NOT_TRACK` / `SEC_TELEMETRY` / `CI`）或 `state.json` 未开启时同样不上报；已在队列中的事件也不会在关闭状态下发出。
+- 环境变量强制关闭（`DO_NOT_TRACK` / `SEC_TELEMETRY` / `CI`）、`state.json` 中 `enabled: false` 或状态文件异常时同样不上报；已在队列中的事件也不会在关闭状态下发出。
 - CLI（`build-go-binary` 矩阵）、macOS Desktop、Windows Desktop（`desktop/build-windows.sh`）三处 Release 构建都必须注入端点：`telemetry/release_injection_test.go` 在每次 CI 中校验构建脚本，两个 Desktop 构建步骤还会用 `go version -m` 校验产物确实写入了端点，避免某个平台静默无数据。
 
 ### 发送流程
@@ -149,7 +150,7 @@ sec telemetry clear
 
 ### 采集入口
 
-- **CLI**：每条命令结束时记录 `cli_command`：`command` 为命令路径枚举（如 `quote`、`macro cn cpi`，**不含任何位置参数**）、`duration_ms`、`ok`、`error_kind`（经 `ClassifyError` 分类，绝不上传 `err.Error()`）、`is_tty`（stdout 与 stdin 均为终端）以及 `has_json` / `has_explain` / `has_backtest`。`web`、`mcp`、`telemetry` 及其子命令不记录（常驻会话时长不是命令耗时，管理命令避免重复计数与递归上报）；`watch` 子命令正常记录，但不含股票代码。
+- **CLI**：每条命令结束时记录 `cli_command`：`command` 为命令路径枚举（如 `quote`、`macro cn cpi`，**不含任何位置参数**）、`duration_ms`、`ok`、`error_kind`（经 `ClassifyError` 分类，绝不上传 `err.Error()`）、`is_tty`（stdout 与 stdin 均为终端）以及 `has_json` / `has_explain` / `has_backtest`。`web`、`mcp`、`telemetry`、`config telemetry` 及其子命令，以及任意命令的 `--help` 调用不记录（常驻会话时长不是命令耗时，管理命令避免重复计数与递归上报；新用户查看状态或关闭方法时不会因此初始化 `state.json`、生成 `install_id` 或入队事件）；`watch` 子命令正常记录，但不含股票代码。
 - **MCP**：每次工具调用记录 `mcp_tool`：`tool`（工具名）、`duration_ms`、`ok`、`error_kind`，不含工具参数。
 - **Desktop / `sec web`**（共用 `desktop/app` 与 `desktop/ui`，`surface` 由后端按运行形态填为 `desktop` 或 `web`，前端无法指定）：
   - `app_launch`：进程启动、工作台服务就绪后记录一次，`mode` 为 `desktop` / `web`，`startup_ms` 为进程启动到服务就绪的耗时（更新重启时不含等待旧版本退出的时间）。
@@ -162,10 +163,10 @@ sec telemetry clear
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/telemetry/settings` | 当前状态：`enabled`（实际生效）、`config_enabled`（`state.json` 开关）、`disabled_by_env` / `disabled_reason`（环境变量强制关闭时）、`install_id`、`queue_count`、`state_error`；不返回本地文件路径 |
+| GET | `/api/v1/telemetry/settings` | 当前状态：`enabled`（实际生效）、`config_enabled`（`state.json` 开关，文件缺失时为默认开启 `true`）、`state_exists`（是否已生成 `state.json`）、`disabled_by_env` / `disabled_reason`（环境变量强制关闭时）、`install_id`、`queue_count`、`state_error`；不返回本地文件路径 |
 | PUT | `/api/v1/telemetry/settings` | 严格 JSON `{"enabled": true\|false}`（拒绝未知字段与多余内容），写入共享的 `~/.sec/telemetry/state.json`，与 `sec config telemetry on\|off` 等价，返回最新状态 |
 | POST | `/api/v1/telemetry/reset-id` | 重置随机 `install_id`（同 `sec telemetry reset-id`，同时清空旧标识下未发送的队列），返回最新状态 |
-| POST | `/api/v1/telemetry` | 接收前端事件，成功返回 `204`；未开启统计时同样校验但不入队 |
+| POST | `/api/v1/telemetry` | 接收前端事件，成功返回 `204`；统计关闭时同样校验但不入队 |
 
 全部接口要求 token cookie 鉴权；`PUT /api/v1/telemetry/settings`、`POST /api/v1/telemetry/reset-id` 与 `POST /api/v1/telemetry` 另外校验同源（带 `Origin` 时须与 `Host` 一致，带 `Sec-Fetch-Site` 时须为 `same-origin`），请求体上限 4 KiB。`SameSite=Strict` 的 cookie 不区分端口，同源校验用于防止本机其他端口的页面调用这些接口。
 
@@ -185,4 +186,4 @@ sec telemetry clear
 - `page_view`：10 个导航页（`watch`→`watchlist`、`ask`→`ai`，其余同名）与研究页 8 个个股栏目（选中证券时才带 `tab`）。首个页面浏览带 `render_ms`，即本地工作区读取完成（首次可交互）的耗时。
 - `ui_error`：`ErrorBoundary` 捕获渲染错误时只发送边界名（`app` 整个应用、`page` 导航页、`panel` 研究页栏目、`component` 局部组件），不发送错误信息与堆栈。
 - 使用 `fetch` + `keepalive` 发送，全部静默失败，不影响界面；不引入任何第三方埋点 SDK。
-- 设置页「使用统计与性能改进」面板：开启/关闭按钮（默认关闭，环境变量强制关闭时置灰并说明原因）、显示并可重置安装标识（需二次确认）、本机待发送条数，以及「会收集 / 绝不收集」说明。
+- 设置页「使用统计与性能改进」面板：关闭/开启按钮（默认开启，点击关闭立即持久化 `enabled: false` 并停止发送；环境变量强制关闭时置灰并说明原因）、显示并可重置安装标识（需二次确认）、本机待发送条数，以及「会收集 / 绝不收集」说明。
