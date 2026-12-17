@@ -1,64 +1,27 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newFinancingCLI() *cobra.Command {
-	command := &cobra.Command{Use: "financing", Aliases: []string{"afre"}, Short: "社会融资规模存量、同比、月度增量及融资结构", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		if !cmd.Flags().Changed("begin") && begin < "201701" && "201701" <= end {
-			begin = "201701"
-		}
-		req := pbc.FinancingRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		cacheDir := ""
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "pbc")
-			if err != nil {
-				return err
-			}
-		}
-		client := pbc.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		items, err := client.SocialFinancing(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Financing(items, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			if items == nil {
-				items = []pbc.FinancingObservation{}
-			}
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(items)
-		}
-		details, _ := cmd.Flags().GetBool("details")
-		return printFinancing(cmd.OutOrStdout(), items, details)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，分开存量、官方同比、月度增量和计算累计")
+	command := newIndicatorCLI(indicatorCommand[[]pbc.FinancingObservation]{
+		use: "financing", aliases: []string{"afre"}, short: "社会融资规模存量、同比、月度增量及融资结构",
+		standardUsage: "按统一宏观序列格式输出JSON，分开存量、官方同比、月度增量和计算累计",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[[]pbc.FinancingObservation], error) {
+			return macroservice.CNFinancing(cmd.Context(), common)
+		},
+		print: func(cmd *cobra.Command, items []pbc.FinancingObservation) error {
+			return printFinancing(cmd.OutOrStdout(), items, flagBool(cmd, "details"))
+		},
+	})
 	command.Flags().Bool("details", false, "展示各融资结构分项")
 	return command
 }

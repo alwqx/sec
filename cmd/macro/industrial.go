@@ -1,54 +1,25 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/nbs"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newIndustrialCLI() *cobra.Command {
-	command := &cobra.Command{Use: "industrial", Aliases: []string{"ip"}, Short: "规模以上工业增加值：单月同比、累计同比和季调环比", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		req := nbs.IndustrialRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		client, err := queryClient(cmd)
-		if err != nil {
-			return err
-		}
-		items, err := client.IndustrialProduction(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Industrial(items, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			if items == nil {
-				items = []nbs.IndustrialObservation{}
-			}
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(items)
-		}
-		return printIndustrial(cmd.OutOrStdout(), items)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分单月同比、累计同比和季调环比")
-	return command
+	return newIndicatorCLI(indicatorCommand[[]nbs.IndustrialObservation]{
+		use: "industrial", aliases: []string{"ip"}, short: "规模以上工业增加值：单月同比、累计同比和季调环比",
+		standardUsage: "按统一宏观序列格式输出JSON，区分单月同比、累计同比和季调环比",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[[]nbs.IndustrialObservation], error) {
+			return macroservice.CNIndustrial(cmd.Context(), common)
+		},
+		print: printTo(printIndustrial),
+	})
 }
 
 func printIndustrial(out io.Writer, items []nbs.IndustrialObservation) error {

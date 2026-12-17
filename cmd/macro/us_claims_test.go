@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -83,16 +82,6 @@ func TestUSClaimsCLI(t *testing.T) {
 }
 
 func TestUSClaimsDatesAndArgs(t *testing.T) {
-	command := newUSClaimsCLI("initial-claims")
-	begin, end, err := queryUSWeeks(command, time.Date(2026, 1, 4, 0, 1, 0, 0, time.FixedZone("UTC+14", 14*60*60)))
-	require.NoError(t, err)
-	require.Equal(t, "20260103", end)
-	require.Equal(t, "20251018", begin)
-	require.NoError(t, command.Flags().Set("end", "19670107"))
-	begin, end, err = queryUSWeeks(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "19670107", begin)
-	require.Equal(t, "19670107", end)
 	for _, indicator := range []string{"initial-claims", "continued-claims"} {
 		for _, args := range [][]string{{"--begin", "19670106"}, {"--begin", "20260230"}, {"--begin", "20260110", "--end", "20260103"}, {"--end", "2026-01-03"}, {"--end", "29990101"}, {"extra"}} {
 			root := NewMacroCLI()

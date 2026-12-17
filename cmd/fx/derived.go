@@ -1,18 +1,14 @@
 package fx
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/alwqx/sec/provider/chinamoney"
+	"github.com/alwqx/sec/fxservice"
 	"github.com/alwqx/sec/provider/forex"
-	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/sina"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -37,152 +33,52 @@ func newCrossCLI() *cobra.Command {
 	return cmd
 }
 
-func crossRequest(cmd *cobra.Command, now time.Time) (*forex.Request, []string, string, error) {
-	source, _ := cmd.Flags().GetString("source")
-	if source != "fred" && source != "cfets" && source != "sina" {
-		return nil, nil, "", fmt.Errorf("交叉汇率来源可选 fred、cfets 或 sina")
+// quotePolicy 只传递用户显式设置的报价对齐参数，未设置的由服务层取默认值。
+func quotePolicy(cmd *cobra.Command) fxservice.QuotePolicy {
+	var policy fxservice.QuotePolicy
+	if cmd.Flags().Changed("max-skew") {
+		skew, _ := cmd.Flags().GetDuration("max-skew")
+		policy.MaxSkew = &skew
 	}
-	targets, _ := cmd.Flags().GetStringSlice("pairs")
-	for i, pair := range targets {
-		targets[i] = strings.ToUpper(strings.TrimSpace(pair))
+	if cmd.Flags().Changed("max-age") {
+		age, _ := cmd.Flags().GetDuration("max-age")
+		policy.MaxAge = &age
 	}
-	if err := forex.ValidatePairs(targets, forex.CrossPairs(source)); err != nil {
-		return nil, nil, "", err
-	}
-	if source != "sina" && (cmd.Flags().Changed("max-skew") || cmd.Flags().Changed("max-age")) {
-		return nil, nil, "", fmt.Errorf("报价时间差和年龄参数仅适用于新浪报价")
-	}
-	if source != "cfets" && cmd.Flags().Changed("at") {
-		return nil, nil, "", fmt.Errorf("--at 仅适用于CFETS参考汇率")
-	}
-	req := &forex.Request{}
-	if source == "sina" {
-		if cmd.Flags().Changed("begin") || cmd.Flags().Changed("end") {
-			return nil, nil, "", fmt.Errorf("新浪交叉汇率使用最近报价，不能指定历史日期")
-		}
-		req.Pairs = []string{"USD/CNY", "USD/CNH", "USD/HKD"}
-		if _, err := quotePolicy(cmd, now); err != nil {
-			return nil, nil, "", err
-		}
-		return req, targets, source, nil
-	}
-	req.Begin, _ = cmd.Flags().GetString("begin")
-	req.End, _ = cmd.Flags().GetString("end")
-	if req.End == "" {
-		req.End = now.In(forex.Beijing).Format("20060102")
-	}
-	if req.Begin == "" {
-		end, err := time.Parse("20060102", req.End)
-		if err != nil {
-			return nil, nil, "", fmt.Errorf("无效汇率截至日期")
-		}
-		req.Begin = end.AddDate(-1, 0, 0).Format("20060102")
-	}
-	if source == "fred" {
-		req.Pairs = forex.FREDPairs
-		return req, targets, source, req.Validate(forex.FREDPairs, "")
-	}
-	req.Pairs = forex.OnshorePairs
-	req.At, _ = cmd.Flags().GetString("at")
-	return req, targets, source, chinamoney.ValidateReference(req)
-}
-
-func quotePolicy(cmd *cobra.Command, now time.Time) (forex.QuotePolicy, error) {
-	skew, _ := cmd.Flags().GetDuration("max-skew")
-	age, _ := cmd.Flags().GetDuration("max-age")
-	policy := forex.QuotePolicy{Now: now, MaxSkew: skew, MaxAge: age}
-	return policy, policy.Validate()
-}
-
-func derivedCache(cmd *cobra.Command, source string) (string, bool, error) {
-	refresh, _ := cmd.Flags().GetBool("refresh")
-	disabled, _ := cmd.Flags().GetBool("no-cache")
-	if disabled {
-		return "", refresh, nil
-	}
-	dir, err := utils.SecDir("cache", "fx", source)
-	return dir, refresh, err
+	return policy
 }
 
 func runCross(cmd *cobra.Command, _ []string) error {
-	req, targets, source, err := crossRequest(cmd, time.Now())
+	query := fxservice.CrossQuery{Common: common(cmd), QuotePolicy: quotePolicy(cmd), At: changed(cmd, "at")}
+	query.Source = explicit(cmd, "source")
+	query.Pairs, _ = cmd.Flags().GetStringSlice("pairs")
+	if query.Pairs == nil {
+		// 显式传入空列表时保持迁移前的“至少一个货币对”报错，nil 会被服务层当作默认值。
+		query.Pairs = []string{}
+	}
+	query.Begin, _ = cmd.Flags().GetString("begin")
+	query.End, _ = cmd.Flags().GetString("end")
+	if query.Source == "sina" {
+		// 新浪交叉汇率不接受日期，显式传入的空日期同样报错；日度来源的空日期按默认值处理。
+		query.Begin, query.End = changed(cmd, "begin"), changed(cmd, "end")
+	}
+	result, err := fxservice.Cross(cmd.Context(), query)
 	if err != nil {
 		return err
 	}
-	cacheSource := source
-	if source == "cfets" {
-		cacheSource = "chinamoney"
-	}
-	dir, refresh, err := derivedCache(cmd, cacheSource)
-	if err != nil {
-		return err
-	}
-	var input *forex.Result
-	switch source {
-	case "fred":
-		client := fred.NewClient(dir)
-		client.Refresh = refresh
-		input, err = client.ForexHistory(cmd.Context(), req)
-	case "cfets":
-		client := chinamoney.NewClient(dir)
-		client.Refresh = refresh
-		input, err = client.Reference(cmd.Context(), req)
-	case "sina":
-		client := sina.NewForexClient(dir)
-		client.Refresh = refresh
-		input, err = client.ForexQuotes(cmd.Context(), req)
-	}
-	if err != nil {
-		return err
-	}
-	policy := forex.QuotePolicy{}
-	if source == "sina" {
-		policy, err = quotePolicy(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-	}
-	result, err := forex.CrossRates(input, targets, policy)
-	if err != nil {
-		return err
-	}
-	asJSON, _ := cmd.Flags().GetBool("json")
-	if asJSON {
-		encoder := json.NewEncoder(cmd.OutOrStdout())
-		encoder.SetIndent("", "  ")
-		return encoder.Encode(result)
+	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+		return writeJSON(cmd.OutOrStdout(), result)
 	}
 	return printRates(cmd.OutOrStdout(), result)
 }
 
 func newSpreadCLI() *cobra.Command {
 	cmd := &cobra.Command{Use: "spread", Short: "Derive the CNY/CNH quote spread with explicit timestamp and age checks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if _, err := quotePolicy(cmd, time.Now()); err != nil {
-			return err
-		}
-		dir, refresh, err := derivedCache(cmd, "sina")
+		result, err := fxservice.Spread(cmd.Context(), fxservice.SpreadQuery{Common: common(cmd), QuotePolicy: quotePolicy(cmd)})
 		if err != nil {
 			return err
 		}
-		client := sina.NewForexClient(dir)
-		client.Refresh = refresh
-		input, err := client.ForexQuotes(cmd.Context(), &forex.Request{Pairs: []string{"USD/CNY", "USD/CNH"}})
-		if err != nil {
-			return err
-		}
-		policy, err := quotePolicy(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		result, err := forex.QuoteSpread(input, policy)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
+		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+			return writeJSON(cmd.OutOrStdout(), result)
 		}
 		return printSpread(cmd.OutOrStdout(), result)
 	}}

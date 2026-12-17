@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/bls"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -19,66 +17,15 @@ func newUSCPICLI(indicator string) *cobra.Command {
 	if indicator == "core-cpi" {
 		short = "美国核心CPI-U（剔除食品和能源）：季调/非季调指数及增速"
 	}
-	command := &cobra.Command{Use: indicator, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryUSMonths(cmd, time.Now(), "191301")
-		if err != nil {
-			return err
-		}
-		req := &bls.CPIRequest{Indicator: indicator, Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "bls")
-			if err != nil {
-				return err
-			}
-		}
-		client := bls.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.CPI(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.CPI(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSCPI(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分季调、非季调与指数计算基期")
+	command := newIndicatorCLI(indicatorCommand[*bls.CPIResult]{
+		use: indicator, short: short, standardUsage: "按统一宏观序列格式输出JSON，区分季调、非季调与指数计算基期",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*bls.CPIResult], error) {
+			return macroservice.USCPI(cmd.Context(), macroservice.IndicatorQuery{Common: common, Indicator: indicator})
+		},
+		print: printTo(printUSCPI),
+	})
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	return command
-}
-
-func queryUSMonths(cmd *cobra.Command, now time.Time, earliest string) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		end = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0).Format("200601")
-	}
-	if begin == "" {
-		date, err := time.Parse("200601", end)
-		if err != nil {
-			return "", "", fmt.Errorf("无效截至月份: %s", end)
-		}
-		begin = date.AddDate(0, -11, 0).Format("200601")
-		if begin < earliest {
-			begin = earliest
-		}
-	}
-	return begin, end, nil
 }
 
 func printUSCPI(out io.Writer, result *bls.CPIResult) error {

@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -19,44 +17,13 @@ func newUSPCECLI(indicator string) *cobra.Command {
 	if indicator == "core-pce" {
 		short = "美国核心PCE季调价格指数（剔除食品和能源）"
 	}
-	command := &cobra.Command{Use: indicator, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryUSMonths(cmd, time.Now(), "195901")
-		if err != nil {
-			return err
-		}
-		req := &fred.PCERequest{Indicator: indicator, Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.PCE(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.PCE(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSPCE(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留价格指数基期和严格计算基期")
+	command := newIndicatorCLI(indicatorCommand[*fred.PCEResult]{
+		use: indicator, short: short, standardUsage: "按统一宏观序列格式输出JSON，保留价格指数基期和严格计算基期",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.PCEResult], error) {
+			return macroservice.USPCE(cmd.Context(), macroservice.IndicatorQuery{Common: common, Indicator: indicator})
+		},
+		print: printTo(printUSPCE),
+	})
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早195901"
 	return command

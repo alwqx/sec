@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/stretchr/testify/require"
@@ -68,20 +67,6 @@ func TestUSTradeCLI(t *testing.T) {
 }
 
 func TestUSTradeDatesAndArguments(t *testing.T) {
-	cmd := newUSRealTradeCLI()
-	begin, end, err := queryUSRealTradeQuarters(cmd, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "2024Q1", begin)
-	require.Equal(t, "2025Q4", end)
-	// UTC边界，洛杉矶2025-12-31已进入UTC第一季度。
-	_, end, err = queryUSRealTradeQuarters(cmd, time.Date(2025, 12, 31, 20, 0, 0, 0, time.FixedZone("PST", -8*3600)))
-	require.NoError(t, err)
-	require.Equal(t, "2025Q4", end)
-	require.NoError(t, cmd.Flags().Set("end", "1947Q1"))
-	begin, end, err = queryUSRealTradeQuarters(cmd, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "1947Q1", begin)
-	require.Equal(t, begin, end)
 	for _, real := range []bool{false, true} {
 		badDates := []string{"2026Q0", "202601", "1946Q4", "2999Q1"}
 		if !real {

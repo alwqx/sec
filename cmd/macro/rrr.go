@@ -1,64 +1,27 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"strconv"
 	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newRRRCLI() *cobra.Command {
-	command := &cobra.Command{Use: "rrr", Short: "人民币存款准备金率调整、适用机构与分批生效日期（自2006年起）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, _ := cmd.Flags().GetString("begin")
-		end, _ := cmd.Flags().GetString("end")
-		if begin == "" {
-			begin = pbc.RRRCoverageStart
-		}
-		if end == "" {
-			end = time.Now().In(time.FixedZone("CST", 8*60*60)).Format("20060102")
-		}
-		req := pbc.RRRRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			var err error
-			cacheDir, err = utils.SecDir("cache", "pbc")
-			if err != nil {
-				return err
-			}
-		}
-		client := pbc.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.RRR(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.RRR(&result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printRRR(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留调整幅度区间和机构范围，不推算准备金率水平")
+	command := newIndicatorCLI(indicatorCommand[pbc.RRRResult]{
+		use: "rrr", short: "人民币存款准备金率调整、适用机构与分批生效日期（自2006年起）",
+		standardUsage: "按统一宏观序列格式输出JSON，保留调整幅度区间和机构范围，不推算准备金率水平",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[pbc.RRRResult], error) {
+			return macroservice.CNRRR(cmd.Context(), common)
+		},
+		print: printTo(printRRR),
+	})
 	command.Flags().Lookup("begin").Usage = fmt.Sprintf("开始生效日期 YYYYMMDD，默认%s", pbc.RRRCoverageStart)
 	command.Flags().Lookup("end").Usage = "截至生效日期 YYYYMMDD，默认北京时间今天"
 	return command

@@ -1,54 +1,25 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/nbs"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUnemploymentCLI() *cobra.Command {
-	command := &cobra.Command{Use: "unemployment", Short: "全国城镇调查失业率及可选年龄分组", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		ageGroups, _ := cmd.Flags().GetBool("age-groups")
-		req := nbs.UnemploymentRequest{Begin: begin, End: end, AgeGroups: ageGroups}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		client, err := queryClient(cmd)
-		if err != nil {
-			return err
-		}
-		items, err := client.Unemployment(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Unemployment(items, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			if items == nil {
-				items = []nbs.UnemploymentObservation{}
-			}
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(items)
-		}
-		return printUnemployment(cmd.OutOrStdout(), items)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，按口径版本分开年龄分组序列")
+	command := newIndicatorCLI(indicatorCommand[[]nbs.UnemploymentObservation]{
+		use: "unemployment", short: "全国城镇调查失业率及可选年龄分组",
+		standardUsage: "按统一宏观序列格式输出JSON，按口径版本分开年龄分组序列",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[[]nbs.UnemploymentObservation], error) {
+			return macroservice.CNUnemployment(cmd.Context(), macroservice.UnemploymentQuery{Common: common, AgeGroups: flagBool(cmd, "age-groups")})
+		},
+		print: printTo(printUnemployment),
+	})
 	command.Flags().Bool("age-groups", false, "同时查询年龄分组，并标记在校生口径变化与暂停期")
 	return command
 }

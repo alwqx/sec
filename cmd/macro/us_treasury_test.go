@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -169,34 +168,6 @@ func TestUSTreasuryErrors(t *testing.T) {
 		cmd.SilenceUsage = true
 		require.ErrorContains(t, cmd.Execute(), "测试写入失败")
 	})
-}
-
-func TestUSTreasuryDates(t *testing.T) {
-	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	run := func(begin, end string) (string, string, error) {
-		cmd := &cobra.Command{}
-		cmd.Flags().String("begin", begin, "")
-		cmd.Flags().String("end", end, "")
-		return usTreasuryDates(cmd, now)
-	}
-	begin, end, err := run("", "")
-	require.NoError(t, err)
-	require.Equal(t, "20261003", begin)
-	require.Equal(t, "20261101", end)
-	begin, _, err = run("", "19900110")
-	require.NoError(t, err)
-	require.Equal(t, usTreasuryCoverageStart, begin, "默认起点不早于覆盖起点")
-	for _, test := range []struct{ begin, end, message string }{
-		{"", "2026-01-01", "无效截至日期"},
-		{"", "19891231", "支持自19900102起"},
-		{"20260230", "20260301", "无效开始日期"},
-		{"20260102", "20260101", "不能晚于截至日期"},
-		{"19891231", "20260101", "支持自19900102起"},
-		{"20261101", "20261102", "不能晚于UTC今天"},
-	} {
-		_, _, err := run(test.begin, test.end)
-		require.ErrorContains(t, err, test.message)
-	}
 }
 
 func TestUSHousingStartsKeepsOldName(t *testing.T) {

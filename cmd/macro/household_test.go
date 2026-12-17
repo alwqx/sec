@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/nbs"
 	"github.com/stretchr/testify/require"
@@ -71,25 +70,6 @@ func TestHouseholdCLI(t *testing.T) {
 }
 
 func TestHouseholdQuarterDefaultsAndArguments(t *testing.T) {
-	for _, test := range []struct {
-		now time.Time
-		end string
-	}{
-		{time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "2025Q4"},
-		{time.Date(2025, 12, 31, 16, 0, 0, 0, time.UTC), "2025Q4"},
-		{time.Date(2025, 12, 31, 15, 59, 59, 0, time.UTC), "2025Q3"},
-	} {
-		begin, end, err := householdQuarters(newHouseholdCLI(), test.now)
-		require.NoError(t, err)
-		require.Equal(t, test.end, end)
-		require.NotEmpty(t, begin)
-	}
-	command := newHouseholdCLI()
-	require.NoError(t, command.Flags().Set("end", "2013Q1"))
-	begin, end, err := householdQuarters(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "2013Q1", begin)
-	require.Equal(t, begin, end)
 	for _, args := range [][]string{{"extra"}, {"--end", "bad"}, {"--begin", "2012Q4", "--end", "2013Q1"}, {"--begin", "2026Q3", "--end", "2026Q2"}, {"--end", "9999Q4"}} {
 		command := newHouseholdCLI()
 		command.SetArgs(args)

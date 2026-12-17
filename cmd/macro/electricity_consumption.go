@@ -1,85 +1,28 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/nea"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newElectricityConsumptionCLI() *cobra.Command {
-	command := &cobra.Command{
-		Use:   "electricity-consumption",
-		Short: "全社会用电量：当月、同比、累计、累计同比及可选分产业与城乡居民拆分（国家能源局，克强指数分项）",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			begin, end, err := electricityMonths(cmd, time.Now())
-			if err != nil {
-				return err
-			}
-			sectors, _ := cmd.Flags().GetBool("sectors")
-			req := &nea.ElectricityRequest{Begin: begin, End: end, Sectors: sectors}
-			if err := req.Validate(); err != nil {
-				return err
-			}
-			cache := ""
-			noCache, _ := cmd.Flags().GetBool("no-cache")
-			if !noCache {
-				cache, err = utils.SecDir("cache", "nea")
-				if err != nil {
-					return err
-				}
-			}
-			client := nea.NewClient(cache)
-			client.Refresh, _ = cmd.Flags().GetBool("refresh")
-			result, err := client.ElectricityConsumption(cmd.Context(), req)
-			if err != nil {
-				return err
-			}
-			if standard, _ := cmd.Flags().GetBool("standard-json"); standard {
-				dataset, err := macrodata.ElectricityConsumption(result)
-				return writeDataset(cmd, dataset, err)
-			}
-			if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-				encoder := json.NewEncoder(cmd.OutOrStdout())
-				encoder.SetIndent("", "  ")
-				return encoder.Encode(result)
-			}
-			return printElectricityConsumption(cmd.OutOrStdout(), result)
+	command := newIndicatorCLI(indicatorCommand[*nea.ElectricityResult]{
+		use: "electricity-consumption", short: "全社会用电量：当月、同比、累计、累计同比及可选分产业与城乡居民拆分（国家能源局，克强指数分项）",
+		standardUsage: "按统一宏观序列格式输出JSON，区分单月与累计所属期，1—2月合并期与全年累计不拆分",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*nea.ElectricityResult], error) {
+			return macroservice.CNElectricity(cmd.Context(), macroservice.ElectricityQuery{Common: common, Sectors: flagBool(cmd, "sectors")})
 		},
-	}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分单月与累计所属期，1—2月合并期与全年累计不拆分")
+		print: printTo(printElectricityConsumption),
+	})
 	command.Flags().Bool("sectors", false, "同时输出第一、第二、第三产业及城乡居民生活分项用电量与同比")
 	command.Flags().Lookup("begin").Usage = fmt.Sprintf("开始月份 YYYYMM，最早%s；默认截至月份前11个月", nea.EarliestMonth)
 	return command
-}
-
-func electricityMonths(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.In(time.FixedZone("CST", 8*3600))
-		end = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -1, 0).Format("200601")
-	}
-	if begin == "" {
-		date, err := time.Parse("200601", end)
-		if err != nil {
-			return "", "", fmt.Errorf("无效截至月份: %s", end)
-		}
-		begin = date.AddDate(0, -11, 0).Format("200601")
-		if begin < nea.EarliestMonth {
-			begin = nea.EarliestMonth
-		}
-	}
-	return begin, end, nil
 }
 
 func printElectricityConsumption(out io.Writer, result *nea.ElectricityResult) error {

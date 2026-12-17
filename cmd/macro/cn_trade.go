@@ -1,81 +1,30 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/mofcom"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newCNTradeCLI() *cobra.Command {
-	command := &cobra.Command{Use: "trade", Short: "中国货物进出口、贸易差额及主要伙伴结构", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		begin, end, err := queryCNTradeMonths(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		currency, _ := cmd.Flags().GetString("partners-currency")
-		req := &mofcom.TradeRequest{Begin: begin, End: end, PartnerCurrency: currency}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "mofcom")
-			if err != nil {
-				return err
-			}
-		}
-		client := mofcom.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Trade(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.CNTrade(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printCNTrade(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，人民币和美元各成序列，伙伴行不可相加")
+	command := newIndicatorCLI(indicatorCommand[*mofcom.TradeResult]{
+		use: "trade", short: "中国货物进出口、贸易差额及主要伙伴结构",
+		standardUsage: "按统一宏观序列格式输出JSON，人民币和美元各成序列，伙伴行不可相加",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*mofcom.TradeResult], error) {
+			return macroservice.CNTrade(cmd.Context(), macroservice.TradeQuery{Common: common, PartnersCurrency: flagString(cmd, "partners-currency")})
+		},
+		print: printTo(printCNTrade),
+	})
 	command.Flags().String("partners-currency", "usd", "伙伴统计币种 usd 或 cny；不改变月度总量的双币种输出")
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，最早支持201501；默认截至月份前11个月"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认北京时间上个月"
 	return command
-}
-
-func queryCNTradeMonths(cmd *cobra.Command, now time.Time) (string, string, error) {
-	beijing := time.FixedZone("CST", 8*60*60)
-	now = now.In(beijing)
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		end = now.AddDate(0, 0, -now.Day()).Format("200601")
-	}
-	if begin == "" {
-		date, err := time.ParseInLocation("200601", end, beijing)
-		if err != nil {
-			return "", "", fmt.Errorf("无效截至月份：%s", end)
-		}
-		begin = date.AddDate(0, -11, 0).Format("200601")
-	}
-	return begin, end, nil
 }
 
 func printCNTrade(out io.Writer, result *mofcom.TradeResult) error {

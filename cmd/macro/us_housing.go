@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -22,61 +20,16 @@ func housingCommand(price bool) *cobra.Command {
 	if price {
 		use, short = "house-price", "美国季度FHFA全交易房价指数（1980Q1=100，未季调）"
 	}
-	command := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		var begin, end string
-		var err error
-		component := ""
-		if price {
-			begin, end, err = housingQuarters(cmd, time.Now())
-		} else {
-			begin, end, err = queryUSMonths(cmd, time.Now(), "196301")
-			component, _ = cmd.Flags().GetString("component")
-		}
-		if err != nil {
-			return err
-		}
-		if price {
-			err = (&fred.HousePriceRequest{Begin: begin, End: end}).Validate()
-		} else {
-			err = (&fred.HousingRequest{Begin: begin, End: end, Component: component}).Validate()
-		}
-		if err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
+	command := newIndicatorCLI(indicatorCommand[*fred.HousingResult]{
+		use: use, short: short, standardUsage: "按统一宏观序列格式输出JSON，分开新房、成屋和房价指数的单位与季调口径",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.HousingResult], error) {
+			if price {
+				return macroservice.USHousePrice(cmd.Context(), common)
 			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		var result *fred.HousingResult
-		if price {
-			result, err = client.HousePrice(cmd.Context(), &fred.HousePriceRequest{Begin: begin, End: end})
-		} else {
-			result, err = client.HousingSales(cmd.Context(), &fred.HousingRequest{Begin: begin, End: end, Component: component})
-		}
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Housing(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return housingPrint(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，分开新房、成屋和房价指数的单位与季调口径")
+			return macroservice.USHousing(cmd.Context(), macroservice.ComponentQuery{Common: common, Component: flagString(cmd, "component")})
+		},
+		print: printTo(housingPrint),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早196301，成屋仅当前公开快照可见范围"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	if price {
@@ -86,31 +39,6 @@ func housingCommand(price bool) *cobra.Command {
 		command.Flags().String("component", "all", "住宅销售分类：all、new-sales（新房）、existing-sales（成屋）")
 	}
 	return command
-}
-
-func housingQuarters(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		quarter := now.Year()*4 + (int(now.Month())-1)/3 - 1
-		end = fmt.Sprintf("%04dQ%d", quarter/4, quarter%4+1)
-	}
-	if err := (&fred.HousePriceRequest{Begin: end, End: end}).Validate(); err != nil {
-		return "", "", err
-	}
-	if begin == "" {
-		year, _ := strconv.Atoi(end[:4])
-		quarter := year*4 + int(end[5]-'1') - 7
-		begin = fmt.Sprintf("%04dQ%d", quarter/4, quarter%4+1)
-		if begin < "1975Q1" {
-			begin = "1975Q1"
-		}
-	}
-	if err := (&fred.HousePriceRequest{Begin: begin, End: end}).Validate(); err != nil {
-		return "", "", err
-	}
-	return begin, end, nil
 }
 
 func housingPrint(out io.Writer, result *fred.HousingResult) error {

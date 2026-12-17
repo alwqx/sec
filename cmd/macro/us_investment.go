@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -18,70 +16,20 @@ func newUSInvestmentCLI() *cobra.Command          { return investmentCommand(fal
 func newUSEquipmentInvestmentCLI() *cobra.Command { return investmentCommand(true) }
 
 func investmentCommand(quarterly bool) *cobra.Command {
-	// investment 是改名前的命令名，保留为别名。
 	use, short, aliases := "housing-starts", "美国住宅开工和建筑许可住房套数（月度、季调折年）", []string{"investment"}
 	if quarterly {
 		use, short, aliases = "equipment-investment", "美国私人非住宅设备投资（季度、季调折年，默认实际口径）", nil
 	}
-	command := &cobra.Command{Use: use, Aliases: aliases, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		var begin, end, component, basis string
-		var err error
-		if quarterly {
-			basis, _ = cmd.Flags().GetString("price-basis")
-			begin, end, err = investmentQueryQuarters(cmd, time.Now(), basis)
-		} else {
-			component, _ = cmd.Flags().GetString("component")
-			earliest := "195901"
-			if component == "building-permits" {
-				earliest = "196001"
+	command := newIndicatorCLI(indicatorCommand[*fred.InvestmentResult]{
+		use: use, aliases: aliases, short: short, standardUsage: "按统一宏观序列格式输出JSON，区分住宅建设套数与名义／实际设备投资",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.InvestmentResult], error) {
+			if quarterly {
+				return macroservice.USEquipmentInvestment(cmd.Context(), macroservice.PriceBasisQuery{Common: common, PriceBasis: flagString(cmd, "price-basis")})
 			}
-			begin, end, err = queryUSMonths(cmd, time.Now(), earliest)
-		}
-		if err != nil {
-			return err
-		}
-		if quarterly {
-			err = (&fred.EquipmentInvestmentRequest{Begin: begin, End: end, PriceBasis: basis}).Validate()
-		} else {
-			err = (&fred.HousingInvestmentRequest{Begin: begin, End: end, Component: component}).Validate()
-		}
-		if err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		var result *fred.InvestmentResult
-		if quarterly {
-			result, err = client.EquipmentInvestment(cmd.Context(), &fred.EquipmentInvestmentRequest{Begin: begin, End: end, PriceBasis: basis})
-		} else {
-			result, err = client.HousingInvestment(cmd.Context(), &fred.HousingInvestmentRequest{Begin: begin, End: end, Component: component})
-		}
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Investment(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return investmentPrint(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分住宅建设套数与名义／实际设备投资")
+			return macroservice.USHousingStarts(cmd.Context(), macroservice.ComponentQuery{Common: common, Component: flagString(cmd, "component")})
+		},
+		print: printTo(investmentPrint),
+	})
 	if quarterly {
 		command.Flags().String("price-basis", "real", "价格口径：real（实际，2017年链式美元）或nominal（名义，当期美元）")
 		command.Flags().Lookup("begin").Usage = "开始季度 YYYYQ1至YYYYQ4，默认截至季度前7季；实际最早2007Q1，名义最早1947Q1"
@@ -92,35 +40,6 @@ func investmentCommand(quarterly bool) *cobra.Command {
 		command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	}
 	return command
-}
-
-func investmentQueryQuarters(cmd *cobra.Command, now time.Time, basis string) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		q := now.Year()*4 + (int(now.Month())-1)/3 - 1
-		end = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-	}
-	if err := (&fred.EquipmentInvestmentRequest{Begin: end, End: end, PriceBasis: basis}).Validate(); err != nil {
-		return "", "", err
-	}
-	if begin == "" {
-		earliest := "2007Q1"
-		if basis == "nominal" {
-			earliest = "1947Q1"
-		}
-		year, _ := strconv.Atoi(end[:4])
-		q := year*4 + int(end[5]-'1') - 7
-		begin = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-		if begin < earliest {
-			begin = earliest
-		}
-	}
-	if err := (&fred.EquipmentInvestmentRequest{Begin: begin, End: end, PriceBasis: basis}).Validate(); err != nil {
-		return "", "", err
-	}
-	return begin, end, nil
 }
 
 func investmentPrint(out io.Writer, result *fred.InvestmentResult) error {

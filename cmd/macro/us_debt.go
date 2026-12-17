@@ -1,70 +1,28 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fiscaldata"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUSDebtCLI() *cobra.Command {
-	cmd := &cobra.Command{Use: "debt", Short: "美国国债每日记账发行、赎回及计算净额（DTS）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		begin, _ := cmd.Flags().GetString("begin")
-		end, _ := cmd.Flags().GetString("end")
-		if end == "" {
-			end = time.Now().UTC().Format("20060102")
-		}
-		if begin == "" {
-			d, e := time.Parse("20060102", end)
-			if e != nil {
-				return fmt.Errorf("无效截至日期：%s", end)
-			}
-			begin = d.AddDate(0, 0, -6).Format("20060102")
-		}
-		req := &fiscaldata.DebtRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		disabled, _ := cmd.Flags().GetBool("no-cache")
-		dir := ""
-		var err error
-		if !disabled {
-			dir, err = utils.SecDir("cache", "fiscaldata")
-			if err != nil {
-				return err
-			}
-		}
-		client := fiscaldata.NewClient(dir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Debt(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Debt(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			e := json.NewEncoder(cmd.OutOrStdout())
-			e.SetIndent("", "  ")
-			return e.Encode(result)
-		}
-		return printUSDebt(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(cmd)
-	addStandardJSONFlag(cmd, "按统一宏观序列格式输出JSON，分开官方明细、累计值和计算汇总")
-	cmd.Flags().Lookup("begin").Usage = "开始日期YYYYMMDD，最早20051003；默认截至日前6天"
-	cmd.Flags().Lookup("end").Usage = "截至日期YYYYMMDD，默认UTC今天；未发布日不补"
-	return cmd
+	command := newIndicatorCLI(indicatorCommand[*fiscaldata.DebtResult]{
+		use: "debt", short: "美国国债每日记账发行、赎回及计算净额（DTS）",
+		standardUsage: "按统一宏观序列格式输出JSON，分开官方明细、累计值和计算汇总",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fiscaldata.DebtResult], error) {
+			return macroservice.USDebt(cmd.Context(), common)
+		},
+		print: printTo(printUSDebt),
+	})
+	command.Flags().Lookup("begin").Usage = "开始日期YYYYMMDD，最早20051003；默认截至日前6天"
+	command.Flags().Lookup("end").Usage = "截至日期YYYYMMDD，默认UTC今天；未发布日不补"
+	return command
 }
 func printUSDebt(out io.Writer, result *fiscaldata.DebtResult) error {
 	table := tablewriter.NewWriter(out)

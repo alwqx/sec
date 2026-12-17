@@ -1,58 +1,26 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/mofcom"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newCNServicesCLI() *cobra.Command {
-	command := &cobra.Command{Use: "services-trade", Short: "中国服务贸易月度进出口与差额（人民币及美元）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		begin, end, err := queryCNTradeMonths(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		req := &mofcom.ServicesRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		dir := ""
-		disabled, _ := cmd.Flags().GetBool("no-cache")
-		if !disabled {
-			dir, err = utils.SecDir("cache", "mofcom")
-			if err != nil {
-				return err
-			}
-		}
-		client := mofcom.NewClient(dir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Services(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.CNServices(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printCNServices(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，人民币和美元各成序列，保留官方总额和差额")
+	command := newIndicatorCLI(indicatorCommand[*mofcom.ServicesResult]{
+		use: "services-trade", short: "中国服务贸易月度进出口与差额（人民币及美元）",
+		standardUsage: "按统一宏观序列格式输出JSON，人民币和美元各成序列，保留官方总额和差额",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*mofcom.ServicesResult], error) {
+			return macroservice.CNServicesTrade(cmd.Context(), common)
+		},
+		print: printTo(printCNServices),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，最早201601；默认截至月份前11个月"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认北京时间上个月"
 	return command

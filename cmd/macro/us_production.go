@@ -17,16 +17,13 @@ func newUSProductionCLI(indicator string) *cobra.Command {
 	if indicator == "capacity-utilization" {
 		short = "美国产能利用率及上月、上年同月百分点差（季调）"
 	}
-	command := &cobra.Command{Use: indicator, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		sector, _ := cmd.Flags().GetString("sector")
-		result, err := macroservice.USProduction(cmd.Context(), macroservice.USProductionQuery{Common: serviceCommon(cmd), Indicator: indicator, Sector: sector})
-		if err != nil {
-			return err
-		}
-		return renderResult(cmd, result, printUSProduction)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分生产增速和利用率百分点变化")
+	command := newIndicatorCLI(indicatorCommand[*fred.ProductionResult]{
+		use: indicator, short: short, standardUsage: "按统一宏观序列格式输出JSON，区分生产增速和利用率百分点变化",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.ProductionResult], error) {
+			return macroservice.USProduction(cmd.Context(), macroservice.USProductionQuery{Common: common, Indicator: indicator, Sector: flagString(cmd, "sector")})
+		},
+		print: printTo(printUSProduction),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月，并按选中系列起点截断"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	command.Flags().String("sector", "total", "部门：total（工业总量）、manufacturing（制造业，NAICS 31–33）")

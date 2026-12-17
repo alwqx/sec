@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/alwqx/sec/cmd/fx"
+	"github.com/alwqx/sec/fxservice"
 	"github.com/alwqx/sec/provider/forex"
 )
 
@@ -23,12 +23,12 @@ func (s *desktopServer) handleFXOptions(w http.ResponseWriter, r *http.Request) 
 // handleFXData 复用 CLI 的 --json，保留来源、价格类型和时间口径。
 func (s *desktopServer) handleFXData(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	query := fx.ExportQuery{Command: q.Get("command"), Source: q.Get("source"), Begin: q.Get("begin"), End: q.Get("end"), Pair: q.Get("pair"), At: q.Get("at"), MaxSkew: q.Get("max_skew"), MaxAge: q.Get("max_age"), Refresh: q.Get("refresh") == "true"}
+	query := fxservice.ExportQuery{Command: q.Get("command"), Source: q.Get("source"), Begin: q.Get("begin"), End: q.Get("end"), Pair: q.Get("pair"), At: q.Get("at"), MaxSkew: q.Get("max_skew"), MaxAge: q.Get("max_age"), Refresh: q.Get("refresh") == "true"}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	raw, err := fx.Export(ctx, query)
+	raw, err := fxservice.Export(ctx, query)
 	if err != nil {
-		if errors.Is(err, fx.ErrInvalidQuery) {
+		if errors.Is(err, fxservice.ErrInvalidQuery) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}

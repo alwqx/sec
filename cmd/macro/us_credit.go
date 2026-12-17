@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -26,50 +24,13 @@ func usCreditCommand(metric string) *cobra.Command {
 	if metric == "debt-service" {
 		use, short = "debt-service", "美国家庭偿债比率（季度，季调，当前征信数据方法）"
 	}
-	command := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		var begin, end string
-		var err error
-		if metric == "bank" {
-			begin, end, err = queryUSMonths(cmd, time.Now(), "194701")
-		} else {
-			begin, end, err = creditQueryQuarters(cmd, time.Now(), metric)
-		}
-		if err != nil {
-			return err
-		}
-		req := &fred.CreditRequest{Begin: begin, End: end, Metric: metric}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Credit(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Credit(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSCredit(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分月平均信贷余额、调查净比例与家庭偿债比率")
+	command := newIndicatorCLI(indicatorCommand[*fred.CreditResult]{
+		use: use, short: short, standardUsage: "按统一宏观序列格式输出JSON，区分月平均信贷余额、调查净比例与家庭偿债比率",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.CreditResult], error) {
+			return macroservice.USCredit(cmd.Context(), macroservice.IndicatorQuery{Common: common, Indicator: use})
+		},
+		print: printTo(printUSCredit),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早194701"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	if metric != "bank" {
@@ -81,32 +42,6 @@ func usCreditCommand(metric string) *cobra.Command {
 		command.Flags().Lookup("end").Usage = "截至季度 YYYYQ1至YYYYQ4，默认UTC上一完整季度"
 	}
 	return command
-}
-
-func creditQueryQuarters(cmd *cobra.Command, now time.Time, metric string) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		q := now.Year()*4 + (int(now.Month())-1)/3 - 1
-		end = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-	}
-	if err := (&fred.CreditRequest{Begin: end, End: end, Metric: metric}).Validate(); err != nil {
-		return "", "", err
-	}
-	if begin == "" {
-		earliest := "1990Q2"
-		if metric == "debt-service" {
-			earliest = "2005Q1"
-		}
-		year, _ := strconv.Atoi(end[:4])
-		q := year*4 + int(end[5]-'1') - 7
-		begin = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-		if begin < earliest {
-			begin = earliest
-		}
-	}
-	return begin, end, (&fred.CreditRequest{Begin: begin, End: end, Metric: metric}).Validate()
 }
 
 func printUSCredit(out io.Writer, result *fred.CreditResult) error {

@@ -36,14 +36,6 @@ func USGDP(ctx context.Context, query USGDPQuery) (*Result[*fred.GDPResult], err
 	return &Result[*fred.GDPResult]{Value: result, dataset: func() (*macrodata.Dataset, error) { return macrodata.USGDP(result) }}, nil
 }
 
-func usGDPDataset(ctx context.Context, query Query) (*macrodata.Dataset, error) {
-	result, err := USGDP(ctx, USGDPQuery{Common: query.Common})
-	if err != nil {
-		return nil, err
-	}
-	return result.Dataset()
-}
-
 // usGDPQuarters 补全默认窗口：截至UTC上一个已结束季度，开始为截至季度前7个季度（不早于1947Q1）。
 func usGDPQuarters(begin, end string, now time.Time) (string, string, error) {
 	if end == "" {

@@ -13,16 +13,14 @@ import (
 )
 
 func newUSGDPCLI() *cobra.Command {
-	command := &cobra.Command{Use: "gdp", Short: "美国实际GDP季度水平、同比与官方环比年化增速", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		vintages, _ := cmd.Flags().GetBool("vintages")
-		result, err := macroservice.USGDP(cmd.Context(), macroservice.USGDPQuery{Common: serviceCommon(cmd), Vintages: vintages})
-		if err != nil {
-			return err
-		}
-		return renderResult(cmd, result, printUSGDP)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分折年水平、年化及未年化增速")
+	command := newIndicatorCLI(indicatorCommand[*fred.GDPResult]{
+		use: "gdp", short: "美国实际GDP季度水平、同比与官方环比年化增速",
+		standardUsage: "按统一宏观序列格式输出JSON，区分折年水平、年化及未年化增速",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.GDPResult], error) {
+			return macroservice.USGDP(cmd.Context(), macroservice.USGDPQuery{Common: common, Vintages: flagBool(cmd, "vintages")})
+		},
+		print: printTo(printUSGDP),
+	})
 	command.Flags().Lookup("begin").Usage = "开始季度 YYYYQ1至YYYYQ4，默认截至季度前7个季度；最早1947Q1"
 	command.Flags().Lookup("end").Usage = "截至季度 YYYYQ1至YYYYQ4，默认UTC上一个已结束季度"
 	command.Flags().Bool("vintages", false, "附带BEA官方发布版本档案（2002Q1起的各版实际增速及发布日期）")

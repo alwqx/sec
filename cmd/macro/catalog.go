@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"time"
@@ -192,8 +191,7 @@ type ExportQuery struct {
 	Summary bool
 }
 
-// Export 返回指标的统一格式 JSON（与命令的 --standard-json 输出一致）。已迁移到 macroservice 的指标直接调用服务层，
-// 其余指标仍在进程内运行命令的 --standard-json。
+// Export 返回指标的统一格式 JSON（与命令的 --standard-json 输出一致），通过服务层（macroservice）取数。
 func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
 	index := slices.IndexFunc(indicators, func(item Indicator) bool {
 		return item.Region == query.Region && item.Command == query.Command
@@ -227,10 +225,7 @@ func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
 		}
 	}
 	query.Options = options
-	if macroservice.Supports(query.Region, query.Command) {
-		return exportService(ctx, query)
-	}
-	return exportCommand(ctx, query, indicators[index].Options)
+	return exportService(ctx, query)
 }
 
 // exportService 通过服务层取数，输出与 writeDataset 相同的 JSON。
@@ -256,46 +251,6 @@ func exportService(ctx context.Context, query ExportQuery) ([]byte, error) {
 	encoder := json.NewEncoder(&out)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(dataset); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
-}
-
-// exportCommand 在进程内运行指标命令的 --standard-json；query.Options 已按清单校验。
-func exportCommand(ctx context.Context, query ExportQuery, listed []Option) ([]byte, error) {
-	args := []string{query.Region, query.Command, "--standard-json"}
-	if query.Summary {
-		args = append(args, "--summary")
-	}
-	if query.Begin != "" {
-		args = append(args, "--begin="+query.Begin)
-	}
-	if query.End != "" {
-		args = append(args, "--end="+query.End)
-	}
-	for _, option := range listed {
-		value, ok := query.Options[option.Flag]
-		switch {
-		case !ok:
-		case len(option.Values) == 0:
-			args = append(args, "--"+option.Flag)
-		default:
-			args = append(args, "--"+option.Flag+"="+value)
-		}
-	}
-	root := NewMacroCLI()
-	if query.Refresh {
-		// 部分命令没有缓存，也就没有 --refresh。
-		if command, _, err := root.Find(args[:2]); err == nil && command.Flags().Lookup("refresh") != nil {
-			args = append(args, "--refresh")
-		}
-	}
-	var out bytes.Buffer
-	root.SetArgs(args)
-	root.SetOut(&out)
-	root.SetErr(io.Discard)
-	root.SilenceUsage, root.SilenceErrors = true, true
-	if err := root.ExecuteContext(ctx); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

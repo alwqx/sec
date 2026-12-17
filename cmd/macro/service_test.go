@@ -6,6 +6,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alwqx/sec/macroservice"
@@ -16,17 +17,34 @@ import (
 // fetchedAt 是每次采集的时间戳，比较两条路径的输出时忽略。
 var fetchedAt = regexp.MustCompile(`"fetched_at": "[^"]*"`)
 
-func TestServiceCommandsAreListed(t *testing.T) {
-	for _, item := range macroservice.Commands() {
-		require.True(t, slices.ContainsFunc(indicators, func(indicator Indicator) bool {
-			return indicator.Region == item[0] && indicator.Command == item[1]
-		}), "%v 不在指标清单内", item)
+// 服务层登记的指标与指标清单一一对应，Export 不再有进程内执行命令的旧路径。
+func TestServiceCommandsMatchCatalog(t *testing.T) {
+	var listed [][2]string
+	for _, indicator := range indicators {
+		listed = append(listed, [2]string{indicator.Region, indicator.Command})
+	}
+	slices.SortFunc(listed, func(a, b [2]string) int {
+		if a[0] != b[0] {
+			return strings.Compare(a[0], b[0])
+		}
+		return strings.Compare(a[1], b[1])
+	})
+	require.Equal(t, listed, macroservice.Commands())
+	// 清单中的选项 flag 与服务层登记的选项键一致，避免增删选项时两边漂移。
+	for _, indicator := range indicators {
+		var flags []string
+		for _, option := range indicator.Options {
+			flags = append(flags, option.Flag)
+		}
+		slices.Sort(flags)
+		registered := macroservice.Options(indicator.Region, indicator.Command)
+		slices.Sort(registered)
+		require.Equal(t, flags, registered, "%s %s", indicator.Region, indicator.Command)
 	}
 }
 
-// TestExportServiceMatchesCommand 对已迁移指标比较 Export 的服务层路径、exportCommand（进程内执行命令）
-// 和 CLI --standard-json [--summary] 的输出，三者逐字节一致（忽略 fetched_at）。
-// 已迁移命令本身也调用服务层，这里验证的是 Export 与命令包装层（flag 解析、--summary 放宽、渲染）一致；
+// TestExportServiceMatchesCommand 比较 Export 与 CLI --standard-json [--summary] 的输出，逐字节一致（忽略 fetched_at）。
+// 两者都调用服务层，这里验证的是 Export 与命令包装层（flag 解析、--summary 放宽、渲染）一致；
 // 与迁移前实现的一致性在 PR 中用 main 分支逐字节对比过。
 func TestExportServiceMatchesCommand(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -58,14 +76,8 @@ func TestExportServiceMatchesCommand(t *testing.T) {
 			test.mock()
 			got, err := Export(context.Background(), query)
 			require.NoError(t, err, test.name)
-			test.mock()
-			want, err := exportCommand(context.Background(), query, indicators[slices.IndexFunc(indicators, func(item Indicator) bool {
-				return item.Region == query.Region && item.Command == query.Command
-			})].Options)
-			require.NoError(t, err, test.name)
-			require.Equal(t, string(fetchedAt.ReplaceAll(want, nil)), string(fetchedAt.ReplaceAll(got, nil)), "%s summary=%v", test.name, summary)
 
-			// CLI 的 --standard-json 同样走服务层，输出一致。
+			// CLI 的 --standard-json 与 Export 输出一致。
 			test.mock()
 			args := []string{query.Region, query.Command, "--standard-json", "--refresh"}
 			if query.Begin != "" {
@@ -85,7 +97,7 @@ func TestExportServiceMatchesCommand(t *testing.T) {
 			root.SetArgs(args)
 			root.SetOut(&out)
 			require.NoError(t, root.Execute())
-			require.Equal(t, string(fetchedAt.ReplaceAll(want, nil)), string(fetchedAt.ReplaceAll(out.Bytes(), nil)), "%s summary=%v", test.name, summary)
+			require.Equal(t, string(fetchedAt.ReplaceAll(out.Bytes(), nil)), string(fetchedAt.ReplaceAll(got, nil)), "%s summary=%v", test.name, summary)
 		}
 	}
 	require.True(t, gock.IsDone())

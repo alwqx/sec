@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/bls"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -76,16 +75,6 @@ func TestUSCPICLI(t *testing.T) {
 }
 
 func TestUSCPIDefaultsAndInvalidArgs(t *testing.T) {
-	cmd := newUSCPICLI("cpi")
-	begin, end, err := queryUSMonths(cmd, time.Date(2026, 1, 1, 0, 30, 0, 0, time.UTC), "191301")
-	require.NoError(t, err)
-	require.Equal(t, "202501", begin)
-	require.Equal(t, "202512", end)
-	require.NoError(t, cmd.Flags().Set("end", "191301"))
-	begin, end, err = queryUSMonths(cmd, time.Now(), "191301")
-	require.NoError(t, err)
-	require.Equal(t, "191301", begin)
-	require.Equal(t, "191301", end)
 	for _, args := range [][]string{{"--begin", "202513"}, {"--begin", "202502", "--end", "202501"}, {"--end", "299901"}, {"--begin", "191212"}, {"extra"}} {
 		root := NewMacroCLI()
 		root.SetArgs(append([]string{"us", "cpi"}, args...))

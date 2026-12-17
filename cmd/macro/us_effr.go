@@ -1,80 +1,28 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/nyfed"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUSEFFRCLI() *cobra.Command {
-	command := &cobra.Command{Use: "effr", Short: "美国有效联邦基金利率（纽约联储日频EFFR）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryEFFRDates(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		req := &nyfed.EFFRRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "nyfed")
-			if err != nil {
-				return err
-			}
-		}
-		client := nyfed.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.EFFR(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.EFFR(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSEFFR(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留交易所属日、方法变化与修订标记")
+	command := newIndicatorCLI(indicatorCommand[*nyfed.EFFRResult]{
+		use: "effr", short: "美国有效联邦基金利率（纽约联储日频EFFR）",
+		standardUsage: "按统一宏观序列格式输出JSON，保留交易所属日、方法变化与修订标记",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*nyfed.EFFRResult], error) {
+			return macroservice.USEFFR(cmd.Context(), common)
+		},
+		print: printTo(printUSEFFR),
+	})
 	command.Flags().Lookup("begin").Usage = "开始所属日期 YYYYMMDD，默认截至日期前29天；最早20000703"
 	command.Flags().Lookup("end").Usage = "截至所属日期 YYYYMMDD，默认UTC今天；仅返回已公布观测"
 	return command
-}
-
-func queryEFFRDates(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		end = now.UTC().Format("20060102")
-	}
-	date, err := time.Parse("20060102", end)
-	if err != nil || date.Format("20060102") != end {
-		return "", "", fmt.Errorf("无效截至日期 %q，请使用YYYYMMDD", end)
-	}
-	if begin == "" {
-		begin = date.AddDate(0, 0, -29).Format("20060102")
-		if begin < "20000703" {
-			begin = "20000703"
-		}
-	}
-	return begin, end, nil
 }
 
 func printUSEFFR(out io.Writer, result *nyfed.EFFRResult) error {

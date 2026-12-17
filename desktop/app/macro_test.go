@@ -83,7 +83,7 @@ func TestMacroData(t *testing.T) {
 	}
 }
 
-// TestMacroDataService 覆盖已迁移到服务层的指标：返回格式与其他指标相同，选项照常生效。
+// TestMacroDataService 覆盖经服务层取数且带选项的指标：返回统一格式和摘要，选项照常生效。
 func TestMacroDataService(t *testing.T) {
 	isolateHome(t)
 	defer gock.Off()
@@ -104,11 +104,11 @@ func TestMacroDataErrors(t *testing.T) {
 	isolateHome(t)
 	defer gock.Off()
 	for path, status := range map[string]int{
-		"/api/v1/macro/data?region=uk&command=cpi":                     http.StatusBadRequest,
-		"/api/v1/macro/data?region=us&command=trade&component=--json":  http.StatusBadRequest,
-		"/api/v1/macro/data?region=us&command=treasury&begin=2026":     http.StatusBadRequest,
-		"/api/v1/macro/data?region=us&command=treasury&begin=19800101": http.StatusBadGateway,
-		// 已迁移到服务层的指标，覆盖范围外的参数是类型化的参数错误。
+		"/api/v1/macro/data?region=uk&command=cpi":                    http.StatusBadRequest,
+		"/api/v1/macro/data?region=us&command=trade&component=--json": http.StatusBadRequest,
+		"/api/v1/macro/data?region=us&command=treasury&begin=2026":    http.StatusBadRequest,
+		// 覆盖范围外的参数是服务层的类型化参数错误。
+		"/api/v1/macro/data?region=us&command=treasury&begin=19800101":     http.StatusBadRequest,
 		"/api/v1/macro/data?region=us&command=gdp&begin=1946Q4&end=1947Q1": http.StatusBadRequest,
 	} {
 		rr := macroRequest(t, path)

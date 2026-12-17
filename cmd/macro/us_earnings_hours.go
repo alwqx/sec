@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/bls"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -19,44 +17,13 @@ func newUSEarningsHoursCLI(indicator string) *cobra.Command {
 	if indicator == "weekly-hours" {
 		short = "美国私人非农全部雇员平均每周工时（季调）"
 	}
-	command := &cobra.Command{Use: indicator, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryUSMonths(cmd, time.Now(), "200603")
-		if err != nil {
-			return err
-		}
-		req := &bls.EarningsHoursRequest{Indicator: indicator, Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "bls")
-			if err != nil {
-				return err
-			}
-		}
-		client := bls.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.EarningsHours(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.EarningsHours(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSEarningsHours(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留私人非农范围、原单位和初步标记")
+	command := newIndicatorCLI(indicatorCommand[*bls.EarningsHoursResult]{
+		use: indicator, short: short, standardUsage: "按统一宏观序列格式输出JSON，保留私人非农范围、原单位和初步标记",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*bls.EarningsHoursResult], error) {
+			return macroservice.USEarningsHours(cmd.Context(), macroservice.IndicatorQuery{Common: common, Indicator: indicator})
+		},
+		print: printTo(printUSEarningsHours),
+	})
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	return command
 }

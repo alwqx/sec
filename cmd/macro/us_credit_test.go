@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -126,27 +125,6 @@ func TestUSCreditCLI(t *testing.T) {
 }
 
 func TestUSCreditDatesAndArguments(t *testing.T) {
-	for _, test := range []struct{ metric, earliest string }{{"standards", "1990Q2"}, {"debt-service", "2005Q1"}} {
-		command := usCreditCommand(test.metric)
-		begin, end, err := creditQueryQuarters(command, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), test.metric)
-		require.NoError(t, err)
-		require.Equal(t, "2024Q1", begin)
-		require.Equal(t, "2025Q4", end)
-		_, end, err = creditQueryQuarters(command, time.Date(2025, 12, 31, 20, 0, 0, 0, time.FixedZone("PST", -8*3600)), test.metric)
-		require.NoError(t, err)
-		require.Equal(t, "2025Q4", end)
-		require.NoError(t, command.Flags().Set("end", test.earliest))
-		begin, end, err = creditQueryQuarters(command, time.Now(), test.metric)
-		require.NoError(t, err)
-		require.Equal(t, test.earliest, begin)
-		require.Equal(t, begin, end)
-	}
-	command := newUSBankCreditCLI()
-	require.NoError(t, command.Flags().Set("end", "194701"))
-	begin, end, err := queryUSMonths(command, time.Now(), "194701")
-	require.NoError(t, err)
-	require.Equal(t, "194701", begin)
-	require.Equal(t, begin, end)
 	for _, metric := range []string{"bank", "standards", "debt-service"} {
 		bad := [][]string{{"--end", "bad"}, {"extra"}}
 		if metric == "bank" {

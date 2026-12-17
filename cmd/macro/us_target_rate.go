@@ -1,62 +1,30 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/federalreserve"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUSTargetRateCLI() *cobra.Command {
-	command := &cobra.Command{Use: "target-rate", Aliases: []string{"fed-funds-target"}, Short: "美国联邦基金目标区间及调整事件（美联储官方）", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			begin, end, err := queryTargetRateDates(cmd, time.Now())
-			if err != nil {
-				return err
-			}
-			req := &federalreserve.TargetRateRequest{Begin: begin, End: end}
-			if err := req.Validate(); err != nil {
-				return err
-			}
-			cacheDir := ""
-			noCache, _ := cmd.Flags().GetBool("no-cache")
-			if !noCache {
-				cacheDir, err = utils.SecDir("cache", "federalreserve")
-				if err != nil {
-					return err
-				}
-			}
-			client := federalreserve.NewClient(cacheDir)
-			client.Refresh, _ = cmd.Flags().GetBool("refresh")
-			result, err := client.TargetRate(cmd.Context(), req)
-			if err != nil {
-				return err
-			}
-			standard, _ := cmd.Flags().GetBool("standard-json")
-			if standard {
-				dataset, err := macrodata.TargetRate(result)
-				return writeDataset(cmd, dataset, err)
-			}
-			if err := checkTargetRateReleaseFetch(result); err != nil {
-				return err
-			}
-			asJSON, _ := cmd.Flags().GetBool("json")
-			if asJSON {
-				encoder := json.NewEncoder(cmd.OutOrStdout())
-				encoder.SetIndent("", "  ")
-				return encoder.Encode(result)
-			}
-			return printUSTargetRate(cmd.OutOrStdout(), result)
-		}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留调整事件、生效与公布日期，只输出窗口内实际调整")
+	command := newIndicatorCLI(indicatorCommand[*federalreserve.TargetRateResult]{
+		use: "target-rate", aliases: []string{"fed-funds-target"}, short: "美国联邦基金目标区间及调整事件（美联储官方）",
+		standardUsage: "按统一宏观序列格式输出JSON，保留调整事件、生效与公布日期，只输出窗口内实际调整",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*federalreserve.TargetRateResult], error) {
+			return macroservice.USTargetRate(cmd.Context(), common)
+		},
+		// 表格和 --json 要求公布信息下载成功；统一数据集把失败记录在对应事件上。
+		prepare: func(_ *cobra.Command, result *federalreserve.TargetRateResult) (*federalreserve.TargetRateResult, error) {
+			return result, checkTargetRateReleaseFetch(result)
+		},
+		print: printTo(printUSTargetRate),
+	})
 	command.Flags().Lookup("begin").Usage = "开始生效日期 YYYYMMDD，默认截至日期前29天；最早" + federalreserve.EarliestDate
 	command.Flags().Lookup("end").Usage = "截至生效日期 YYYYMMDD，默认UTC今天；保留截至当日有效的区间"
 	return command
@@ -76,25 +44,6 @@ func checkTargetRateReleaseFetch(result *federalreserve.TargetRateResult) error 
 		}
 	}
 	return nil
-}
-
-func queryTargetRateDates(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		end = now.UTC().Format("20060102")
-	}
-	date, err := time.Parse("20060102", end)
-	if err != nil || date.Format("20060102") != end {
-		return "", "", fmt.Errorf("无效截至日期 %q，请使用YYYYMMDD", end)
-	}
-	if begin == "" {
-		begin = date.AddDate(0, 0, -29).Format("20060102")
-		if begin < federalreserve.EarliestDate {
-			begin = federalreserve.EarliestDate
-		}
-	}
-	return begin, end, nil
 }
 
 func printUSTargetRate(out io.Writer, result *federalreserve.TargetRateResult) error {

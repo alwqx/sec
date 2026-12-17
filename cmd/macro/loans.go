@@ -1,64 +1,27 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newLoansCLI() *cobra.Command {
-	command := &cobra.Command{Use: "loans", Short: "金融机构人民币贷款余额、同比及居民/企业期限结构", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		if !cmd.Flags().Changed("begin") && begin < "202001" && "202001" <= end {
-			begin = "202001"
-		}
-		req := pbc.LoanRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "pbc")
-			if err != nil {
-				return err
-			}
-		}
-		client := pbc.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		items, err := client.RMBLoans(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Loans(items, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			if items == nil {
-				items = []pbc.LoanObservation{}
-			}
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(items)
-		}
-		details, _ := cmd.Flags().GetBool("details")
-		return printLoans(cmd.OutOrStdout(), items, details)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，分开精确余额、报告余额、官方新增和近似新增")
+	command := newIndicatorCLI(indicatorCommand[[]pbc.LoanObservation]{
+		use: "loans", short: "金融机构人民币贷款余额、同比及居民/企业期限结构",
+		standardUsage: "按统一宏观序列格式输出JSON，分开精确余额、报告余额、官方新增和近似新增",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[[]pbc.LoanObservation], error) {
+			return macroservice.CNLoans(cmd.Context(), common)
+		},
+		print: func(cmd *cobra.Command, items []pbc.LoanObservation) error {
+			return printLoans(cmd.OutOrStdout(), items, flagBool(cmd, "details"))
+		},
+	})
 	command.Flags().Bool("details", false, "展示住户、企事业单位及短期/中长期、票据融资分项")
 	return command
 }

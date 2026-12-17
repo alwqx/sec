@@ -9,12 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alwqx/sec/provider/chinamoney"
+	"github.com/alwqx/sec/fxservice"
 	"github.com/alwqx/sec/provider/forex"
-	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/hkma"
-	"github.com/alwqx/sec/provider/sina"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -45,116 +41,59 @@ func NewFXCLI() *cobra.Command {
 	return root
 }
 
-func request(cmd *cobra.Command, kind string, now time.Time) (*forex.Request, string, error) {
-	source := "chinamoney"
-	allowed := forex.OnshorePairs
-	if kind == "quote" || kind == "history" {
-		source = "sina"
-		allowed = forex.MarketPairs
+// common 读取各子命令共用的缓存参数。
+func common(cmd *cobra.Command) fxservice.Common {
+	refresh, _ := cmd.Flags().GetBool("refresh")
+	noCache, _ := cmd.Flags().GetBool("no-cache")
+	return fxservice.Common{Refresh: refresh, NoCache: noCache}
+}
+
+// unset 是传给服务层的无效占位值：服务层把空字符串当作“取默认值”，
+// 而迁移前命令对显式传入的空值报错，用它保持原有报错。
+const unset = "-"
+
+// explicit 读取字符串 flag；用户显式传入空字符串时返回 unset。
+func explicit(cmd *cobra.Command, name string) string {
+	value, _ := cmd.Flags().GetString(name)
+	if value == "" && cmd.Flags().Changed(name) {
+		return unset
 	}
-	if kind == "history" {
-		source, _ = cmd.Flags().GetString("source")
-		switch source {
-		case "sina":
-		case "fred":
-			allowed = forex.FREDPairs
-		case "hkma":
-			allowed = hkma.Pairs
-		default:
-			return nil, "", fmt.Errorf("汇率历史来源可选 sina、fred 或 hkma")
-		}
+	return value
+}
+
+// changed 返回用户显式设置的字符串 flag（空值为 unset），未设置时为空，由服务层补默认值。
+func changed(cmd *cobra.Command, name string) string {
+	if !cmd.Flags().Changed(name) {
+		return ""
 	}
-	pairs, _ := cmd.Flags().GetStringSlice("pairs")
-	if len(pairs) == 0 {
-		pairs = append([]string(nil), allowed...)
-	}
-	for i, pair := range pairs {
-		pairs[i] = strings.ToUpper(strings.TrimSpace(pair))
-	}
-	req := &forex.Request{Pairs: pairs}
-	if kind == "quote" {
-		return req, source, forex.ValidatePairs(pairs, allowed)
-	}
-	req.Begin, _ = cmd.Flags().GetString("begin")
-	req.End, _ = cmd.Flags().GetString("end")
-	if req.End == "" {
-		req.End = now.In(forex.Beijing).Format("20060102")
-	}
-	defaultBegin := req.Begin == ""
-	if defaultBegin {
-		end, err := time.Parse("20060102", req.End)
-		if err != nil {
-			return nil, "", fmt.Errorf("无效汇率截至日期：%s", req.End)
-		}
-		req.Begin = end.AddDate(-1, 0, 0).Format("20060102")
-	}
-	if kind == "reference" {
-		req.At, _ = cmd.Flags().GetString("at")
-		return req, source, chinamoney.ValidateReference(req)
-	}
-	earliest := ""
-	if kind == "fixing" {
-		earliest = "20060104"
-	}
-	if source == "hkma" {
-		earliest = hkma.Earliest
-	}
-	// 默认开始日期（截至日前一年）早于来源起点时，改用来源起点，而不是报错。
-	if defaultBegin && earliest != "" && req.Begin < earliest && req.End >= earliest {
-		req.Begin = earliest
-	}
-	return req, source, req.Validate(allowed, earliest)
+	return explicit(cmd, name)
+}
+
+func writeJSON(out io.Writer, value any) error {
+	encoder := json.NewEncoder(out)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
 }
 
 func run(cmd *cobra.Command, kind string) error {
-	req, source, err := request(cmd, kind, time.Now())
+	query := fxservice.RatesQuery{Common: common(cmd), Kind: kind}
+	query.Pairs, _ = cmd.Flags().GetStringSlice("pairs")
+	if kind != "quote" {
+		query.Begin, _ = cmd.Flags().GetString("begin")
+		query.End, _ = cmd.Flags().GetString("end")
+	}
+	if kind == "history" {
+		query.Source = explicit(cmd, "source")
+	}
+	if kind == "reference" {
+		query.At = explicit(cmd, "at")
+	}
+	result, err := fxservice.Rates(cmd.Context(), query)
 	if err != nil {
 		return err
 	}
-	cacheDir := ""
-	noCache, _ := cmd.Flags().GetBool("no-cache")
-	if !noCache {
-		cacheDir, err = utils.SecDir("cache", "fx", source)
-		if err != nil {
-			return err
-		}
-	}
-	refresh, _ := cmd.Flags().GetBool("refresh")
-	var result *forex.Result
-	switch source {
-	case "sina":
-		client := sina.NewForexClient(cacheDir)
-		client.Refresh = refresh
-		if kind == "quote" {
-			result, err = client.ForexQuotes(cmd.Context(), req)
-		} else {
-			result, err = client.ForexHistory(cmd.Context(), req)
-		}
-	case "fred":
-		client := fred.NewClient(cacheDir)
-		client.Refresh = refresh
-		result, err = client.ForexHistory(cmd.Context(), req)
-	case "hkma":
-		client := hkma.NewClient(cacheDir)
-		client.Refresh = refresh
-		result, err = client.ForexHistory(cmd.Context(), req)
-	case "chinamoney":
-		client := chinamoney.NewClient(cacheDir)
-		client.Refresh = refresh
-		if kind == "fixing" {
-			result, err = client.Fixing(cmd.Context(), req)
-		} else {
-			result, err = client.Reference(cmd.Context(), req)
-		}
-	}
-	if err != nil {
-		return err
-	}
-	asJSON, _ := cmd.Flags().GetBool("json")
-	if asJSON {
-		encoder := json.NewEncoder(cmd.OutOrStdout())
-		encoder.SetIndent("", "  ")
-		return encoder.Encode(result)
+	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+		return writeJSON(cmd.OutOrStdout(), result)
 	}
 	return printRates(cmd.OutOrStdout(), result)
 }

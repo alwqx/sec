@@ -1,107 +1,34 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"sort"
 	"strings"
-	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/chinabond"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newTreasuryCLI() *cobra.Command {
-	command := &cobra.Command{Use: "treasury", Short: "中债国债到期收益率曲线（3个月、6个月及1、2、5、10年期）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := treasuryDates(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "chinabond")
-			if err != nil {
-				slog.Warn("创建中债缓存目录失败，降级为无缓存模式", "error", err)
-				cacheDir = ""
-			}
-		}
-		client := chinabond.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		start, _ := time.Parse("20060102", begin)
-		finish, _ := time.Parse("20060102", end)
-		result, err := client.GetChinaBond(cmd.Context(), &chinabond.GetChinaBondReq{
-			Start: start.Format("2006-01-02"), End: finish.Format("2006-01-02"),
-		})
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			source := result.SourceURL
-			if source == "" {
-				source = chinabond.HistoryQueryURL
-			}
-			dataset, err := macrodata.CNTreasury(result, source, result.FetchedAt, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		if err := chinabond.ValidateTableYields(result); err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printTreasury(cmd.OutOrStdout(), result)
-	}}
-	command.Flags().StringP("begin", "b", "", "开始日期 YYYYMMDD，默认截至日前29天，最早20060301")
-	command.Flags().StringP("end", "e", "", "截至日期 YYYYMMDD，默认北京时间今天；单次区间小于一年")
-	command.Flags().Bool("json", false, "输出中债原始字段 JSON")
-	command.Flags().Bool("refresh", false, "重新采集并更新缓存")
-	command.Flags().Bool("no-cache", false, "不读写磁盘缓存")
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留全部关键期限和原文")
-	command.Flags().BoolP("debug", "D", false, "显示调试日志")
+	command := newIndicatorCLI(indicatorCommand[*chinabond.GetChinaBondResp]{
+		use: "treasury", short: "中债国债到期收益率曲线（3个月、6个月及1、2、5、10年期）",
+		standardUsage: "按统一宏观序列格式输出JSON，保留全部关键期限和原文",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*chinabond.GetChinaBondResp], error) {
+			return macroservice.CNTreasury(cmd.Context(), common)
+		},
+		// 表格和 --json 要求关键期限齐全；统一数据集保留缺失期限。
+		prepare: func(_ *cobra.Command, result *chinabond.GetChinaBondResp) (*chinabond.GetChinaBondResp, error) {
+			return result, chinabond.ValidateTableYields(result)
+		},
+		print: printTo(printTreasury),
+	})
+	command.Flags().Lookup("begin").Usage = "开始日期 YYYYMMDD，默认截至日前29天，最早20060301"
+	command.Flags().Lookup("end").Usage = "截至日期 YYYYMMDD，默认北京时间今天；单次区间小于一年"
+	command.Flags().Lookup("json").Usage = "输出中债原始字段 JSON"
 	return command
-}
-
-func treasuryDates(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		end = now.In(time.FixedZone("CST", 8*60*60)).Format("20060102")
-	}
-	if begin == "" {
-		date, err := time.Parse("20060102", end)
-		if err != nil {
-			return "", "", fmt.Errorf("无效截至日期: %s", end)
-		}
-		begin = date.AddDate(0, 0, -29).Format("20060102")
-		if begin < chinabond.CoverageStart {
-			begin = chinabond.CoverageStart
-		}
-	}
-	for _, date := range []string{begin, end} {
-		if _, err := time.Parse("20060102", date); err != nil || len(date) != 8 {
-			return "", "", fmt.Errorf("无效日期 %q，请使用 YYYYMMDD", date)
-		}
-	}
-	if begin > end {
-		return "", "", fmt.Errorf("开始日期不能晚于截至日期")
-	}
-	if begin < chinabond.CoverageStart {
-		return "", "", fmt.Errorf("国债收益率曲线查询支持自20060301起")
-	}
-	if end > now.In(time.FixedZone("CST", 8*60*60)).Format("20060102") {
-		return "", "", fmt.Errorf("截至日期不能晚于北京时间今天")
-	}
-	return begin, end, nil
 }
 
 func printTreasury(out io.Writer, result *chinabond.GetChinaBondResp) error {

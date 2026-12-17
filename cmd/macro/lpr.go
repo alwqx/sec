@@ -13,16 +13,14 @@ import (
 )
 
 func newLPRCLI() *cobra.Command {
-	command := &cobra.Command{Use: "lpr", Short: "1年期、5年期以上LPR月度报价及基点变化（自201908起）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		result, err := macroservice.CNLPR(cmd.Context(), macroservice.CNLPRQuery{Common: serviceCommon(cmd)})
-		if err != nil {
-			return err
-		}
-		return renderResult(cmd, result, printLPR)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，两个期限各成序列，基点变化只比较相邻月份")
-	return command
+	return newIndicatorCLI(indicatorCommand[[]pbc.LPRObservation]{
+		use: "lpr", short: "1年期、5年期以上LPR月度报价及基点变化（自201908起）",
+		standardUsage: "按统一宏观序列格式输出JSON，两个期限各成序列，基点变化只比较相邻月份",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[[]pbc.LPRObservation], error) {
+			return macroservice.CNLPR(cmd.Context(), macroservice.CNLPRQuery{Common: common})
+		},
+		print: printTo(printLPR),
+	})
 }
 
 func printLPR(out io.Writer, items []pbc.LPRObservation) error {

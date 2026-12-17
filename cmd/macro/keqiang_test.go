@@ -6,12 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/keqiang"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/macrodata"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
@@ -21,9 +20,7 @@ func stubKeqiang(t *testing.T) *[]string {
 	t.Helper()
 	v := func(x float64) *float64 { return &x }
 	calls := []string{}
-	original := keqiangFetch
-	t.Cleanup(func() { keqiangFetch = original })
-	keqiangFetch = func(_ context.Context, _ *cobra.Command, begin, end, proxy string) (*keqiangInputs, error) {
+	t.Cleanup(macroservice.StubKeqiangInputs(func(_ context.Context, _ macroservice.Common, begin, end, proxy string) (*macroservice.KeqiangInputs, error) {
 		calls = append(calls, begin+"-"+end+":"+proxy)
 		power := v(1.6)
 		if proxy == keqiang.PowerGeneration {
@@ -32,12 +29,12 @@ func stubKeqiang(t *testing.T) *[]string {
 		loan := func(period string, h, e float64) pbc.LoanObservation {
 			return pbc.LoanObservation{Period: period, Components: []pbc.LoanComponent{{Key: "households-long", Balance: v(h)}, {Key: "enterprises-long", Balance: v(e)}}}
 		}
-		return &keqiangInputs{
-			rail:  []keqiang.Point{{Period: "202601", Note: "1 月未单独发布，并入 2 月累计"}, {Period: "202610", YoY: v(3.1)}},
-			power: []keqiang.Point{{Period: "202610", YoY: power}},
-			loans: []pbc.LoanObservation{loan("202501", 1, 1), loan("202510", 400, 600), loan("202601", 1, 1), loan("202610", 412, 650)},
+		return &macroservice.KeqiangInputs{
+			Rail:  []keqiang.Point{{Period: "202601", Note: "1 月未单独发布，并入 2 月累计"}, {Period: "202610", YoY: v(3.1)}},
+			Power: []keqiang.Point{{Period: "202610", YoY: power}},
+			Loans: []pbc.LoanObservation{loan("202501", 1, 1), loan("202510", 400, 600), loan("202601", 1, 1), loan("202610", 412, 650)},
 		}, nil
-	}
+	}))
 	return &calls
 }
 
@@ -105,20 +102,6 @@ func TestKeqiangCLIValidation(t *testing.T) {
 	_, err = runMacro(t, "cn", "keqiang", "--begin", "202601", "--end", "202601", "--power-proxy", "coal")
 	require.ErrorContains(t, err, "无效的用电量口径")
 	require.Empty(t, *calls)
-}
-
-func TestKeqiangDefaultWindow(t *testing.T) {
-	command := newKeqiangCLI()
-	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
-	begin, end, err := keqiangMonths(command, now)
-	require.NoError(t, err)
-	require.Equal(t, keqiang.EarliestMonth, begin)
-	require.Equal(t, "202611", end)
-	// 北京时间已到 1 月 1 日，上个月是 12 月。
-	begin, end, err = keqiangMonths(command, time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "202101", begin)
-	require.Equal(t, "202612", end)
 }
 
 func TestKeqiangFetchReadsLoanBalancesWithoutFinancialReports(t *testing.T) {
