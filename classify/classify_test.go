@@ -10,6 +10,7 @@ import (
 
 	"github.com/alwqx/sec/provider/csindex"
 	"github.com/alwqx/sec/provider/swsresearch"
+	"github.com/alwqx/sec/utils"
 	"github.com/stretchr/testify/require"
 )
 
@@ -342,6 +343,24 @@ func TestParseScheme(t *testing.T) {
 	_, err := ParseScheme("hsics")
 	require.Error(t, err)
 	require.Equal(t, "申万2021", SW2021.Label())
+}
+
+func TestParseDate(t *testing.T) {
+	today := utils.ShanghaiToday().Format(time.DateOnly)
+	for _, text := range []string{"", "   "} {
+		date, err := ParseDate(text)
+		require.NoError(t, err)
+		require.Equal(t, today, date)
+	}
+	for _, text := range []string{"20230101", "2023-01-01", " 2023-01-01 ", " 20230101 "} {
+		date, err := ParseDate(text)
+		require.NoError(t, err)
+		require.Equal(t, "2023-01-01", date)
+	}
+	for _, text := range []string{"01/01/2023", "2023-13-01", "not-a-date"} {
+		_, err := ParseDate(text)
+		require.EqualError(t, err, "--date \""+text+"\" 格式不对，应为 YYYYMMDD 或 YYYY-MM-DD")
+	}
 }
 
 func TestNormalizeSecurity(t *testing.T) {

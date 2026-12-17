@@ -100,20 +100,6 @@ func schemeFlag(cmd *cobra.Command) (classify.Scheme, error) {
 	return classify.ParseScheme(text)
 }
 
-// ParseDate 解析 --date，接受 YYYYMMDD 和 YYYY-MM-DD，为空时是北京时间今天。
-func ParseDate(text string) (string, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return utils.ShanghaiToday().Format(time.DateOnly), nil
-	}
-	for _, layout := range []string{"20060102", time.DateOnly} {
-		if t, err := time.Parse(layout, text); err == nil {
-			return t.Format(time.DateOnly), nil
-		}
-	}
-	return "", fmt.Errorf("--date %q 格式不对，应为 YYYYMMDD 或 YYYY-MM-DD", text)
-}
-
 // pathText 把行业链写成“一级 > 二级 > 三级”。
 func pathText(levels []classify.Industry) string {
 	names := make([]string, 0, len(levels))
@@ -255,7 +241,7 @@ func runMembers(cmd *cobra.Command, args []string) error {
 		return runGICSMembers(cmd, args[0])
 	}
 	dateText, _ := cmd.Flags().GetString("date")
-	date, err := ParseDate(dateText)
+	date, err := classify.ParseDate(dateText)
 	if err != nil {
 		return err
 	}
@@ -609,7 +595,7 @@ func resolveShowTarget(cmd *cobra.Command, text string) (resolvedTarget, error) 
 
 func runShow(cmd *cobra.Command, args []string) error {
 	dateText, _ := cmd.Flags().GetString("date")
-	date, err := ParseDate(dateText)
+	date, err := classify.ParseDate(dateText)
 	if err != nil {
 		return err
 	}
