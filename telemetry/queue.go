@@ -61,29 +61,45 @@ func (s *Store) Record(ctx context.Context, ev Event) error {
 // RecordWithInit 与 Record 相同，额外返回本次调用是否首次初始化了 state.json（默认开启语义下的首次落盘）。
 // 调用方（如 CLI 交互终端）可据此向 stderr 打印一次性透明提示。
 func (s *Store) RecordWithInit(ctx context.Context, ev Event) (initialized bool, err error) {
+	return s.recordEvents(ctx, []Event{ev})
+}
+
+// RecordBatch 一次加锁、一次读写把多条事件追加到本地队列，语义与按顺序逐条调用 Record 等价：
+// 白名单校验、Fail-Closed、等锁后二次确认开关、TTL/条数/字节裁剪与首次初始化 state.json 均保持不变。
+// 未通过校验或超过单条字节上限的事件会被跳过（其余事件照常写入），对应错误合并后返回。
+// 批内事件共用同一时刻补齐缺省的 timestamp，需要保留各自发生时间的调用方应自行填好 Timestamp。
+func (s *Store) RecordBatch(ctx context.Context, events []Event) (initialized bool, err error) {
+	return s.recordEvents(ctx, events)
+}
+
+// 队列文件读写入口，测试可替换以统计读写次数。
+var (
+	readQueueFile  = os.ReadFile
+	writeQueueFile = utils.AtomicWrite
+)
+
+func (s *Store) recordEvents(ctx context.Context, events []Event) (initialized bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if !s.enabledForRecord(ctx) {
+	if len(events) == 0 || !s.enabledForRecord(ctx) {
 		return false, nil
 	}
 	now := s.now().UTC()
-	validated, err := validateEventAt(ev, now)
-	if err != nil {
-		slog.DebugContext(ctx, "忽略未通过白名单校验的埋点事件", "error", err)
-		return false, err
-	}
-	raw, err := marshalQueueLine(validated)
-	if err != nil {
-		slog.DebugContext(ctx, "序列化埋点事件失败", "error", err)
-		return false, err
-	}
-
 	maxBytes := s.maxQueueBytes()
-	if len(raw) > maxBytes {
-		err = fmt.Errorf("单条埋点事件大小 %d 超过队列字节上限 %d", len(raw), maxBytes)
-		slog.DebugContext(ctx, "忽略超限埋点事件", "error", err)
-		return false, err
+	incoming := make([]queueLine, 0, len(events))
+	var rejected []error
+	for _, ev := range events {
+		line, err := prepareQueueLine(ctx, ev, now, maxBytes)
+		if err != nil {
+			rejected = append(rejected, err)
+			continue
+		}
+		incoming = append(incoming, line)
+	}
+	rejectErr := joinErrors(rejected)
+	if len(incoming) == 0 {
+		return false, rejectErr
 	}
 
 	queuePath := s.QueuePath()
@@ -92,46 +108,87 @@ func (s *Store) RecordWithInit(ctx context.Context, ev Event) (initialized bool,
 	unlock, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		slog.DebugContext(ctx, "锁定埋点队列失败", "error", err)
-		return false, err
+		return false, joinErrors([]error{rejectErr, err})
 	}
 	defer unlock()
 
 	// 持有队列锁后再次确认开关状态，避免等锁期间用户执行 off + clear 后仍被落盘；
 	// state.json 尚不存在时在状态文件锁内二次确认并原子初始化为默认开启，绝不覆盖并发写入的 enabled=false。
 	if envName, _ := EnvDisableReason(s.getenv); envName != "" {
-		return false, nil
+		return false, rejectErr
 	}
 	st, initialized, err := s.ensureStateLocked(lockCtx)
 	if err != nil {
 		slog.DebugContext(ctx, "读取或初始化埋点状态文件失败，按 Fail-Closed 跳过", "error", err)
-		return false, nil
+		return false, rejectErr
 	}
 	if !st.Enabled {
-		return initialized, nil
+		return initialized, rejectErr
 	}
 
 	cutoff := now.Add(-s.queueTTL())
 	lines, err := readValidQueueLines(queuePath, cutoff)
 	if err != nil {
 		slog.DebugContext(ctx, "读取埋点队列失败", "error", err)
-		return initialized, err
+		return initialized, joinErrors([]error{rejectErr, err})
 	}
 
-	ts, _ := time.Parse(time.RFC3339Nano, validated.Timestamp)
-	if !ts.Before(cutoff) {
-		lines = append(lines, queueLine{event: validated, raw: raw})
+	for _, line := range incoming {
+		ts, _ := time.Parse(time.RFC3339Nano, line.event.Timestamp)
+		if !ts.Before(cutoff) {
+			lines = append(lines, line)
+		}
 	}
+	// 只在末尾裁剪一次：FIFO 裁剪保留满足上限的最长后缀，与每追加一条裁剪一次的结果相同。
 	lines = pruneQueueLines(lines, s.maxQueueEvents(), maxBytes)
 
 	var buf bytes.Buffer
 	for _, line := range lines {
 		buf.Write(line.raw)
 	}
-	if err := utils.AtomicWrite(queuePath, buf.Bytes()); err != nil {
+	if err := writeQueueFile(queuePath, buf.Bytes()); err != nil {
 		slog.DebugContext(ctx, "写入埋点队列失败", "error", err)
-		return initialized, err
+		return initialized, joinErrors([]error{rejectErr, err})
 	}
-	return initialized, nil
+	return initialized, rejectErr
+}
+
+// prepareQueueLine 对新事件做白名单校验、补齐信封字段并序列化为单行 JSON。
+func prepareQueueLine(ctx context.Context, ev Event, now time.Time, maxBytes int) (queueLine, error) {
+	validated, err := validateEventAt(ev, now)
+	if err != nil {
+		slog.DebugContext(ctx, "忽略未通过白名单校验的埋点事件", "error", err)
+		return queueLine{}, err
+	}
+	raw, err := marshalQueueLine(validated)
+	if err != nil {
+		slog.DebugContext(ctx, "序列化埋点事件失败", "error", err)
+		return queueLine{}, err
+	}
+	if len(raw) > maxBytes {
+		err = fmt.Errorf("单条埋点事件大小 %d 超过队列字节上限 %d", len(raw), maxBytes)
+		slog.DebugContext(ctx, "忽略超限埋点事件", "error", err)
+		return queueLine{}, err
+	}
+	return queueLine{event: validated, raw: raw}, nil
+}
+
+// joinErrors 合并非 nil 错误；只有一个时原样返回，保持单条 Record 的错误值不变。
+func joinErrors(errs []error) error {
+	var kept []error
+	for _, err := range errs {
+		if err != nil {
+			kept = append(kept, err)
+		}
+	}
+	switch len(kept) {
+	case 0:
+		return nil
+	case 1:
+		return kept[0]
+	default:
+		return errors.Join(kept...)
+	}
 }
 
 // Inspect 以只读方式读取本地队列中所有未过期（默认 7 天内）且通过白名单复验的有效事件，按 FIFO 顺序返回。
@@ -205,7 +262,7 @@ func marshalQueueLine(ev Event) ([]byte, error) {
 // readValidQueueLines 读取并严格复验队列文件：拒绝含未知顶层字段、未通过白名单校验、
 // 格式损坏或已过期的行，并重新序列化为干净单行 JSON，确保磁盘内容与审计视图一致。
 func readValidQueueLines(path string, cutoff time.Time) ([]queueLine, error) {
-	data, err := os.ReadFile(path)
+	data, err := readQueueFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
