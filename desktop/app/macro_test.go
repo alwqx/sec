@@ -83,6 +83,23 @@ func TestMacroData(t *testing.T) {
 	}
 }
 
+// TestMacroDataService 覆盖已迁移到服务层的指标：返回格式与其他指标相同，选项照常生效。
+func TestMacroDataService(t *testing.T) {
+	isolateHome(t)
+	defer gock.Off()
+	raw, err := os.ReadFile("../../provider/fred/testdata/production.csv")
+	require.NoError(t, err)
+	gock.New("https://fred.stlouisfed.org").Get("/graph/fredgraph.csv").Reply(200).BodyString(string(raw))
+	rr := macroRequest(t, "/api/v1/macro/data?region=us&command=capacity-utilization&sector=manufacturing&begin=202402&end=202402")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var dataset map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &dataset))
+	require.NotContains(t, dataset, "original")
+	require.Contains(t, dataset, "summary")
+	require.Contains(t, string(dataset["observations"]), "manufacturing")
+	require.True(t, gock.IsDone())
+}
+
 func TestMacroDataErrors(t *testing.T) {
 	isolateHome(t)
 	defer gock.Off()
@@ -91,6 +108,8 @@ func TestMacroDataErrors(t *testing.T) {
 		"/api/v1/macro/data?region=us&command=trade&component=--json":  http.StatusBadRequest,
 		"/api/v1/macro/data?region=us&command=treasury&begin=2026":     http.StatusBadRequest,
 		"/api/v1/macro/data?region=us&command=treasury&begin=19800101": http.StatusBadGateway,
+		// 已迁移到服务层的指标，覆盖范围外的参数是类型化的参数错误。
+		"/api/v1/macro/data?region=us&command=gdp&begin=1946Q4&end=1947Q1": http.StatusBadRequest,
 	} {
 		rr := macroRequest(t, path)
 		require.Equal(t, status, rr.Code, path)

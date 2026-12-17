@@ -3,7 +3,7 @@ package macro
 import (
 	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/keqiang"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/cnexchange"
 	"github.com/alwqx/sec/provider/federalreserve"
 	"github.com/alwqx/sec/provider/fred"
@@ -19,8 +20,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ErrInvalidQuery 表示请求的指标或选项不在指标清单内。
-var ErrInvalidQuery = errors.New("无效的宏观指标查询")
+// ErrInvalidQuery 表示请求的指标、区间或选项无效；与 macroservice.ErrInvalidQuery 是同一个哨兵，
+// 服务层返回的参数错误同样满足 errors.Is(err, ErrInvalidQuery)。
+var ErrInvalidQuery = macroservice.ErrInvalidQuery
 
 // Category 是宏观指标的主题分类，顺序即展示顺序。
 type Category struct {
@@ -190,7 +192,8 @@ type ExportQuery struct {
 	Summary bool
 }
 
-// Export 在进程内运行指标命令的 --standard-json，返回统一格式 JSON。
+// Export 返回指标的统一格式 JSON（与命令的 --standard-json 输出一致）。已迁移到 macroservice 的指标直接调用服务层，
+// 其余指标仍在进程内运行命令的 --standard-json。
 func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
 	index := slices.IndexFunc(indicators, func(item Indicator) bool {
 		return item.Region == query.Region && item.Command == query.Command
@@ -206,6 +209,60 @@ func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
 	if query.Begin != "" && query.End != "" && query.Begin > query.End {
 		return nil, fmt.Errorf("%w: 开始不能晚于结束", ErrInvalidQuery)
 	}
+	// options 只保留清单内且取值合法的选项，开关取值为 "true"。
+	options := map[string]string{}
+	for _, option := range indicators[index].Options {
+		value := query.Options[option.Flag]
+		switch {
+		case value == "":
+		case len(option.Values) == 0:
+			if value != "true" {
+				return nil, fmt.Errorf("%w: 选项 %s 的取值 %q 无效", ErrInvalidQuery, option.Flag, value)
+			}
+			options[option.Flag] = value
+		case slices.ContainsFunc(option.Values, func(item OptionValue) bool { return item.Value == value }):
+			options[option.Flag] = value
+		default:
+			return nil, fmt.Errorf("%w: 选项 %s 的取值 %q 无效", ErrInvalidQuery, option.Flag, value)
+		}
+	}
+	query.Options = options
+	if macroservice.Supports(query.Region, query.Command) {
+		return exportService(ctx, query)
+	}
+	return exportCommand(ctx, query, indicators[index].Options)
+}
+
+// exportService 通过服务层取数，输出与 writeDataset 相同的 JSON。
+func exportService(ctx context.Context, query ExportQuery) ([]byte, error) {
+	begin := query.Begin
+	if query.Summary && begin == "" {
+		// 与命令的 --summary 一致：日度、周度指标放宽默认开始日期，覆盖近期变化窗口。
+		if widened, ok := summaryBegin(query.Region, query.Command, query.End, time.Now().In(time.FixedZone("CST", 8*60*60))); ok {
+			begin = widened
+		}
+	}
+	dataset, err := macroservice.Dataset(ctx, macroservice.Query{
+		Region: query.Region, Command: query.Command, Options: query.Options,
+		Common: macroservice.Common{Begin: begin, End: query.End, Refresh: query.Refresh},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if query.Summary {
+		dataset.WithSummary()
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(dataset); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// exportCommand 在进程内运行指标命令的 --standard-json；query.Options 已按清单校验。
+func exportCommand(ctx context.Context, query ExportQuery, listed []Option) ([]byte, error) {
 	args := []string{query.Region, query.Command, "--standard-json"}
 	if query.Summary {
 		args = append(args, "--summary")
@@ -216,19 +273,14 @@ func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
 	if query.End != "" {
 		args = append(args, "--end="+query.End)
 	}
-	for _, option := range indicators[index].Options {
-		value := query.Options[option.Flag]
+	for _, option := range listed {
+		value, ok := query.Options[option.Flag]
 		switch {
-		case value == "":
+		case !ok:
 		case len(option.Values) == 0:
-			if value != "true" {
-				return nil, fmt.Errorf("%w: 选项 %s 的取值 %q 无效", ErrInvalidQuery, option.Flag, value)
-			}
 			args = append(args, "--"+option.Flag)
-		case slices.ContainsFunc(option.Values, func(item OptionValue) bool { return item.Value == value }):
-			args = append(args, "--"+option.Flag+"="+value)
 		default:
-			return nil, fmt.Errorf("%w: 选项 %s 的取值 %q 无效", ErrInvalidQuery, option.Flag, value)
+			args = append(args, "--"+option.Flag+"="+value)
 		}
 	}
 	root := NewMacroCLI()

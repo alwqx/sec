@@ -16,7 +16,7 @@ func (s *desktopServer) handleMacroCatalog(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, map[string]any{"categories": macro.Categories(), "indicators": macro.Indicators()})
 }
 
-// handleMacroData 复用 CLI 的 --standard-json --summary，所有指标共用同一份统一格式和前值／近期变化摘要。
+// handleMacroData 返回与 CLI --standard-json --summary 相同的数据（已迁移指标走 macroservice），所有指标共用同一份统一格式和前值／近期变化摘要。
 func (s *desktopServer) handleMacroData(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	query := macro.ExportQuery{Region: q.Get("region"), Command: q.Get("command"), Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true", Summary: true, Options: map[string]string{}}
@@ -36,7 +36,7 @@ func (s *desktopServer) handleMacroData(w http.ResponseWriter, r *http.Request) 
 		if r.Context().Err() != nil {
 			return
 		}
-		// 命令的错误信息已说明日期范围、上游失败等原因，直接展示给用户。
+		// 错误信息已说明日期范围、上游失败等原因，直接展示给用户；已迁移指标的参数错误在上面按 400 返回。
 		slog.ErrorContext(ctx, "查询宏观数据失败", "region", query.Region, "command", query.Command, "error", err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return

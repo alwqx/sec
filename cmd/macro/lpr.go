@@ -1,55 +1,24 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newLPRCLI() *cobra.Command {
 	command := &cobra.Command{Use: "lpr", Short: "1年期、5年期以上LPR月度报价及基点变化（自201908起）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
+		result, err := macroservice.CNLPR(cmd.Context(), macroservice.CNLPRQuery{Common: serviceCommon(cmd)})
 		if err != nil {
 			return err
 		}
-		req := pbc.LPRRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "pbc")
-			if err != nil {
-				return err
-			}
-		}
-		client := pbc.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		items, err := client.LPR(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.LPR(items, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(items)
-		}
-		return printLPR(cmd.OutOrStdout(), items)
+		return renderResult(cmd, result, printLPR)
 	}}
 	addQueryFlags(command)
 	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，两个期限各成序列，基点变化只比较相邻月份")
