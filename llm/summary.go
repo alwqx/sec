@@ -14,7 +14,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/alwqx/sec/watchlist"
+	"github.com/alwqx/sec/utils"
 )
 
 // 公告和申报摘要共用的部分：分块、并发请求、按停止原因说明错误、去掉 Markdown 围栏。
@@ -389,6 +389,6 @@ func writeSummaryCache(dir, key string, result any) {
 		return
 	}
 	if data, err := json.MarshalIndent(result, "", "  "); err == nil {
-		_ = watchlist.AtomicWrite(filepath.Join(dir, key+".json"), data)
+		_ = utils.AtomicWrite(filepath.Join(dir, key+".json"), data)
 	}
 }

@@ -14,12 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/alwqx/sec/version"
-	"github.com/alwqx/sec/watchlist"
 )
 
 // Surface 标识事件来源端。
@@ -803,6 +803,34 @@ func toExactInt(val any) (int, bool) {
 	}
 }
 
+var (
+	registeredErrorsMu sync.RWMutex
+	registeredErrors   = map[string][]error{}
+)
+
+// RegisterErrorKind 登记业务包的哨兵错误，使 ClassifyError 对 errors.Is 命中它们的错误返回 kind。
+// 业务包在 init 中调用，telemetry 因此无需反向 import 业务包。
+// 目前只支持 ErrorNotFound 与 ErrorInvalidArg，判定顺序与 ClassifyError 中对应分支一致。
+func RegisterErrorKind(kind string, errs ...error) {
+	if kind != ErrorNotFound && kind != ErrorInvalidArg {
+		panic("telemetry: unsupported error kind " + kind)
+	}
+	registeredErrorsMu.Lock()
+	defer registeredErrorsMu.Unlock()
+	registeredErrors[kind] = append(registeredErrors[kind], errs...)
+}
+
+func isRegisteredError(err error, kind string) bool {
+	registeredErrorsMu.RLock()
+	defer registeredErrorsMu.RUnlock()
+	for _, target := range registeredErrors[kind] {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
 // ClassifyError 将任意错误映射为固定枚举之一：
 // canceled / timeout / upstream_4xx / upstream_5xx / network / parse_error / invalid_arg / not_found / other。
 // err 为 nil 时返回空字符串。该函数绝不返回原始 err.Error() 文本。
@@ -851,7 +879,7 @@ func ClassifyError(err error) string {
 		return ErrorNetwork
 	}
 
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, watchlist.ErrNotFound) ||
+	if errors.Is(err, os.ErrNotExist) || isRegisteredError(err, ErrorNotFound) ||
 		strings.Contains(msg, "未找到") || strings.Contains(msg, "不存在") || strings.Contains(msg, "not found") {
 		return ErrorNotFound
 	}
@@ -864,7 +892,7 @@ func ClassifyError(err error) string {
 		return ErrorParse
 	}
 
-	if errors.Is(err, watchlist.ErrInvalid) || isInvalidArgMessage(msg) {
+	if isRegisteredError(err, ErrorInvalidArg) || isInvalidArgMessage(msg) {
 		return ErrorInvalidArg
 	}
 

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/utils"
-	"github.com/alwqx/sec/watchlist"
 )
 
 // filingWorkers 是同时读取申报页面的数量，总请求速度仍受 wait 限制。
@@ -175,7 +174,7 @@ func cachedFiling[T any](dir string, f Filing, read func() (T, bool, error)) (T,
 	}
 	if found || !recent {
 		if data, err := json.Marshal(v); err == nil && os.MkdirAll(dir, 0700) == nil {
-			_ = watchlist.AtomicWrite(path, data)
+			_ = utils.AtomicWrite(path, data)
 		}
 	}
 	return v, nil

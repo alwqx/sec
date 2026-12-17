@@ -16,7 +16,6 @@ import (
 
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/version"
-	"github.com/alwqx/sec/watchlist"
 	"github.com/gofrs/flock"
 )
 
@@ -267,7 +266,7 @@ func (s *Store) nextBatch(ctx context.Context) (batch []wireEvent, ids map[strin
 	}
 	lockCtx, cancel := s.writeLockContext(ctx)
 	defer cancel()
-	unlock, err := watchlist.FileLock(lockCtx, queuePath)
+	unlock, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		return nil, nil, nil, false, err
 	}
@@ -377,7 +376,7 @@ func (s *Store) removeEvents(ctx context.Context, ids map[string]bool) error {
 	queuePath := s.QueuePath()
 	lockCtx, cancel := s.writeLockContext(ctx)
 	defer cancel()
-	unlock, err := watchlist.FileLock(lockCtx, queuePath)
+	unlock, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		return err
 	}
@@ -403,7 +402,7 @@ func (s *Store) removeEventsLocked(queuePath string, ids map[string]bool, cutoff
 		}
 		return nil
 	}
-	return watchlist.AtomicWrite(queuePath, buf.Bytes())
+	return utils.AtomicWrite(queuePath, buf.Bytes())
 }
 
 func (s *Store) readFlushMeta() (time.Time, bool) {
@@ -427,7 +426,7 @@ func (s *Store) writeFlushMeta(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	if err := watchlist.AtomicWrite(s.FlushMetaPath(), append(data, '\n')); err != nil {
+	if err := utils.AtomicWrite(s.FlushMetaPath(), append(data, '\n')); err != nil {
 		slog.DebugContext(ctx, "写入埋点 flush.meta 失败", "error", err)
 	}
 }

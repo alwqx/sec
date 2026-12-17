@@ -3,6 +3,7 @@
 ### v0.4.19
 
 1. Add `internal/memcache`, a bounded in-process cache (TTL, max entries evicting the oldest write, and per-key request coalescing where a cancelled caller does not fail the others and errors are not cached), and use it for the Desktop/`sec web` financial charts, filings and risk-factor caches and `edgar.FactsCache`, so expired entries are dropped, entry counts are capped and concurrent requests for the same key hit the upstream once. API responses are unchanged.
+2. Move `FileLock` and `AtomicWrite` from `watchlist` to the `utils` package and update every caller, so `provider/` and `telemetry/` no longer depend on the `watchlist` business package. `watchlist` now registers its `ErrNotFound` / `ErrInvalid` sentinels with the new `telemetry.RegisterErrorKind`, keeping `ClassifyError` results unchanged. No behavior change.
 
 ### v0.4.18
 

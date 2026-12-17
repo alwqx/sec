@@ -15,7 +15,6 @@ import (
 
 	"github.com/alwqx/sec/aitool"
 	"github.com/alwqx/sec/utils"
-	"github.com/alwqx/sec/watchlist"
 )
 
 // 提示词放在 llm/prompts/，随代码审查。改提示词时同时改 ValuationPromptVersion；缓存键还包含提示词内容的摘要，
@@ -260,5 +259,5 @@ func (e *ValuationExplainer) writeCache(key string, explanation *Explanation) {
 	if err != nil {
 		return
 	}
-	_ = watchlist.AtomicWrite(filepath.Join(e.CacheDir, key+".json"), data)
+	_ = utils.AtomicWrite(filepath.Join(e.CacheDir, key+".json"), data)
 }

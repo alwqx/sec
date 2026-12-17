@@ -19,7 +19,6 @@ import (
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
-	"github.com/alwqx/sec/watchlist"
 )
 
 const (
@@ -615,7 +614,7 @@ func writePageCache(dir, key string, doc *cninfo.Document) {
 		return
 	}
 	if data, err := json.Marshal(doc); err == nil {
-		_ = watchlist.AtomicWrite(filepath.Join(dir, key+".json"), data)
+		_ = utils.AtomicWrite(filepath.Join(dir, key+".json"), data)
 	}
 }
 

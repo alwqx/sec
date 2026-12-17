@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/utils"
-	"github.com/alwqx/sec/watchlist"
 )
 
 // DefaultSECEmail 是没有配置时使用的 SEC EDGAR 联系邮箱。
@@ -100,7 +99,7 @@ func Save(ctx context.Context, cfg Config) error {
 func LoadFile(ctx context.Context, path string) (Config, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	unlock, err := watchlist.FileLock(ctx, path)
+	unlock, err := utils.FileLock(ctx, path)
 	if err != nil {
 		return Default(), err
 	}
@@ -199,7 +198,7 @@ func UpdateAIFile(ctx context.Context, path string, change func(*AIConfig) error
 func updateFile(ctx context.Context, path string, aiOnly bool, change func(*Config) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	unlock, err := watchlist.FileLock(ctx, path)
+	unlock, err := utils.FileLock(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -227,7 +226,7 @@ func updateFile(ctx context.Context, path string, aiOnly bool, change func(*Conf
 		if err != nil {
 			return err
 		}
-		return watchlist.AtomicWrite(path, append(data, '\n'))
+		return utils.AtomicWrite(path, append(data, '\n'))
 	}
 	if err := cfg.validate(); err != nil {
 		return err
@@ -237,7 +236,7 @@ func updateFile(ctx context.Context, path string, aiOnly bool, change func(*Conf
 	if err != nil {
 		return err
 	}
-	return watchlist.AtomicWrite(path, append(data, '\n'))
+	return utils.AtomicWrite(path, append(data, '\n'))
 }
 
 // marshalWithAI 编码 cfg，ai 段用文件里的原始内容。

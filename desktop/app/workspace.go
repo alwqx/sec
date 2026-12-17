@@ -16,7 +16,6 @@ import (
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
-	"github.com/alwqx/sec/watchlist"
 )
 
 // workspaceStore 仅保存桌面偏好；旧 watchlist 字段由共享自选存储迁移。
@@ -126,7 +125,7 @@ func (s *workspaceStore) locked(fn func(path string) error) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	unlock, err := watchlist.FileLock(ctx, path)
+	unlock, err := utils.FileLock(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -163,7 +162,7 @@ func writeWorkspace(path string, settings workspaceSettings) error {
 	if err != nil {
 		return err
 	}
-	return watchlist.AtomicWrite(path, data)
+	return utils.AtomicWrite(path, data)
 }
 
 func (s *desktopServer) handleWorkspace(w http.ResponseWriter, r *http.Request) {

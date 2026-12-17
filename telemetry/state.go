@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alwqx/sec/watchlist"
+	"github.com/alwqx/sec/utils"
 )
 
 const (
@@ -328,7 +328,7 @@ func (s *Store) readStateLockedCtx(lockCtx context.Context) (st State, exists bo
 		}
 		return State{}, false, statErr
 	}
-	unlock, err := watchlist.FileLock(lockCtx, path)
+	unlock, err := utils.FileLock(lockCtx, path)
 	if err != nil {
 		return State{}, true, err
 	}
@@ -376,7 +376,7 @@ func (s *Store) enabledForRecord(ctx context.Context) bool {
 // 文件损坏、非法或加锁超时返回错误，调用方据此 Fail-Closed。调用方须已检查环境变量。
 func (s *Store) ensureStateLocked(lockCtx context.Context) (st State, created bool, err error) {
 	path := s.StatePath()
-	unlock, err := watchlist.FileLock(lockCtx, path)
+	unlock, err := utils.FileLock(lockCtx, path)
 	if err != nil {
 		return State{}, false, err
 	}
@@ -485,7 +485,7 @@ func (s *Store) SetEnabled(ctx context.Context, enabled bool) (State, error) {
 	path := s.StatePath()
 	lockCtx, cancel := s.writeLockContext(ctx)
 	defer cancel()
-	unlock, err := watchlist.FileLock(lockCtx, path)
+	unlock, err := utils.FileLock(lockCtx, path)
 	if err != nil {
 		return State{}, fmt.Errorf("锁定 telemetry 状态文件失败: %w", err)
 	}
@@ -523,12 +523,12 @@ func (s *Store) ResetInstallID(ctx context.Context) (State, error) {
 	lockCtx, cancel := s.writeLockContext(ctx)
 	defer cancel()
 	queuePath := s.QueuePath()
-	unlockQueue, err := watchlist.FileLock(lockCtx, queuePath)
+	unlockQueue, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		return State{}, fmt.Errorf("锁定埋点队列失败: %w", err)
 	}
 	defer unlockQueue()
-	unlock, err := watchlist.FileLock(lockCtx, path)
+	unlock, err := utils.FileLock(lockCtx, path)
 	if err != nil {
 		return State{}, fmt.Errorf("锁定 telemetry 状态文件失败: %w", err)
 	}
@@ -572,7 +572,7 @@ func writeStateLocked(path string, st State) error {
 	if err != nil {
 		return err
 	}
-	return watchlist.AtomicWrite(path, append(data, '\n'))
+	return utils.AtomicWrite(path, append(data, '\n'))
 }
 
 // Enabled 判断默认存储目录与当前环境下的埋点开关是否生效。
