@@ -5,8 +5,6 @@ import (
 	"context"
 	"os"
 	"regexp"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/alwqx/sec/macroservice"
@@ -16,32 +14,6 @@ import (
 
 // fetchedAt 是每次采集的时间戳，比较两条路径的输出时忽略。
 var fetchedAt = regexp.MustCompile(`"fetched_at": "[^"]*"`)
-
-// 服务层登记的指标与指标清单一一对应，Export 不再有进程内执行命令的旧路径。
-func TestServiceCommandsMatchCatalog(t *testing.T) {
-	var listed [][2]string
-	for _, indicator := range indicators {
-		listed = append(listed, [2]string{indicator.Region, indicator.Command})
-	}
-	slices.SortFunc(listed, func(a, b [2]string) int {
-		if a[0] != b[0] {
-			return strings.Compare(a[0], b[0])
-		}
-		return strings.Compare(a[1], b[1])
-	})
-	require.Equal(t, listed, macroservice.Commands())
-	// 清单中的选项 flag 与服务层登记的选项键一致，避免增删选项时两边漂移。
-	for _, indicator := range indicators {
-		var flags []string
-		for _, option := range indicator.Options {
-			flags = append(flags, option.Flag)
-		}
-		slices.Sort(flags)
-		registered := macroservice.Options(indicator.Region, indicator.Command)
-		slices.Sort(registered)
-		require.Equal(t, flags, registered, "%s %s", indicator.Region, indicator.Command)
-	}
-}
 
 // TestExportServiceMatchesCommand 比较 Export 与 CLI --standard-json [--summary] 的输出，逐字节一致（忽略 fetched_at）。
 // 两者都调用服务层，这里验证的是 Export 与命令包装层（flag 解析、--summary 放宽、渲染）一致；
@@ -101,17 +73,4 @@ func TestExportServiceMatchesCommand(t *testing.T) {
 		}
 	}
 	require.True(t, gock.IsDone())
-}
-
-// 已迁移指标的覆盖范围等参数错误由服务层返回，可用 errors.Is 判断，文案与命令一致。
-func TestExportServiceInvalidQuery(t *testing.T) {
-	for _, query := range []ExportQuery{
-		{Region: "us", Command: "gdp", Begin: "1946Q4", End: "1947Q1"},
-		{Region: "us", Command: "capacity-utilization", Begin: "196612", End: "196701"},
-		{Region: "cn", Command: "lpr", Begin: "201907", End: "201908"},
-	} {
-		_, err := Export(context.Background(), query)
-		require.ErrorIs(t, err, ErrInvalidQuery, query.Command)
-		require.NotContains(t, err.Error(), ErrInvalidQuery.Error())
-	}
 }

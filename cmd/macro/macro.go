@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"time"
 
@@ -147,47 +146,11 @@ func widenSummaryBegin(cmd *cobra.Command, now time.Time) error {
 		return nil
 	}
 	end, _ := cmd.Flags().GetString("end")
-	begin, ok := summaryBegin(cmd.Parent().Name(), cmd.Name(), end, now)
+	begin, ok := macroservice.SummaryBegin(cmd.Parent().Name(), cmd.Name(), end, now)
 	if !ok {
 		return nil
 	}
 	return cmd.Flags().Set("begin", begin)
-}
-
-// summaryBegin 返回请求摘要且未指定开始日期时应使用的开始日期；ok 为 false 表示保持命令默认窗口。
-// end 为空时以 now 为参照；end 格式错误时不放宽，交给命令或服务层报错。
-func summaryBegin(region, command, end string, now time.Time) (string, bool) {
-	index := slices.IndexFunc(indicators, func(item Indicator) bool { return item.Region == region && item.Command == command })
-	if index < 0 || indicators[index].Period != "date" {
-		return "", false
-	}
-	policy, _ := macrodata.CatalogStalenessPolicy(region, command)
-	if policy.Frequency != "daily" && policy.Frequency != "weekly" {
-		return "", false
-	}
-	ref := now
-	if end != "" {
-		t, err := time.Parse("20060102", end)
-		if err != nil {
-			return "", false
-		}
-		ref = t
-	}
-	begin := summaryDateBegin(indicators[index], ref)
-	if begin > ref.Format("20060102") {
-		return "", false
-	}
-	return begin, true
-}
-
-// summaryDateBegin 是日度、周度指标覆盖近期窗口所需的开始日期：往前 130 天（约三个月加 10 天回溯与发布滞后，
-// 或 13 周加滞后），不早于 EarliestBegin，也不超过中债单次 364 天的上限。
-func summaryDateBegin(indicator Indicator, ref time.Time) string {
-	begin := ref.AddDate(0, 0, -130).Format("20060102")
-	if begin < indicator.EarliestBegin {
-		begin = indicator.EarliestBegin
-	}
-	return begin
 }
 
 // writeDataset 输出适配结果；适配失败时不写入任何内容。--summary 时附加 summary 块。
