@@ -19,8 +19,10 @@ func setupHKStockList(t *testing.T) (hkPath string, aEnv *stockListEnv) {
 	oldFile, oldAttempt, oldErr, oldFetch := hkStocks.cacheFile, hkStocks.lastAttempt, hkStocks.lastErr, hkStocks.fetch
 	hkStocks.cacheFile = func() string { return hkPath }
 	hkStocks.lastAttempt, hkStocks.lastErr = time.Time{}, nil
+	hkStocks.remember(nil)
 	t.Cleanup(func() {
 		hkStocks.cacheFile, hkStocks.lastAttempt, hkStocks.lastErr, hkStocks.fetch = oldFile, oldAttempt, oldErr, oldFetch
+		hkStocks.remember(nil)
 	})
 	return hkPath, aEnv
 }
