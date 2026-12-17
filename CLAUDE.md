@@ -42,7 +42,7 @@ go build -o sec . && scripts/live-smoke.sh ./sec
 scripts/ci-local.sh
 ```
 
-CI runs `gofmt`, `go vet`, `go test -v ./...` and `govulncheck` on Linux on every push, which includes `./desktop`: only its webview entry point `desktop/main.go` and the `desktop/platform_<os>.go` runtime checks are limited to Windows and macOS (`desktop/main_other.go` stands in elsewhere), so keep new Desktop code free of build tags. A Linux job builds and tests the Desktop frontend. The `Desktop macOS` workflow vets, tests and builds `./desktop` with cgo on macOS only when `desktop/main.go`, `desktop/platform_darwin.go`, `go.mod` or `go.sum` change. The `Desktop Windows` workflow does the same on Windows whenever any Go file under `desktop/` (tests included), `config/`, `release/`, the Windows resources, `desktop/build-windows.sh`, `go.mod` or `go.sum` change, because Windows differs from Linux in home directories (`USERPROFILE`) and file identity. Both also run weekly and on manual dispatch. Tests that redirect the home directory must set `USERPROFILE` as well as `HOME` (Desktop tests use `isolateHome`). Release builds (linux/windows/darwin × amd64/arm64) trigger on GitHub Release creation via ldflags-injected version.
+CI runs `gofmt`, `go vet`, `go test -v ./...` and `govulncheck` on Linux on every push, which includes `./desktop`: only its webview entry point `desktop/main.go` and the `desktop/platform_<os>.go` runtime checks are limited to Windows and macOS (`desktop/main_other.go` stands in elsewhere), so keep new Desktop code free of build tags. A Linux job builds and tests the Desktop frontend. The `Desktop macOS` workflow vets, tests and builds `./desktop` with cgo on macOS on branch pushes only when `desktop/main.go`, `desktop/platform_darwin.go`, `go.mod` or `go.sum` change. The `Desktop Windows` workflow does the same on Windows on branch pushes whenever any Go file under `desktop/` (tests included), `config/`, `release/`, the Windows resources, `desktop/build-windows.sh`, `go.mod` or `go.sum` change, because Windows differs from Linux in home directories (`USERPROFILE`) and file identity. Both skip tag pushes, and also run weekly and on manual dispatch. Tests that redirect the home directory must set `USERPROFILE` as well as `HOME` (Desktop tests use `isolateHome`). Release builds (linux/windows/darwin × amd64/arm64) trigger on GitHub Release creation via ldflags-injected version.
 
 ## Architecture
 
@@ -87,7 +87,7 @@ Layered design, one package per concern:
 
 ## CHANGELOG
 
-每次创建 PR 时，必须将本次改动汇总到 `CHANGELOG.md` 中。格式遵循现有约定：以 `### vX.Y.Z` 版本标题开头，下接编号列表，用英文逐条描述变更（新功能、修复、重构等），与现有英文条目风格保持一致；早期中文条目保留原样，不要求回译。
+每次创建 PR 时，必须将本次改动汇总到 `CHANGELOG.md` 中。格式遵循现有约定：以 `### vX.Y.Z` 版本标题开头，下接编号列表，用英文逐条描述变更（新功能、修复、重构等），与现有英文条目风格保持一致；早期中文条目保留原样，不要求回译。条目应保持简洁、明了：每条尽量用 1–2 句说清核心变更与影响，避免堆砌实现细节、函数名清单或未变化的行为说明。
 
 ## Adding a New Command
 

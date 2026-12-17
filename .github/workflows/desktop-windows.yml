@@ -6,6 +6,8 @@ permissions:
 # 前端在 Sec CI 的 Linux 任务里测试。每周跑一次，及时发现 runner 镜像或依赖的变化；也可以手动触发。
 on:
   push:
+    # 显式限定所有分支（含带 / 的分支），避免推送 tag 时 GitHub Actions 忽略 paths 过滤器而与 release.yml 重复触发。
+    branches: ["**"]
     paths:
       - desktop/**/*.go
       - desktop/build-windows.sh

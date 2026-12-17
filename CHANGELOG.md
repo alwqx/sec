@@ -1,5 +1,10 @@
 ## sec change log
 
+### v0.4.20
+
+1. Restrict `Desktop macOS` and `Desktop Windows` `push` triggers to branches (`branches: ["**"]`) so tag pushes no longer trigger duplicate runs alongside `release.yml`.
+2. Require concise `CHANGELOG.md` entries in `AGENTS.md` and `CLAUDE.md`.
+
 ### v0.4.19
 
 1. Add `internal/memcache`, a bounded in-process cache (TTL, max entries evicting the oldest write, and per-key request coalescing where a cancelled caller does not fail the others and errors are not cached), and use it for the Desktop/`sec web` financial charts, filings and risk-factor caches and `edgar.FactsCache`, so expired entries are dropped, entry counts are capped and concurrent requests for the same key hit the upstream once. API responses are unchanged.
