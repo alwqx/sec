@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alwqx/sec/utils"
@@ -186,6 +187,9 @@ const (
 // nowFunc 在测试中替换。
 var nowFunc = time.Now
 
+// readStockListFile 读取证券列表缓存文件，测试中替换以统计读盘次数。
+var readStockListFile = os.ReadFile
+
 // stockList 是巨潮资讯的一份证券列表（A 股或港股）及其本地缓存和限频状态。
 type stockList struct {
 	url string
@@ -201,6 +205,73 @@ type stockList struct {
 	// 两者只在持有 sem 时读写。
 	lastAttempt time.Time
 	lastErr     error
+
+	// mu 保护 parsed。
+	mu sync.Mutex
+	// loadMu 串行化读盘解析，冷启动时并发查询只解析一次文件。
+	loadMu sync.Mutex
+	// parsed 是进程内已解析的列表，按缓存文件的身份（路径、文件、大小、修改时间）失效，
+	// 同一进程反复查询时不用每次读盘、解析约 600 KB 的 JSON。
+	parsed *parsedStockList
+}
+
+// parsedStockList 是解析好的证券列表及其来源文件。
+type parsedStockList struct {
+	stocks []*StockInfo
+	byCode map[string]*StockInfo
+	// path、file 是列表对应的缓存文件；file 为 nil 表示缓存文件没写成功，只在进程内保存。
+	path string
+	file os.FileInfo
+	// modTime 是缓存文件的修改时间，没写成文件时是下载时间，用于判断 TTL。
+	modTime time.Time
+}
+
+func newParsedStockList(stocks []*StockInfo, path string, file os.FileInfo, modTime time.Time) *parsedStockList {
+	byCode := make(map[string]*StockInfo, len(stocks))
+	for _, s := range stocks {
+		// 和原来的线性查找一致：代码重复时取第一条。
+		if s != nil {
+			if _, ok := byCode[s.Code]; !ok {
+				byCode[s.Code] = s
+			}
+		}
+	}
+	return &parsedStockList{stocks: stocks, byCode: byCode, path: path, file: file, modTime: modTime}
+}
+
+// find 按代码查找证券，p 为 nil 时返回 nil。
+func (p *parsedStockList) find(code string) *StockInfo {
+	if p == nil {
+		return nil
+	}
+	return p.byCode[code]
+}
+
+// sameFile 判断 info 是否就是解析时的那个缓存文件：其他进程原子替换（新 inode）或改写（大小、修改时间变化）后不再命中。
+func (p *parsedStockList) sameFile(path string, info os.FileInfo) bool {
+	return p.file != nil && p.path == path && os.SameFile(p.file, info) &&
+		p.file.Size() == info.Size() && p.file.ModTime().Equal(info.ModTime())
+}
+
+func (l *stockList) memory() *parsedStockList {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.parsed
+}
+
+func (l *stockList) remember(p *parsedStockList) {
+	l.mu.Lock()
+	l.parsed = p
+	l.mu.Unlock()
+}
+
+// rememberIf 只在进程内缓存仍是 old 时替换为 p，读盘期间下载刚存入的新列表不会被覆盖。
+func (l *stockList) rememberIf(old, p *parsedStockList) {
+	l.mu.Lock()
+	if l.parsed == old {
+		l.parsed = p
+	}
+	l.mu.Unlock()
 }
 
 var (
@@ -267,16 +338,21 @@ func parseStockList(data []byte) ([]*StockInfo, error) {
 }
 
 // loadCache 读取未过期的本地证券列表缓存，同时返回缓存文件的修改时间。
-func (l *stockList) loadCache(ctx context.Context) ([]*StockInfo, time.Time, bool) {
-	path := l.cacheFile()
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, time.Time{}, false
+// 缓存文件没变时直接用进程内已解析的列表，只 stat 不读盘；文件被其他进程更新后重新读取、解析。
+// 下载成功但缓存文件没写成（如缓存目录不可写）时，TTL 内用进程内的列表，除非之后出现了更新的缓存文件。
+func (l *stockList) loadCache(ctx context.Context) (*parsedStockList, time.Time, bool) {
+	if r := l.checkMemory(); r.decided {
+		return r.list, r.modTime, r.ok
 	}
-	if nowFunc().Sub(info.ModTime()) > stockListTTL {
-		return nil, info.ModTime(), false
+	// 需要读盘时串行化：拿到锁后重新检查，等待期间其他调用可能已经解析好了同一个文件。
+	l.loadMu.Lock()
+	defer l.loadMu.Unlock()
+	r := l.checkMemory()
+	if r.decided {
+		return r.list, r.modTime, r.ok
 	}
-	data, err := os.ReadFile(path)
+	path, info := r.path, r.info
+	data, err := readStockListFile(path)
 	if err != nil {
 		return nil, info.ModTime(), false
 	}
@@ -285,33 +361,79 @@ func (l *stockList) loadCache(ctx context.Context) ([]*StockInfo, time.Time, boo
 		slog.ErrorContext(ctx, "GetStockList invalid cache", "path", path, "error", err)
 		return nil, info.ModTime(), false
 	}
-	return stocks, info.ModTime(), true
+	p := newParsedStockList(stocks, path, info, info.ModTime())
+	// 读文件期间文件可能又被替换：只有读前读后是同一个文件时才记住，否则下次再读；
+	// 读盘期间下载更新过进程内缓存时也不覆盖。
+	if after, err := os.Stat(path); err == nil && p.sameFile(path, after) {
+		l.rememberIf(r.mem, p)
+	}
+	return p, info.ModTime(), true
+}
+
+// memoryCheck 是只用 stat 检查进程内缓存的结果。
+type memoryCheck struct {
+	// decided 为 true 时 list、modTime、ok 就是 loadCache 的结果，不用读盘；
+	// 否则需要读取、解析 path，info 是它的 stat 结果，mem 是检查时的进程内缓存。
+	decided bool
+	list    *parsedStockList
+	modTime time.Time
+	ok      bool
+
+	path string
+	info os.FileInfo
+	mem  *parsedStockList
+}
+
+func (l *stockList) checkMemory() memoryCheck {
+	path := l.cacheFile()
+	mem := l.memory()
+	info, statErr := os.Stat(path)
+	switch {
+	case mem != nil && mem.file == nil && mem.path == path && nowFunc().Sub(mem.modTime) <= stockListTTL &&
+		(statErr != nil || !info.ModTime().After(mem.modTime)):
+		return memoryCheck{decided: true, list: mem, modTime: mem.modTime, ok: true}
+	case statErr != nil:
+		return memoryCheck{decided: true}
+	case nowFunc().Sub(info.ModTime()) > stockListTTL:
+		return memoryCheck{decided: true, modTime: info.ModTime()}
+	case mem != nil && mem.sameFile(path, info):
+		return memoryCheck{decided: true, list: mem, modTime: info.ModTime(), ok: true}
+	}
+	return memoryCheck{path: path, info: info, mem: mem}
 }
 
 // writeStockListCache 先写临时文件再改名，同时查询公告的调用（如问答同一轮查两家公司）不会读到写了一半的缓存。
-func writeStockListCache(path string, data []byte) error {
+// 返回改名前临时文件的信息：改名不改变文件身份和修改时间，用来让进程内缓存对应到这个文件。
+func writeStockListCache(path string, data []byte) (os.FileInfo, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".cninfo-stocks-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(data)
 	closeErr := f.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if closeErr != nil {
-		return closeErr
+		return nil, closeErr
 	}
 	if err := os.Chmod(f.Name(), 0644); err != nil {
-		return err
+		return nil, err
 	}
-	return os.Rename(f.Name(), path)
+	info, err := os.Stat(f.Name())
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return nil, err
+	}
+	return info, nil
 }
 
 // download 从巨潮资讯下载证券列表。只有 HTTP 200 且解析出非空列表时才写入缓存，
 // 上游返回错误页或拦截页时不会覆盖本地有效的缓存。
-func (l *stockList) download(ctx context.Context) ([]*StockInfo, error) {
+func (l *stockList) download(ctx context.Context) (*parsedStockList, error) {
 	resp, err := utils.MakeRequest(ctx, http.MethodGet, l.url, nil, nil, 0)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stock list: %w", err)
@@ -329,43 +451,54 @@ func (l *stockList) download(ctx context.Context) ([]*StockInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeStockListCache(l.cacheFile(), body); err != nil {
+	path := l.cacheFile()
+	info, err := writeStockListCache(path, body)
+	if err != nil {
 		slog.WarnContext(ctx, "failed to cache stock list", "error", err)
+		return newParsedStockList(stocks, path, nil, nowFunc()), nil
 	}
-	return stocks, nil
+	return newParsedStockList(stocks, path, info, info.ModTime()), nil
 }
 
-func (l *stockList) fetchList(ctx context.Context) ([]*StockInfo, error) {
+// fetchList 下载列表并记到进程内缓存。
+func (l *stockList) fetchList(ctx context.Context) (*parsedStockList, error) {
+	var (
+		p   *parsedStockList
+		err error
+	)
 	if l.fetch != nil {
-		return l.fetch(ctx)
+		var stocks []*StockInfo
+		if stocks, err = l.fetch(ctx); err == nil {
+			p = newParsedStockList(stocks, l.cacheFile(), nil, nowFunc())
+		}
+	} else {
+		p, err = l.download(ctx)
 	}
-	return l.download(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.remember(p)
+	return p, nil
 }
 
 // GetStockList fetches the full A-share stock-to-orgId mapping from CNINFO.
-// 本地缓存有效期 24 小时，过期或无效时重新下载。
+// 本地缓存有效期 24 小时，过期或无效时重新下载。进程内复用已解析的列表，返回的切片和元素调用方不要修改。
 func GetStockList(ctx context.Context) ([]*StockInfo, error) {
-	stocks, _, _, err := aShareStocks.get(ctx)
-	return stocks, err
+	p, _, _, err := aShareStocks.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.stocks, nil
 }
 
 // get 返回证券列表、缓存文件修改时间，以及列表是否是本次刚下载的。
-func (l *stockList) get(ctx context.Context) (stocks []*StockInfo, modTime time.Time, fetched bool, err error) {
-	if stocks, modTime, ok := l.loadCache(ctx); ok {
+func (l *stockList) get(ctx context.Context) (list *parsedStockList, modTime time.Time, fetched bool, err error) {
+	if list, modTime, ok := l.loadCache(ctx); ok {
 		slog.DebugContext(ctx, "GetStockList get cache")
-		return stocks, modTime, false, nil
+		return list, modTime, false, nil
 	}
-	stocks, err = l.fetchList(ctx)
-	return stocks, time.Time{}, true, err
-}
-
-func findStock(stocks []*StockInfo, code string) *StockInfo {
-	for _, s := range stocks {
-		if s != nil && s.Code == code {
-			return s
-		}
-	}
-	return nil
+	list, err = l.fetchList(ctx)
+	return list, time.Time{}, true, err
 }
 
 func stockNotFound(code string) error {
@@ -383,12 +516,12 @@ func LookupOrgID(ctx context.Context, code string) (string, string, error) {
 }
 
 func (l *stockList) lookup(ctx context.Context, code string) (string, string, error) {
-	stocks, modTime, fetched, err := l.get(ctx)
+	list, modTime, fetched, err := l.get(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "LookupOrgID", "error", err)
 		return "", "", err
 	}
-	if s := findStock(stocks, code); s != nil {
+	if s := list.find(code); s != nil {
 		return s.OrgID, s.Name, nil
 	}
 	// 列表是刚下载的，不用再下载一次。
@@ -410,7 +543,7 @@ func (l *stockList) lookup(ctx context.Context, code string) (string, string, er
 	if info, err := os.Stat(l.cacheFile()); err == nil && !info.ModTime().Equal(modTime) {
 		if cached, mt, ok := l.loadCache(ctx); ok {
 			modTime = mt
-			if s := findStock(cached, code); s != nil {
+			if s := cached.find(code); s != nil {
 				return s.OrgID, s.Name, nil
 			}
 		}
@@ -430,7 +563,7 @@ func (l *stockList) lookup(ctx context.Context, code string) (string, string, er
 	prevAttempt := l.lastAttempt
 	l.lastAttempt = now
 	slog.InfoContext(ctx, "LookupOrgID code not in cached stock list, refreshing", "code", code)
-	stocks, err = l.fetchList(ctx)
+	list, err = l.fetchList(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			// 调用方取消或超时不是上游故障，不占用冷却时间。
@@ -442,7 +575,7 @@ func (l *stockList) lookup(ctx context.Context, code string) (string, string, er
 		return "", "", err
 	}
 	l.lastErr = nil
-	if s := findStock(stocks, code); s != nil {
+	if s := list.find(code); s != nil {
 		return s.OrgID, s.Name, nil
 	}
 	return "", "", stockNotFound(code)
