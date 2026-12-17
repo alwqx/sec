@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -135,24 +134,7 @@ func TestUSGDPVintagesFailureIsError(t *testing.T) {
 	require.True(t, gock.IsDone())
 }
 
-func TestUSGDPQuarterDefaultsAndArgs(t *testing.T) {
-	// 北京已进入四月，UTC仍是三月，默认只能截至上一年Q4。
-	cmd := newUSGDPCLI()
-	begin, end, err := queryUSGDPQuarters(cmd, time.Date(2025, 4, 1, 0, 30, 0, 0, time.FixedZone("CST", 8*3600)))
-	require.NoError(t, err)
-	require.Equal(t, "2023Q1", begin)
-	require.Equal(t, "2024Q4", end)
-	cmd = newUSGDPCLI()
-	begin, end, err = queryUSGDPQuarters(cmd, time.Date(2025, 4, 1, 0, 30, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "2023Q2", begin)
-	require.Equal(t, "2025Q1", end)
-	cmd = newUSGDPCLI()
-	require.NoError(t, cmd.Flags().Set("end", "1947Q1"))
-	begin, end, err = queryUSGDPQuarters(cmd, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "1947Q1", begin)
-	require.Equal(t, begin, end)
+func TestUSGDPArgs(t *testing.T) {
 	for _, args := range [][]string{{"--begin", "1946Q4"}, {"--begin", "2025Q5"}, {"--begin", "2025Q2", "--end", "2025Q1"}, {"extra"}} {
 		root := NewMacroCLI()
 		root.SetArgs(append([]string{"us", "gdp"}, args...))

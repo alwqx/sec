@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -21,44 +19,11 @@ func newUSProductionCLI(indicator string) *cobra.Command {
 	}
 	command := &cobra.Command{Use: indicator, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		sector, _ := cmd.Flags().GetString("sector")
-		req := &fred.ProductionRequest{Indicator: indicator, Sector: sector}
-		start, err := req.EarliestMonth()
+		result, err := macroservice.USProduction(cmd.Context(), macroservice.USProductionQuery{Common: serviceCommon(cmd), Indicator: indicator, Sector: sector})
 		if err != nil {
 			return err
 		}
-		req.Begin, req.End, err = queryUSMonths(cmd, time.Now(), start)
-		if err != nil {
-			return err
-		}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Production(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Production(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSProduction(cmd.OutOrStdout(), result)
+		return renderResult(cmd, result, printUSProduction)
 	}}
 	addQueryFlags(command)
 	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分生产增速和利用率百分点变化")

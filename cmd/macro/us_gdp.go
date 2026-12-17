@@ -1,53 +1,25 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUSGDPCLI() *cobra.Command {
 	command := &cobra.Command{Use: "gdp", Short: "美国实际GDP季度水平、同比与官方环比年化增速", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryUSGDPQuarters(cmd, time.Now())
-		if err != nil {
-			return err
-		}
 		vintages, _ := cmd.Flags().GetBool("vintages")
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.GDP(cmd.Context(), &fred.GDPRequest{Begin: begin, End: end, Vintages: vintages})
+		result, err := macroservice.USGDP(cmd.Context(), macroservice.USGDPQuery{Common: serviceCommon(cmd), Vintages: vintages})
 		if err != nil {
 			return err
 		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.USGDP(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSGDP(cmd.OutOrStdout(), result)
+		return renderResult(cmd, result, printUSGDP)
 	}}
 	addQueryFlags(command)
 	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分折年水平、年化及未年化增速")
@@ -55,31 +27,6 @@ func newUSGDPCLI() *cobra.Command {
 	command.Flags().Lookup("end").Usage = "截至季度 YYYYQ1至YYYYQ4，默认UTC上一个已结束季度"
 	command.Flags().Bool("vintages", false, "附带BEA官方发布版本档案（2002Q1起的各版实际增速及发布日期）")
 	return command
-}
-
-func queryUSGDPQuarters(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		q := now.Year()*4 + (int(now.Month())-1)/3 - 1
-		end = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-	}
-	if err := (&fred.GDPRequest{Begin: end, End: end}).Validate(); err != nil {
-		return "", "", err
-	}
-	if begin == "" {
-		year, _ := strconv.Atoi(end[:4])
-		q := year*4 + int(end[5]-'1') - 7
-		begin = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-		if begin < "1947Q1" {
-			begin = "1947Q1"
-		}
-	}
-	if err := (&fred.GDPRequest{Begin: begin, End: end}).Validate(); err != nil {
-		return "", "", err
-	}
-	return begin, end, nil
 }
 
 func printUSGDP(out io.Writer, result *fred.GDPResult) error {
