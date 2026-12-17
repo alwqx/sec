@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/aitool"
-	"github.com/alwqx/sec/cmd/macro"
 	"github.com/alwqx/sec/llm"
+	"github.com/alwqx/sec/macroservice"
 )
 
 // askTimeout 是一次问答的整体时限，和 sec ask 一致。
@@ -154,7 +154,7 @@ func (s *desktopServer) handleAIAsk(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	asker := &llm.Asker{Client: client, Model: model, Tools: aitool.Default(macro.AISource())}
+	asker := &llm.Asker{Client: client, Model: model, Tools: aitool.Default(macroservice.AISource())}
 	// delivered 是已经送到页面的回答，结束时记进对话；失败、取消或没送到时为 nil，前几轮不变。
 	var delivered *llm.Answer
 	if in.Conversation != "" {

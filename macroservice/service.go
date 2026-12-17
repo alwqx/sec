@@ -80,7 +80,7 @@ type Result[T any] struct {
 func (r *Result[T]) Dataset() (*macrodata.Dataset, error) { return r.dataset() }
 
 // Query 是按 region/command 分发的统一查询，Options 的键是 CLI flag 名（不含 --）。
-// 指标清单（展示名、日期格式、选项取值列表）仍在 cmd/macro，调用方先按清单校验；
+// Export 会按目录（catalog.go）校验展示名、日期格式和选项取值列表；
 // Dataset 另外拒绝该指标不支持的选项键，选项取值由类型化函数校验。
 type Query struct {
 	Region, Command string

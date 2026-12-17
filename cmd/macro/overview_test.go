@@ -71,33 +71,3 @@ func TestOverviewJSONAndValidation(t *testing.T) {
 	_, err = Overview(context.Background(), "cn", "nope", false)
 	require.ErrorIs(t, err, ErrInvalidQuery)
 }
-
-func TestOverviewRange(t *testing.T) {
-	now := time.Date(2025, 7, 10, 0, 0, 0, 0, time.UTC)
-	find := func(region, command string) Indicator {
-		for _, item := range indicators {
-			if item.Region == region && item.Command == command {
-				return item
-			}
-		}
-		t.Fatalf("missing %s %s", region, command)
-		return Indicator{}
-	}
-	begin, end := overviewRange(find("cn", "retail"), now)
-	require.Equal(t, "202410", begin)
-	require.Empty(t, end)
-	begin, _ = overviewRange(find("us", "gdp"), now)
-	require.Equal(t, "2023Q3", begin)
-	begin, _ = overviewRange(find("cn", "treasury"), now)
-	require.Equal(t, "20250302", begin, "日度覆盖约三个月窗口，不超过中债单次 364 天")
-	begin, _ = overviewRange(find("us", "target-rate"), now)
-	require.Equal(t, "20081216", begin, "事件型使用目录默认开始日期")
-	// 已封存序列从截至日往前推算。
-	item := find("cn", "reverse-repo-history")
-	begin, end = overviewRange(item, now)
-	require.Equal(t, item.LatestEnd, end)
-	require.Less(t, begin, end)
-	// 不早于 EarliestBegin。
-	begin, _ = overviewRange(find("cn", "investment"), now)
-	require.Equal(t, "202510", begin)
-}

@@ -1,4 +1,4 @@
-package macro
+package macroservice
 
 import (
 	"context"

@@ -197,9 +197,9 @@ SEC 品牌（方案 A 纯矢量 Logo `28×28` + `SEC` 字标）及侧栏收起/�
 
 ### 宏观
 
-「宏观」覆盖 `sec macro` 的全部 67 个指标。页面先切换中国／美国，再按 11 个主题分类选择指标；指标清单在 `cmd/macro/catalog.go`，`--help` 分组和页面菜单共用，测试保证它与实际命令一致。
+「宏观」覆盖 `sec macro` 的全部 67 个指标。页面先切换中国／美国，再按 11 个主题分类选择指标；指标清单在 `macroservice/catalog.go`，`--help` 分组和页面菜单共用，测试保证它与实际命令一致。
 
-Desktop 不为每个指标单独取数：`macro.Export` 返回与命令 `--standard-json` 相同的统一格式，所有指标共用缓存、校验和统一格式。全部指标都直接调用服务层（`macroservice`）的函数，CLI 命令也调用同一组函数，只负责解析参数和渲染。`region`、`command`、选项取值和日期格式必须符合清单，否则返回 400，不会把任意参数传给服务层。覆盖范围（如早于指标起点、晚于最新可查询期）等参数错误同样返回 400；上游失败返回 502。错误信息直接显示给用户。缓存写入都是临时文件加重命名，并发查询不会写坏文件。
+Desktop 不为每个指标单独取数：`macroservice.Export` 返回与命令 `--standard-json` 相同的统一格式，所有指标共用缓存、校验和统一格式。全部指标以及目录、对比、跨资产与 AI 数据源都直接调用服务层（`macroservice`），CLI 命令（`cmd/macro`）只负责解析参数和渲染，`desktop/app` 不再依赖 `cmd/macro`。`region`、`command`、选项取值和日期格式必须符合清单，否则返回 400，不会把任意参数传给服务层。覆盖范围（如早于指标起点、晚于最新可查询期）等参数错误同样返回 400；上游失败返回 502。错误信息直接显示给用户。缓存写入都是临时文件加重命名，并发查询不会写坏文件。
 
 ```text
 GET /api/v1/macro/catalog
@@ -215,7 +215,7 @@ GET /api/v1/macro/data?region=cn&command=cpi&begin=202601&end=202609
 - 事件型指标（国债拍卖、存款准备金率，以及同一日期有多条记录的序列）只显示明细和事件范围或 CUSIP，不绘制走势，同一最新日期有多条记录时最新值显示“多个事件”。
 - 月份用文本框输入（WKWebView 不支持 `type="month"`），提交前校验格式。七天逆回购中标利率历史截至 2024-07-19，快捷区间从这个日期往前推算。
 
-「中美对照」与「跨资产」是指标菜单旁的两个视图。「跨资产」复用 `sec macro cross-asset`：
+「中美对照」与「跨资产」是指标菜单旁的两个视图，分别复用 `macroservice.Compare` 与 `macroservice.CrossAsset`（与 `sec macro compare`、`sec macro cross-asset` 共用同一份后端逻辑）：
 
 ```text
 GET /api/v1/macro/cross-asset?asset=stock:600519&asset=fx:USD/CNY&macro=us/effr&begin=20260101&end=20260301

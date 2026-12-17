@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/macrodata"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
@@ -65,63 +66,37 @@ func newOverviewCLI(region string) *cobra.Command {
 
 func categoryIDs() string {
 	ids := []string{}
-	for _, category := range categories {
+	for _, category := range macroservice.Categories() {
 		ids = append(ids, category.ID)
 	}
 	return strings.Join(ids, "、")
 }
 
-// overviewRange 给出能覆盖近期窗口的查询区间；空 end 表示用命令默认的截至期。
-func overviewRange(indicator Indicator, now time.Time) (string, string) {
-	begin, end := "", indicator.LatestEnd
-	ref := now
-	if end != "" {
-		if t, err := time.Parse("20060102", end); err == nil {
-			ref = t
-		}
-	}
-	switch indicator.Period {
-	case "month":
-		// 3 期窗口加 1—2 月合并期和发布滞后。
-		begin = time.Date(ref.Year(), ref.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -9, 0).Format("200601")
-	case "quarter":
-		begin = fmt.Sprintf("%dQ%d", ref.Year()-2, (int(ref.Month())-1)/3+1)
-	default:
-		policy, _ := macrodata.CatalogStalenessPolicy(indicator.Region, indicator.Command)
-		begin = summaryDateBegin(indicator, ref)
-		if policy.Frequency == "event" && indicator.DefaultBegin != "" {
-			begin = indicator.DefaultBegin
-		}
-	}
-	if begin < indicator.EarliestBegin {
-		begin = indicator.EarliestBegin
-	}
-	return begin, end
-}
-
 // Overview 逐个查询一个地区的指标摘要，按分类和目录顺序返回；category 为空时返回全部分类。
 func Overview(ctx context.Context, region, category string, refresh bool) ([]OverviewItem, error) {
+	cats := macroservice.Categories()
 	known := category == ""
-	for _, item := range categories {
+	for _, item := range cats {
 		known = known || item.ID == category
 	}
 	if !known {
 		return nil, fmt.Errorf("%w: 未知分类 %s，可选：%s", ErrInvalidQuery, category, categoryIDs())
 	}
 	now := overviewNow()
+	inds := macroservice.Indicators()
 	items := []OverviewItem{}
-	for _, cat := range categories {
+	for _, cat := range cats {
 		if category != "" && cat.ID != category {
 			continue
 		}
-		for _, indicator := range indicators {
+		for _, indicator := range inds {
 			if indicator.Region != region || indicator.Category != cat.ID {
 				continue
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			begin, end := overviewRange(indicator, now)
+			begin, end := macroservice.OverviewRange(indicator, now)
 			item := OverviewItem{Region: region, Command: indicator.Command, Title: indicator.Title, Category: cat.Title, Begin: begin, End: end}
 			export := overviewExport
 			if export == nil {

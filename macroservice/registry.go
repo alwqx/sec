@@ -66,7 +66,7 @@ func component[T any](fallback string, fetch func(context.Context, ComponentQuer
 	})}
 }
 
-// registry 登记全部宏观指标：键与 cmd/macro 的指标清单一致，options 与清单中的选项 flag 一致；开关选项取值为 "true"，用 switchOption 校验。
+// registry 登记全部宏观指标：键与 catalog.go 的指标清单一致，options 与清单中的选项 flag 一致；开关选项取值为 "true"，用 switchOption 校验。
 var registry = map[key]entry{
 	{"cn", "gdp"}:                  common(CNGDP),
 	{"cn", "industrial"}:           common(CNIndustrial),

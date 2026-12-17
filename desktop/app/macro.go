@@ -8,27 +8,27 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/alwqx/sec/cmd/macro"
+	"github.com/alwqx/sec/macroservice"
 )
 
 // handleMacroCatalog 返回宏观菜单：主题分类和各指标的日期格式、可选参数。
 func (s *desktopServer) handleMacroCatalog(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"categories": macro.Categories(), "indicators": macro.Indicators()})
+	writeJSON(w, map[string]any{"categories": macroservice.Categories(), "indicators": macroservice.Indicators()})
 }
 
 // handleMacroData 返回与 CLI --standard-json --summary 相同的数据（经 macroservice 取数），所有指标共用同一份统一格式和前值／近期变化摘要。
 func (s *desktopServer) handleMacroData(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	query := macro.ExportQuery{Region: q.Get("region"), Command: q.Get("command"), Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true", Summary: true, Options: map[string]string{}}
+	query := macroservice.ExportQuery{Region: q.Get("region"), Command: q.Get("command"), Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true", Summary: true, Options: map[string]string{}}
 	// Export 只使用清单内的选项，其余参数不会传给命令。
 	for key := range q {
 		query.Options[key] = q.Get(key)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	raw, err := macro.Export(ctx, query)
+	raw, err := macroservice.Export(ctx, query)
 	if err != nil {
-		if errors.Is(err, macro.ErrInvalidQuery) {
+		if errors.Is(err, macroservice.ErrInvalidQuery) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -58,9 +58,9 @@ func (s *desktopServer) handleMacroCompare(w http.ResponseWriter, r *http.Reques
 	q := r.URL.Query()
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	items, err := macro.Compare(ctx, q.Get("pair"), q.Get("refresh") == "true")
+	items, err := macroservice.Compare(ctx, q.Get("pair"), q.Get("refresh") == "true")
 	if err != nil {
-		if errors.Is(err, macro.ErrInvalidQuery) {
+		if errors.Is(err, macroservice.ErrInvalidQuery) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -80,9 +80,9 @@ func (s *desktopServer) handleMacroCrossAsset(w http.ResponseWriter, r *http.Req
 	q := r.URL.Query()
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	result, err := macro.CrossAsset(ctx, macro.CrossAssetQuery{Assets: q["asset"], Macros: q["macro"], Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true"})
+	result, err := macroservice.CrossAsset(ctx, macroservice.CrossAssetQuery{Assets: q["asset"], Macros: q["macro"], Begin: q.Get("begin"), End: q.Get("end"), Refresh: q.Get("refresh") == "true"})
 	if err != nil {
-		if errors.Is(err, macro.ErrInvalidQuery) {
+		if errors.Is(err, macroservice.ErrInvalidQuery) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
