@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/alwqx/sec/financials"
@@ -98,18 +97,15 @@ func AnalyzeA(ctx context.Context, exCode string) (*Result, error) {
 		closes                          []closePoint
 		reportsErr, plansErr, pointsErr error
 		closesErr                       error
-		wg                              sync.WaitGroup
 	)
+	// 三张财务报表是必需的，任一失败就取消其余请求，不必等它们超时。
+	ff := utils.NewFailFast(ctx)
 	for i, statement := range statements {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			errs[i] = utils.Recover(ctx, "eastmoney.GetStatements", func() error {
-				var err error
-				rows[i], err = getStatements(ctx, exCode, kind, statement, false, dates)
-				return err
-			})
-		}()
+		ff.Required("eastmoney.GetStatements", &errs[i], func(ctx context.Context) error {
+			var err error
+			rows[i], err = getStatements(ctx, exCode, kind, statement, false, dates)
+			return err
+		})
 	}
 	var (
 		sinaDividends []sina.Dividend
@@ -117,58 +113,39 @@ func AnalyzeA(ctx context.Context, exCode string) (*Result, error) {
 		buybacks      []*eastmoney.Buyback
 		buybacksErr   error
 	)
-	wg.Add(6)
-	go func() {
-		defer wg.Done()
-		buybacksErr = utils.Recover(ctx, "eastmoney.GetBuybacks", func() error {
-			var err error
-			buybacks, err = getBuybacks(ctx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
+	ff.Optional("eastmoney.GetBuybacks", &buybacksErr, func(ctx context.Context) error {
+		var err error
+		buybacks, err = getBuybacks(ctx, exCode)
+		return err
+	})
+	ff.Optional("sina.QueryDividends", &sinaErr, func(ctx context.Context) error {
 		sinaCtx, cancel := context.WithTimeout(ctx, sinaTimeout)
 		defer cancel()
-		sinaErr = utils.Recover(sinaCtx, "sina.QueryDividends", func() error {
-			var err error
-			sinaDividends, err = querySinaDividends(sinaCtx, exCode[2:])
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		reportsErr = utils.Recover(ctx, "eastmoney.GetPerformanceReports", func() error {
-			var err error
-			reports, err = getPerformanceReports(ctx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		plansErr = utils.Recover(ctx, "eastmoney.GetDividendPlans", func() error {
-			var err error
-			plans, err = getDividendPlans(ctx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		pointsErr = utils.Recover(ctx, "eastmoney.GetValuationHistory", func() error {
-			var err error
-			points, err = getValuationHistory(ctx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		closesErr = utils.Recover(ctx, "quality.monthlyCloses", func() error {
-			var err error
-			closes, err = getMonthlyCloses(ctx, exCode, strings.ReplaceAll(earliest[:7], "-", "")+"01")
-			return err
-		})
-	}()
-	wg.Wait()
+		var err error
+		sinaDividends, err = querySinaDividends(sinaCtx, exCode[2:])
+		return err
+	})
+	ff.Optional("eastmoney.GetPerformanceReports", &reportsErr, func(ctx context.Context) error {
+		var err error
+		reports, err = getPerformanceReports(ctx, exCode)
+		return err
+	})
+	ff.Optional("eastmoney.GetDividendPlans", &plansErr, func(ctx context.Context) error {
+		var err error
+		plans, err = getDividendPlans(ctx, exCode)
+		return err
+	})
+	ff.Optional("eastmoney.GetValuationHistory", &pointsErr, func(ctx context.Context) error {
+		var err error
+		points, err = getValuationHistory(ctx, exCode)
+		return err
+	})
+	ff.Optional("quality.monthlyCloses", &closesErr, func(ctx context.Context) error {
+		var err error
+		closes, err = getMonthlyCloses(ctx, exCode, strings.ReplaceAll(earliest[:7], "-", "")+"01")
+		return err
+	})
+	ff.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("获取财务报表失败: %w", err)
 	}

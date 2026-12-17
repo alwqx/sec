@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/alwqx/sec/financials"
 	"github.com/alwqx/sec/provider/edgar"
@@ -47,35 +46,26 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, loadFac
 		profile           *edgar.Profile
 		bars              []*sina.Bar
 		factsErr, barsErr error
-		wg                sync.WaitGroup
 	)
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		// SIC 只用来识别保险、券商等金融企业，获取失败时只按利润表识别银行。
-		_ = utils.Recover(ctx, "edgar.Profile", func() error {
-			var err error
-			profile, err = loadUSProfile(ctx, client, company.CIK)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		factsErr = utils.Recover(ctx, "quality.loadUSFacts", func() error {
-			var err error
-			facts, err = loadFacts(ctx, company.CIK)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		barsErr = utils.Recover(ctx, "sina.QueryUSDailyBars", func() error {
-			var err error
-			bars, err = queryUSDailyBars(ctx, code)
-			return err
-		})
-	}()
-	wg.Wait()
+	// 财务数据是必需的，失败就取消其余请求，不必等日线下载完。
+	ff := utils.NewFailFast(ctx)
+	// SIC 只用来识别保险、券商等金融企业，获取失败时只按利润表识别银行。
+	ff.Optional("edgar.Profile", nil, func(ctx context.Context) error {
+		var err error
+		profile, err = loadUSProfile(ctx, client, company.CIK)
+		return err
+	})
+	ff.Required("quality.loadUSFacts", &factsErr, func(ctx context.Context) error {
+		var err error
+		facts, err = loadFacts(ctx, company.CIK)
+		return err
+	})
+	ff.Optional("sina.QueryUSDailyBars", &barsErr, func(ctx context.Context) error {
+		var err error
+		bars, err = queryUSDailyBars(ctx, code)
+		return err
+	})
+	ff.Wait()
 	if errors.Is(factsErr, edgar.ErrNoXBRL) {
 		return nil, ErrNoData
 	}

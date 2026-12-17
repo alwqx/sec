@@ -127,70 +127,57 @@ func AnalyzeHK(ctx context.Context, exCode string, params DCFParams) (*Result, e
 		histErr   error
 		divErr    error
 		valErr    error
-		wg        sync.WaitGroup
 	)
-	wg.Add(6)
-	go func() {
-		defer wg.Done()
-		finErr = utils.Recover(ctx, "eastmoney.GetHKFinancials", func() error {
-			var err error
-			fin, err = getHKFinancials(ctx, &eastmoney.HKFinancialsReq{
-				Code:       code5,
-				Statements: []eastmoney.HKStatement{eastmoney.HKIncome, eastmoney.HKBalance},
-				Limit:      52,
-			})
-			return err
+	// 财报和日线是必需的，任一失败就取消其余请求（含腾讯备用日线），不必等它们超时。
+	ff := utils.NewFailFast(ctx)
+	ff.Required("eastmoney.GetHKFinancials", &finErr, func(ctx context.Context) error {
+		var err error
+		fin, err = getHKFinancials(ctx, &eastmoney.HKFinancialsReq{
+			Code:       code5,
+			Statements: []eastmoney.HKStatement{eastmoney.HKIncome, eastmoney.HKBalance},
+			Limit:      52,
 		})
-	}()
-	go func() {
-		defer wg.Done()
-		histErr = utils.Recover(ctx, "history.Get(HK)", func() error {
-			var err error
-			hist, err = getHKQuoteHistory(ctx, &eastmoney.GetQuoteHistoryReq{
-				Code:       code5,
-				MarketCode: int(eastmoney.MarketTypeHK),
-				Freq:       eastmoney.FreqDay,
-				FQT:        eastmoney.QuoteFQTDefault,
-				Begin:      since,
-				End:        end,
-			})
-			needFallback := err != nil && !errors.Is(err, eastmoney.ErrNoData)
-			if err == nil && (hist == nil || len(cleanHKBars(hist.Quotes, now)) == 0) {
-				needFallback = true
+		return err
+	})
+	ff.Required("history.Get(HK)", &histErr, func(ctx context.Context) error {
+		var err error
+		hist, err = getHKQuoteHistory(ctx, &eastmoney.GetQuoteHistoryReq{
+			Code:       code5,
+			MarketCode: int(eastmoney.MarketTypeHK),
+			Freq:       eastmoney.FreqDay,
+			FQT:        eastmoney.QuoteFQTDefault,
+			Begin:      since,
+			End:        end,
+		})
+		needFallback := err != nil && !errors.Is(err, eastmoney.ErrNoData)
+		if err == nil && (hist == nil || len(cleanHKBars(hist.Quotes, now)) == 0) {
+			needFallback = true
+		}
+		if needFallback && ctx.Err() == nil && getHKFallbackBars != nil {
+			slog.WarnContext(ctx, "东方财富港股日线不可用或无有效收盘价，改用腾讯行情备用日线", "code", code, "error", err)
+			fbQuotes, fbErr := getHKFallbackBars(ctx, code5, now.AddDate(-hkHistoryYears, 0, 0), now)
+			if fbErr == nil && len(cleanHKBars(fbQuotes, now)) > 0 {
+				hist = &history.Result{Quotes: fbQuotes}
+				return nil
 			}
-			if needFallback && ctx.Err() == nil && getHKFallbackBars != nil {
-				slog.WarnContext(ctx, "东方财富港股日线不可用或无有效收盘价，改用腾讯行情备用日线", "code", code, "error", err)
-				fbQuotes, fbErr := getHKFallbackBars(ctx, code5, now.AddDate(-hkHistoryYears, 0, 0), now)
-				if fbErr == nil && len(cleanHKBars(fbQuotes, now)) > 0 {
-					hist = &history.Result{Quotes: fbQuotes}
-					return nil
-				}
-				if err != nil && fbErr != nil {
-					return fmt.Errorf("东方财富: %w；腾讯备用: %w", err, fbErr)
-				}
+			if err != nil && fbErr != nil {
+				return fmt.Errorf("东方财富: %w；腾讯备用: %w", err, fbErr)
 			}
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		divErr = utils.Recover(ctx, "eastmoney.GetHKDividends", func() error {
-			var err error
-			dividends, err = getHKDividends(ctx, code5)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		valErr = utils.Recover(ctx, "eastmoney.GetHKValuation", func() error {
-			var err error
-			curPE, curPB, err = getHKValuation(ctx, code5)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		// 公司资料和新浪行情只用于补充行业名和总市值，失败不阻塞估值。
+		}
+		return err
+	})
+	ff.Optional("eastmoney.GetHKDividends", &divErr, func(ctx context.Context) error {
+		var err error
+		dividends, err = getHKDividends(ctx, code5)
+		return err
+	})
+	ff.Optional("eastmoney.GetHKValuation", &valErr, func(ctx context.Context) error {
+		var err error
+		curPE, curPB, err = getHKValuation(ctx, code5)
+		return err
+	})
+	// 公司资料和新浪行情只用于补充行业名和总市值，失败不阻塞估值。
+	ff.Optional("hk.Profiles", nil, func(ctx context.Context) error {
 		_ = utils.Recover(ctx, "eastmoney.GetHKProfile", func() error {
 			var err error
 			hkProfile, err = getHKProfile(ctx, code5)
@@ -201,17 +188,15 @@ func AnalyzeHK(ctx context.Context, exCode string, params DCFParams) (*Result, e
 			sinaProf, err = getHKQuoteProfile(ctx, &types.InfoOptions{Code: code5, ExCode: code})
 			return err
 		})
-	}()
-	go func() {
-		defer wg.Done()
-		// 巨潮业绩公告日用于点位切换，获取失败时退回报告期末后 3 个月近似。
-		_ = utils.Recover(ctx, "cninfo.HKResultsAnns", func() error {
-			var err error
-			annItems, err = getHKResultsAnns(ctx, code5, now.AddDate(-hkHistoryYears-1, 0, 0).Format(time.DateOnly), now.Format(time.DateOnly))
-			return err
-		})
-	}()
-	wg.Wait()
+		return nil
+	})
+	// 巨潮业绩公告日用于点位切换，获取失败时退回报告期末后 3 个月近似。
+	ff.Optional("cninfo.HKResultsAnns", nil, func(ctx context.Context) error {
+		var err error
+		annItems, err = getHKResultsAnns(ctx, code5, now.AddDate(-hkHistoryYears-1, 0, 0).Format(time.DateOnly), now.Format(time.DateOnly))
+		return err
+	})
+	ff.Wait()
 
 	if errors.Is(finErr, eastmoney.ErrHKNoFinancials) {
 		return nil, ErrNoData
