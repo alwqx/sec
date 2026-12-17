@@ -59,7 +59,7 @@ sec watch earnings --tag 能力圈内 --currency CNY      # 只看带标签的�
 
 ## 数据存储与向后兼容
 
-自选数据保存在 `~/.sec/watchlist.json`，跨进程读写通过 `gofrs/flock` 文件锁（`watchlist.json.lock`）加同目录临时文件同步原子替换（`AtomicWrite`），CLI 与 Desktop / `sec web` 的局部修改在同一锁内读改写，不会互相覆盖其他字段：
+自选数据保存在 `~/.sec/watchlist.json`，跨进程读写通过 `gofrs/flock` 文件锁（`watchlist.json.lock`）加同目录临时文件同步原子替换（`utils.AtomicWrite`），CLI 与 Desktop / `sec web` 的局部修改在同一锁内读改写，不会互相覆盖其他字段：
 
 ```json
 {

@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/alwqx/sec/watchlist"
+	"github.com/alwqx/sec/utils"
 )
 
 const (
@@ -89,7 +89,7 @@ func (s *Store) RecordWithInit(ctx context.Context, ev Event) (initialized bool,
 	queuePath := s.QueuePath()
 	lockCtx, cancel := s.recordLockContext(ctx)
 	defer cancel()
-	unlock, err := watchlist.FileLock(lockCtx, queuePath)
+	unlock, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		slog.DebugContext(ctx, "锁定埋点队列失败", "error", err)
 		return false, err
@@ -127,7 +127,7 @@ func (s *Store) RecordWithInit(ctx context.Context, ev Event) (initialized bool,
 	for _, line := range lines {
 		buf.Write(line.raw)
 	}
-	if err := watchlist.AtomicWrite(queuePath, buf.Bytes()); err != nil {
+	if err := utils.AtomicWrite(queuePath, buf.Bytes()); err != nil {
 		slog.DebugContext(ctx, "写入埋点队列失败", "error", err)
 		return initialized, err
 	}
@@ -148,7 +148,7 @@ func (s *Store) Inspect(ctx context.Context) ([]Event, error) {
 	}
 	lockCtx, cancel := s.readLockContext(ctx)
 	defer cancel()
-	unlock, err := watchlist.FileLock(lockCtx, queuePath)
+	unlock, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (s *Store) Clear(ctx context.Context) error {
 	}
 	lockCtx, cancel := s.writeLockContext(ctx)
 	defer cancel()
-	unlock, err := watchlist.FileLock(lockCtx, queuePath)
+	unlock, err := utils.FileLock(lockCtx, queuePath)
 	if err != nil {
 		return err
 	}

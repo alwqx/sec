@@ -16,9 +16,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/telemetry"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
-	"github.com/gofrs/flock"
 )
 
 const (
@@ -37,6 +37,12 @@ var (
 	ErrNotFound  = errors.New("证券不在自选列表中")
 	ErrAmbiguous = errors.New("自选中存在多只匹配证券")
 )
+
+func init() {
+	// 埋点错误分类按 errors.Is 识别自选哨兵错误；由 watchlist 登记，telemetry 不必 import 业务包。
+	telemetry.RegisterErrorKind(telemetry.ErrorNotFound, ErrNotFound)
+	telemetry.RegisterErrorKind(telemetry.ErrorInvalidArg, ErrInvalid)
+}
 
 type Item struct {
 	Code         string             `json:"code"`
@@ -87,46 +93,6 @@ func Default() (Store, error) {
 		return Store{}, err
 	}
 	return Store{Path: filepath.Join(dir, "watchlist.json"), WorkspacePath: filepath.Join(dir, "desktop", "workspace.json")}, nil
-}
-
-// FileLock 使用独立锁文件；进程退出自动释放操作系统锁，不删除锁文件以免锁住不同 inode。
-func FileLock(ctx context.Context, path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	lock := flock.New(path + ".lock")
-	ok, err := lock.TryLockContext(ctx, 25*time.Millisecond)
-	if err != nil {
-		_ = lock.Close()
-		return nil, err
-	}
-	if !ok {
-		_ = lock.Close()
-		return nil, ctx.Err()
-	}
-	return func() { _ = lock.Unlock(); _ = lock.Close() }, nil
-}
-
-func AtomicWrite(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".sec-write-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if _, err = file.Write(data); err != nil {
-		return err
-	}
-	if err = file.Sync(); err != nil {
-		return err
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9$._-]{1,40}$`)
@@ -387,7 +353,7 @@ func (s Store) readLocked(ctx context.Context) ([]Item, error) {
 	var old []byte
 	var workspace map[string]json.RawMessage
 	if s.WorkspacePath != "" {
-		unlock, err = FileLock(ctx, s.WorkspacePath)
+		unlock, err = utils.FileLock(ctx, s.WorkspacePath)
 		if err != nil {
 			return nil, err
 		}
@@ -459,7 +425,7 @@ func (s Store) readLocked(ctx context.Context) ([]Item, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = AtomicWrite(s.WorkspacePath, clean); err != nil {
+		if err = utils.AtomicWrite(s.WorkspacePath, clean); err != nil {
 			return nil, err
 		}
 	}
@@ -476,12 +442,12 @@ func (s Store) write(items []Item) error {
 	if err != nil {
 		return err
 	}
-	return AtomicWrite(s.Path, data)
+	return utils.AtomicWrite(s.Path, data)
 }
 func (s Store) transaction(ctx context.Context, update func([]Item) ([]Item, error)) ([]Item, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	unlock, err := FileLock(ctx, s.Path)
+	unlock, err := utils.FileLock(ctx, s.Path)
 	if err != nil {
 		return nil, err
 	}

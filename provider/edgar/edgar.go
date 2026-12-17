@@ -23,7 +23,6 @@ import (
 
 	"github.com/alwqx/sec/utils"
 	"github.com/alwqx/sec/version"
-	"github.com/alwqx/sec/watchlist"
 )
 
 const (
@@ -227,7 +226,7 @@ func (c *Client) loadTickers(ctx context.Context) (map[string]Company, []Company
 		case err == nil:
 			companies, ordered, loadedAt = parsed, parsedOrdered, time.Now()
 			if mkErr := os.MkdirAll(dir, 0700); mkErr == nil {
-				_ = watchlist.AtomicWrite(path, fresh)
+				_ = utils.AtomicWrite(path, fresh)
 			}
 		case cached == nil:
 			return nil, nil, fmt.Errorf("下载 SEC 股票代码对照表失败：%w", err)

@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/telemetry"
 	"github.com/alwqx/sec/types"
+	"github.com/alwqx/sec/utils"
 	"github.com/stretchr/testify/require"
 )
 
@@ -181,7 +183,7 @@ func TestIndexWatchlistAndLegacyInference(t *testing.T) {
 
 func TestLockCancellation(t *testing.T) {
 	s := testStore(t)
-	unlock, err := FileLock(context.Background(), s.Path)
+	unlock, err := utils.FileLock(context.Background(), s.Path)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
@@ -535,4 +537,9 @@ func TestPatchChecklistKeepsUnknownFutureIDs(t *testing.T) {
 	// 补丁本身的标识仍严格校验。
 	_, _, err = s.Update(ctx, "600519", Patch{PatchChecklist: []ChecklistPatch{{ID: "future.other", Checked: &tr}}})
 	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestErrorsClassifiedByTelemetry(t *testing.T) {
+	require.Equal(t, telemetry.ErrorNotFound, telemetry.ClassifyError(fmt.Errorf("%w: $AAPL", ErrNotFound)))
+	require.Equal(t, telemetry.ErrorInvalidArg, telemetry.ClassifyError(fmt.Errorf("%w: SH600036", ErrInvalid)))
 }

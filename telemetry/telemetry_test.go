@@ -22,7 +22,6 @@ import (
 
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/utils"
-	"github.com/alwqx/sec/watchlist"
 	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -587,6 +586,17 @@ func (fakeTimeoutErr) Error() string   { return "read tcp /Users/alice SH600036:
 func (fakeTimeoutErr) Timeout() bool   { return true }
 func (fakeTimeoutErr) Temporary() bool { return true }
 
+// 业务包（如 watchlist）在 init 中登记的哨兵错误，测试里用本地哨兵模拟，避免 telemetry 反向依赖业务包。
+var (
+	errTestRegisteredNotFound = errors.New("registered-not-found-sentinel")
+	errTestRegisteredInvalid  = errors.New("registered-invalid-arg-sentinel")
+)
+
+func init() {
+	RegisterErrorKind(ErrorNotFound, errTestRegisteredNotFound)
+	RegisterErrorKind(ErrorInvalidArg, errTestRegisteredInvalid)
+}
+
 func TestClassifyError(t *testing.T) {
 	req, err := http.NewRequest(http.MethodGet, "https://hq.sinajs.cn/list=sh600036", nil)
 	require.NoError(t, err)
@@ -616,11 +626,11 @@ func TestClassifyError(t *testing.T) {
 		{"url_network", &url.Error{Op: "Get", URL: "https://hq.sinajs.cn/list=sh600036", Err: syscall.ECONNREFUSED}, ErrorNetwork},
 		{"dns_error", &net.DNSError{Err: "no such host", Name: "secret.internal"}, ErrorNetwork},
 		{"not_found_ticker", fmt.Errorf("未找到证券: SH600036"), ErrorNotFound},
-		{"not_found_watchlist", fmt.Errorf("%w: $AAPL", watchlist.ErrNotFound), ErrorNotFound},
+		{"not_found_registered", fmt.Errorf("%w: $AAPL", errTestRegisteredNotFound), ErrorNotFound},
 		{"not_found_os", fmt.Errorf("open /Users/alice/.sec/foo: %w", os.ErrNotExist), ErrorNotFound},
 		{"invalid_arg_cobra", errors.New(`unknown flag: --secret-token`), ErrorInvalidArg},
 		{"invalid_arg_email", config.ValidateEmail("bad@local"), ErrorInvalidArg},
-		{"invalid_arg_watchlist", fmt.Errorf("%w: SH600036", watchlist.ErrInvalid), ErrorInvalidArg},
+		{"invalid_arg_registered", fmt.Errorf("%w: SH600036", errTestRegisteredInvalid), ErrorInvalidArg},
 		{"parse_json_syntax", syntaxErr, ErrorParse},
 		{"parse_num", numErr, ErrorParse},
 		{"parse_time", timeErr, ErrorParse},
