@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/alwqx/sec/config"
+	"github.com/alwqx/sec/internal/memcache"
 	"github.com/alwqx/sec/provider/edgar"
 )
 
@@ -66,19 +66,19 @@ const filingsPageSize = 20
 // filingsWant 是按类型筛选时希望凑够的条数（5 页），不够时再读 SEC 的历史分页。
 const filingsWant = 5 * filingsPageSize
 
-// filingsCache 按公司和类别缓存 5 分钟，翻页时不用重新下载几 MB 的申报列表。
-var filingsCache = struct {
-	sync.Mutex
-	entries map[string]filingsEntry
-}{entries: map[string]filingsEntry{}}
+// filingsCache 按公司和类别缓存 5 分钟，翻页时不用重新下载几 MB 的申报列表。一份可能有几 MB，最多保留
+// filingsCacheMaxEntries 份；同一家公司同一类别同时只下载一次。
+var filingsCache = memcache.New[string, filingsEntry](memcache.Options{TTL: filingsCacheTTL, MaxEntries: filingsCacheMaxEntries})
 
 type filingsEntry struct {
-	at      time.Time
 	company edgar.Company
 	result  *edgar.FilingsResult
 }
 
-const filingsCacheTTL = 5 * time.Minute
+const (
+	filingsCacheTTL        = 5 * time.Minute
+	filingsCacheMaxEntries = 32
+)
 
 // handleFilings 返回美股公司的 SEC 申报，按申报日期从新到旧分页；申报列表按代码和类别缓存。
 func (s *desktopServer) handleFilings(w http.ResponseWriter, r *http.Request) {
@@ -92,25 +92,21 @@ func (s *desktopServer) handleFilings(w http.ResponseWriter, r *http.Request) {
 			return nil, usBadRequest(pageError)
 		}
 		key := strings.ToUpper(code) + "|" + r.URL.Query().Get("type")
-		filingsCache.Lock()
-		entry, cached := filingsCache.entries[key]
-		filingsCache.Unlock()
-		if !cached || time.Since(entry.at) > filingsCacheTTL {
-			entry = filingsEntry{at: time.Now()}
+		entry, err := filingsCache.Do(ctx, key, func(ctx context.Context) (filingsEntry, error) {
+			var entry filingsEntry
 			var err error
 			if entry.company, err = client.Lookup(ctx, code); err != nil {
-				return nil, err
+				return entry, err
 			}
 			want := filingsWant
 			if forms == nil {
 				want = 0
 			}
-			if entry.result, err = client.Filings(ctx, entry.company.CIK, edgar.FilingQuery{Forms: forms, Want: want}); err != nil {
-				return nil, err
-			}
-			filingsCache.Lock()
-			filingsCache.entries[key] = entry
-			filingsCache.Unlock()
+			entry.result, err = client.Filings(ctx, entry.company.CIK, edgar.FilingQuery{Forms: forms, Want: want})
+			return entry, err
+		})
+		if err != nil {
+			return nil, err
 		}
 		filings := entry.result.Filings
 		start := min((page-1)*filingsPageSize, len(filings))

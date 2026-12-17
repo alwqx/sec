@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"sync"
 	"time"
 
+	"github.com/alwqx/sec/internal/memcache"
 	"github.com/alwqx/sec/llm"
 	"github.com/alwqx/sec/provider/edgar"
 )
@@ -16,12 +16,9 @@ import (
 const riskChangesTimeout = 2 * time.Minute
 
 // riskChangesCache 缓存风险因素对比：申报不可变，对比是确定的，点了「风险因素变化」再点「解读」时不再读一遍
-// 申报列表和两年的 10-K（摩根大通的主文件有 12 MB）。只在内存里，按申报编号，最多 riskCacheSize 份，满了丢掉最早的。
-var riskChangesCache = struct {
-	sync.Mutex
-	entries map[string]*edgar.RiskChanges
-	order   []string
-}{entries: map[string]*edgar.RiskChanges{}}
+// 申报列表和两年的 10-K（摩根大通的主文件有 12 MB）。只在内存里，按申报编号，不过期，最多 riskCacheSize 份，满了丢掉最早的；
+// 同一份申报同时只对比一次。
+var riskChangesCache = memcache.New[string, *edgar.RiskChanges](memcache.Options{MaxEntries: riskCacheSize})
 
 const riskCacheSize = 16
 
@@ -31,26 +28,9 @@ func cachedRiskChanges(ctx context.Context, client *edgar.Client, raw string) (*
 	if err != nil {
 		return nil, err
 	}
-	riskChangesCache.Lock()
-	changes, ok := riskChangesCache.entries[ref.Accession]
-	riskChangesCache.Unlock()
-	if ok {
-		return changes, nil
-	}
-	if changes, err = client.RiskChanges(ctx, raw); err != nil {
-		return nil, err
-	}
-	riskChangesCache.Lock()
-	defer riskChangesCache.Unlock()
-	if _, ok := riskChangesCache.entries[ref.Accession]; !ok {
-		if len(riskChangesCache.order) == riskCacheSize {
-			delete(riskChangesCache.entries, riskChangesCache.order[0])
-			riskChangesCache.order = riskChangesCache.order[1:]
-		}
-		riskChangesCache.order = append(riskChangesCache.order, ref.Accession)
-	}
-	riskChangesCache.entries[ref.Accession] = changes
-	return changes, nil
+	return riskChangesCache.Do(ctx, ref.Accession, func(ctx context.Context) (*edgar.RiskChanges, error) {
+		return client.RiskChanges(ctx, raw)
+	})
 }
 
 // edgarDownloadError 是从 SEC 下载失败时的提示：错误可能带网络细节和 SEC 联系邮箱，只给稳定的文字。
