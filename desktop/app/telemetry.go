@@ -20,7 +20,8 @@ import (
 //   - 设置接口读写共享的 ~/.sec/telemetry/state.json，与 sec config telemetry 实时同步；
 //   - POST /api/v1/telemetry 只接收前端的 page_view / ui_action / ui_error 白名单事件；
 //   - HTTP 中间件按 r.Pattern 路由模板记录 /api/v1/* 耗时，绝不读取 r.URL.Path 与查询参数；
-//   - 事件经有界内存队列由后台 goroutine 写入本地队列，不阻塞接口响应，失败一律静默。
+//   - 事件经有界内存队列由后台 goroutine 攒批（按条数或短时间窗口）后一次写入本地队列，
+//     不阻塞接口响应，失败一律静默；退出前 flushNow 把剩余事件写完。
 
 const (
 	// telemetryFlushInterval 是工作台后端定时检查上报的间隔。
@@ -31,6 +32,10 @@ const (
 	TelemetryExitFlushTimeout = 1500 * time.Millisecond
 	// telemetryPendingLimit 是内存待写事件上限，超出时丢弃新事件，避免异常流量占用内存。
 	telemetryPendingLimit = 256
+	// telemetryBatchSize 是攒批写入的条数阈值，待写事件达到后立即落盘。
+	telemetryBatchSize = 32
+	// telemetryBatchDelay 是攒批写入的最长等待时间，首条事件到达后最多等这么久再落盘。
+	telemetryBatchDelay = 2 * time.Second
 	// telemetryBodyLimit 是前端埋点请求体上限。
 	telemetryBodyLimit = 4 << 10
 )
@@ -51,17 +56,25 @@ type telemetryRecorder struct {
 	store    func() (*telemetry.Store, error)
 	syncMode bool // 测试使用：同步写入，不触发上报
 
+	batchDelay time.Duration // 攒批最长等待时间，零值使用 telemetryBatchDelay；测试可调小
+
 	mu      sync.Mutex
 	pending []telemetry.Event
 	writeMu sync.Mutex // 覆盖「取批次 + 写入」，退出冲刷据此等待后台正在写的一批完成
 	wake    chan struct{}
+	full    chan struct{} // 待写事件达到 telemetryBatchSize 时通知后台立即落盘
 	start   sync.Once
 
 	flushing atomic.Bool
 }
 
 func newTelemetryRecorder(surface telemetry.Surface) *telemetryRecorder {
-	return &telemetryRecorder{surface: surface, store: telemetry.DefaultStore, wake: make(chan struct{}, 1)}
+	return &telemetryRecorder{
+		surface: surface,
+		store:   telemetry.DefaultStore,
+		wake:    make(chan struct{}, 1),
+		full:    make(chan struct{}, 1),
+	}
 }
 
 // enqueue 记录一条事件；surface 由后端按运行模式填充，调用方不能指定。
@@ -70,8 +83,12 @@ func (t *telemetryRecorder) enqueue(ev telemetry.Event) {
 		return
 	}
 	ev.Surface = t.surface
+	// 攒批后才落盘，入队时就记下发生时间，避免整批共用写入时刻。
+	if ev.Timestamp == "" {
+		ev.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	}
 	if t.syncMode {
-		t.write(context.Background(), ev)
+		t.write(context.Background(), []telemetry.Event{ev})
 		return
 	}
 	t.start.Do(func() { go t.loop() })
@@ -81,22 +98,77 @@ func (t *telemetryRecorder) enqueue(ev telemetry.Event) {
 		return
 	}
 	t.pending = append(t.pending, ev)
+	n := len(t.pending)
 	t.mu.Unlock()
+	// 只在批次开始与刚满阈值时通知，避免残留信号让下一批空等或提前落盘。
+	switch n {
+	case 1:
+		notify(t.wake)
+	case telemetryBatchSize:
+		notify(t.full)
+	}
+}
+
+func (t *telemetryRecorder) pendingLen() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.pending)
+}
+
+// discardPending 在持有 writeMu 时执行 fn（等后台正在写的一批先落盘），fn 成功后丢弃内存中的待写事件。
+// 用于重置安装标识与关闭统计：fn 清掉磁盘队列后，重置前/关闭前攒下的事件也不能再落盘；fn 失败时保留事件。
+func (t *telemetryRecorder) discardPending(fn func() error) error {
+	if t == nil {
+		return fn()
+	}
+	t.writeMu.Lock()
+	defer t.writeMu.Unlock()
+	if err := fn(); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	t.pending = nil
+	t.mu.Unlock()
+	return nil
+}
+
+func notify(ch chan struct{}) {
 	select {
-	case t.wake <- struct{}{}:
+	case ch <- struct{}{}:
 	default:
 	}
 }
 
+// loop 收到首条事件后等待攒批：达到 telemetryBatchSize 条或等满 batchDelay 后整批写入一次。
 func (t *telemetryRecorder) loop() {
+	delay := t.batchDelay
+	if delay <= 0 {
+		delay = telemetryBatchDelay
+	}
 	for range t.wake {
+		// 清掉上一批遗留的满批信号，再按当前条数决定是否需要等待。
+		select {
+		case <-t.full:
+		default:
+		}
+		switch n := t.pendingLen(); {
+		case n == 0:
+			continue // 这一批已被退出冲刷或重置取走
+		case n < telemetryBatchSize:
+			timer := time.NewTimer(delay)
+			select {
+			case <-timer.C:
+			case <-t.full:
+			}
+			timer.Stop()
+		}
 		if t.drain(context.Background()) > 0 {
 			t.triggerFlush()
 		}
 	}
 }
 
-// drain 同步写入所有待写事件，返回写入条数。
+// drain 把所有待写事件作为一批同步写入，返回取出的条数。
 func (t *telemetryRecorder) drain(ctx context.Context) int {
 	t.writeMu.Lock()
 	defer t.writeMu.Unlock()
@@ -104,21 +176,19 @@ func (t *telemetryRecorder) drain(ctx context.Context) int {
 	batch := t.pending
 	t.pending = nil
 	t.mu.Unlock()
-	for _, ev := range batch {
-		if ctx.Err() != nil {
-			break
-		}
-		t.write(ctx, ev)
+	if len(batch) > 0 && ctx.Err() == nil {
+		t.write(ctx, batch)
 	}
 	return len(batch)
 }
 
-func (t *telemetryRecorder) write(ctx context.Context, ev telemetry.Event) {
+// write 一次加锁、一次读写把整批事件追加到本地队列。
+func (t *telemetryRecorder) write(ctx context.Context, batch []telemetry.Event) {
 	store, err := t.store()
 	if err != nil {
 		return
 	}
-	_ = store.Record(ctx, ev)
+	_, _ = store.RecordBatch(ctx, batch)
 }
 
 // triggerFlush 按阈值/间隔在后台上报，同一时刻最多一个，不阻塞调用方。
@@ -332,7 +402,15 @@ func (s *desktopServer) handleTelemetrySetEnabled(w http.ResponseWriter, r *http
 	if store == nil {
 		return
 	}
-	if _, err := store.SetEnabled(r.Context(), *body.Enabled); err != nil {
+	setEnabled := func() error { _, err := store.SetEnabled(r.Context(), *body.Enabled); return err }
+	var err error
+	if *body.Enabled {
+		err = setEnabled()
+	} else {
+		// 关闭时一并丢弃内存中尚未落盘的事件，避免关闭后很快再开启时把关闭前的事件写入队列。
+		err = s.telemetry.discardPending(setEnabled)
+	}
+	if err != nil {
 		slog.ErrorContext(r.Context(), "保存使用统计开关失败", "error", err)
 		writeError(w, http.StatusInternalServerError, "保存使用统计开关失败，请稍后重试")
 		return
@@ -349,7 +427,9 @@ func (s *desktopServer) handleTelemetryResetID(w http.ResponseWriter, r *http.Re
 	if store == nil {
 		return
 	}
-	if _, err := store.ResetInstallID(r.Context()); err != nil {
+	// 重置成功后丢弃内存中尚未落盘的事件，避免旧标识下的事件随后以新 install_id 上报。
+	err := s.telemetry.discardPending(func() error { _, err := store.ResetInstallID(r.Context()); return err })
+	if err != nil {
 		slog.ErrorContext(r.Context(), "重置安装标识失败", "error", err)
 		writeError(w, http.StatusInternalServerError, "重置安装标识失败，请稍后重试")
 		return

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -421,6 +422,7 @@ func TestTelemetryFlushWaitsForInFlightBatch(t *testing.T) {
 	isolateTelemetry(t)
 	enableTelemetry(t)
 	rec := newTelemetryRecorder(telemetry.SurfaceDesktop)
+	rec.batchDelay = time.Millisecond
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once
@@ -456,4 +458,148 @@ func TestTelemetryMiddlewareCanceledAfter5xx(t *testing.T) {
 	require.Equal(t, telemetry.ErrorCanceled, events[0].Props["error_kind"], "取消后写的 502 记为 canceled")
 	require.NotContains(t, events[0].Props, "status_code")
 	require.Equal(t, "500", fmt.Sprint(events[1].Props["status_code"]), "panic 始终记 500")
+}
+
+// countingStore 统计 store() 调用次数（每批写入调用一次），并屏蔽后台上报以免计入。
+func countingStore(rec *telemetryRecorder) *atomic.Int32 {
+	rec.flushing.Store(true)
+	var n atomic.Int32
+	rec.store = func() (*telemetry.Store, error) {
+		n.Add(1)
+		return telemetry.DefaultStore()
+	}
+	return &n
+}
+
+func TestTelemetryRecorderBatchesWithinDelay(t *testing.T) {
+	isolateTelemetry(t)
+	enableTelemetry(t)
+	rec := newTelemetryRecorder(telemetry.SurfaceDesktop)
+	rec.batchDelay = 200 * time.Millisecond
+	writes := countingStore(rec)
+	for i := range 5 {
+		rec.enqueue(telemetry.Event{Event: telemetry.EventUIAction, Props: map[string]any{"action": "export_csv", "duration_ms": i}})
+	}
+	require.Eventually(t, func() bool { return len(queued(t)) == 5 }, 5*time.Second, 20*time.Millisecond)
+	require.EqualValues(t, 1, writes.Load(), "时间窗口内的事件合并为一次写入")
+	events := queued(t)
+	for i, ev := range events {
+		require.EqualValues(t, i, ev.Props["duration_ms"], "保持入队顺序")
+		require.Equal(t, telemetry.SurfaceDesktop, ev.Surface)
+	}
+}
+
+func TestTelemetryRecorderBatchSizeTriggersWrite(t *testing.T) {
+	isolateTelemetry(t)
+	enableTelemetry(t)
+	rec := newTelemetryRecorder(telemetry.SurfaceDesktop)
+	rec.batchDelay = time.Hour // 只能靠条数阈值触发
+	writes := countingStore(rec)
+	for range telemetryBatchSize {
+		rec.enqueue(telemetry.Event{Event: telemetry.EventPageView, Props: map[string]any{"page": "fx"}})
+	}
+	require.Eventually(t, func() bool { return len(queued(t)) == telemetryBatchSize }, 5*time.Second, 20*time.Millisecond)
+	require.EqualValues(t, 1, writes.Load())
+}
+
+func TestTelemetryRecorderExitFlushWritesPendingBatch(t *testing.T) {
+	isolateTelemetry(t)
+	enableTelemetry(t)
+	srv := New(Options{})
+	rec := srv.s.telemetry
+	rec.batchDelay = time.Hour // 后台还在攒批，模拟关闭时事件尚未落盘
+	writes := countingStore(rec)
+	for i := range 10 {
+		rec.enqueue(telemetry.Event{Event: telemetry.EventUIAction, Props: map[string]any{"action": "export_csv", "duration_ms": i}})
+	}
+	require.Empty(t, queued(t))
+	srv.FlushTelemetry(TelemetryExitFlushTimeout)
+	events := queued(t)
+	require.Len(t, events, 10, "关闭时把已入队事件写完")
+	require.EqualValues(t, 9, events[9].Props["duration_ms"])
+	require.GreaterOrEqual(t, writes.Load(), int32(1))
+}
+
+func TestTelemetryRecorderKeepsEnqueueTimestamp(t *testing.T) {
+	isolateTelemetry(t)
+	enableTelemetry(t)
+	rec := newTelemetryRecorder(telemetry.SurfaceDesktop)
+	rec.start.Do(func() {})
+	// 写入时刻比入队晚 1 小时：若写入路径用写入时刻覆盖，断言会失败。
+	rec.store = func() (*telemetry.Store, error) {
+		store, err := telemetry.DefaultStore()
+		if err != nil {
+			return nil, err
+		}
+		store.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		return store, nil
+	}
+	rec.enqueue(telemetry.Event{Event: telemetry.EventPageView, Props: map[string]any{"page": "fx"}})
+	rec.mu.Lock()
+	ts := rec.pending[0].Timestamp
+	rec.mu.Unlock()
+	require.NotEmpty(t, ts, "入队时记下发生时间")
+	rec.flushNow(TelemetryExitFlushTimeout)
+	events := queued(t)
+	require.Len(t, events, 1)
+	require.Equal(t, ts, events[0].Timestamp)
+}
+
+// pendingServer 返回不启动后台写入的测试服务，事件停留在内存待写队列，模拟攒批窗口内的状态。
+func pendingServer() *desktopServer {
+	s := telemetryServer(false)
+	s.telemetry.syncMode = false
+	s.telemetry.start.Do(func() {})
+	return s
+}
+
+func TestTelemetryResetIDDiscardsPendingEvents(t *testing.T) {
+	isolateTelemetry(t)
+	enableTelemetry(t)
+	s := pendingServer()
+	s.telemetry.enqueue(telemetry.Event{Event: telemetry.EventPageView, Props: map[string]any{"page": "fx"}})
+	require.Equal(t, 1, s.telemetry.pendingLen())
+
+	require.Equal(t, http.StatusOK, serve(s, http.MethodPost, "/api/v1/telemetry/reset-id", "").Code)
+	require.Zero(t, s.telemetry.pendingLen(), "重置前攒下的事件不能以新标识落盘")
+	s.telemetry.flushNow(TelemetryExitFlushTimeout)
+	require.Empty(t, queued(t))
+}
+
+func TestTelemetryDisableDiscardsPendingEvents(t *testing.T) {
+	isolateTelemetry(t)
+	enableTelemetry(t)
+	s := pendingServer()
+	s.telemetry.enqueue(telemetry.Event{Event: telemetry.EventPageView, Props: map[string]any{"page": "fx"}})
+
+	require.Equal(t, http.StatusOK, serve(s, http.MethodPut, "/api/v1/telemetry/settings", `{"enabled":false}`).Code)
+	require.Zero(t, s.telemetry.pendingLen())
+	// 很快再开启：关闭前的事件不会被写入。
+	require.Equal(t, http.StatusOK, serve(s, http.MethodPut, "/api/v1/telemetry/settings", `{"enabled":true}`).Code)
+	s.telemetry.flushNow(TelemetryExitFlushTimeout)
+	require.Empty(t, queued(t))
+
+	// 开启不丢弃待写事件。
+	s.telemetry.enqueue(telemetry.Event{Event: telemetry.EventPageView, Props: map[string]any{"page": "fx"}})
+	require.Equal(t, http.StatusOK, serve(s, http.MethodPut, "/api/v1/telemetry/settings", `{"enabled":true}`).Code)
+	require.Equal(t, 1, s.telemetry.pendingLen())
+}
+
+func TestTelemetryDiscardPendingKeepsEventsOnFailure(t *testing.T) {
+	rec := newTelemetryRecorder(telemetry.SurfaceDesktop)
+	rec.start.Do(func() {})
+	rec.enqueue(telemetry.Event{Event: telemetry.EventPageView})
+	err := rec.discardPending(func() error { return fmt.Errorf("boom") })
+	require.Error(t, err)
+	require.Equal(t, 1, rec.pendingLen(), "重置失败时保留待写事件")
+}
+
+func TestTelemetryRecorderNoStaleBatchSignals(t *testing.T) {
+	rec := newTelemetryRecorder(telemetry.SurfaceDesktop)
+	rec.start.Do(func() {})
+	for range telemetryBatchSize + 5 {
+		rec.enqueue(telemetry.Event{Event: telemetry.EventPageView})
+	}
+	require.Len(t, rec.wake, 1, "只在批次首条时唤醒")
+	require.Len(t, rec.full, 1, "只在刚满阈值时通知")
 }
