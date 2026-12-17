@@ -153,54 +153,43 @@ func Analyze(ctx context.Context, exCode string, params DCFParams) (*Result, err
 		err3    error
 		err4    error
 		inputs  DCFInputs
-		wg      sync.WaitGroup
 	)
-	wg.Add(5)
+	// 东方财富数据中心只支持沪深北代码。先在本地判断，不发请求；否则估值和业绩报表会同时报错，
+	// 先返回的错误会取消另一个请求，返回 ErrNoData 还是"获取业绩报表失败"就取决于谁先返回。
+	if !aShareCode(exCode) {
+		return nil, ErrNoData
+	}
+	// 估值和业绩报表是必需的，任一失败就取消其余请求，不必等它们超时。
+	ff := utils.NewFailFast(ctx)
 	// 国债收益率用于收益率对照和可选的国债折现；失败时只写入说明，DCF 回退为固定折现率，不影响其他估值。
-	go func() {
-		defer wg.Done()
+	ff.Optional("valuation.loadTreasury", nil, func(ctx context.Context) error {
 		loadTreasury(ctx, marketCN, &inputs)
-	}()
-	go func() {
-		defer wg.Done()
-		err1 = utils.Recover(ctx, "eastmoney.GetValuationHistory", func() error {
-			var err error
-			points, err = getValuationHistory(ctx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		err2 = utils.Recover(ctx, "eastmoney.GetPerformanceReports", func() error {
-			var err error
-			reports, err = getPerformanceReports(ctx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		err3 = utils.Recover(ctx, "eastmoney.GetDividendPlans", func() error {
-			var err error
-			plans, err = getDividendPlans(ctx, exCode)
-			return err
-		})
-	}()
+		return nil
+	})
+	ff.Required("eastmoney.GetValuationHistory", &err1, func(ctx context.Context) error {
+		var err error
+		points, err = getValuationHistory(ctx, exCode)
+		return err
+	})
+	ff.Required("eastmoney.GetPerformanceReports", &err2, func(ctx context.Context) error {
+		var err error
+		reports, err = getPerformanceReports(ctx, exCode)
+		return err
+	})
+	ff.Optional("eastmoney.GetDividendPlans", &err3, func(ctx context.Context) error {
+		var err error
+		plans, err = getDividendPlans(ctx, exCode)
+		return err
+	})
 	// 新浪的分红记录只用来核对东方财富是否缺记录，获取失败或超时不影响结果，也不应拖慢估值。
-	go func() {
-		defer wg.Done()
-		if !aShareCode(exCode) {
-			err4 = eastmoney.ErrUnsupportedCode
-			return
-		}
+	ff.Optional("sina.QueryDividends", &err4, func(ctx context.Context) error {
 		checkCtx, cancel := context.WithTimeout(ctx, sinaCheckTimeout)
 		defer cancel()
-		err4 = utils.Recover(checkCtx, "sina.QueryDividends", func() error {
-			var err error
-			check, err = querySinaDividends(checkCtx, exCode[2:])
-			return err
-		})
-	}()
-	wg.Wait()
+		var err error
+		check, err = querySinaDividends(checkCtx, exCode[2:])
+		return err
+	})
+	ff.Wait()
 	if errors.Is(err1, eastmoney.ErrUnsupportedCode) {
 		return nil, ErrNoData
 	}

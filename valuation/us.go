@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/alwqx/sec/provider/eastmoney"
@@ -28,6 +27,9 @@ var ErrForeign = errors.New("美股估值暂只支持美国本土公司（按 US
 
 // usHistoryYears 是美股估值历史的年数，和 A 股的估值历史长度相近。
 const usHistoryYears = 10
+
+// errForeignStop 用来在识别出外国公司后取消其余请求，不会返回给调用方。
+var errForeignStop = errors.New("外国公司不估值")
 
 // AnalyzeUS 的上游请求函数，测试时替换。
 var (
@@ -52,9 +54,6 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 	if loadFacts == nil {
 		loadFacts = client.CompanyFacts
 	}
-	// 外国公司不估值，财务数据一返回就取消其他请求，不必等日线下载完。
-	fetchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	var (
 		facts             *edgar.Facts
 		profile           *edgar.Profile
@@ -62,56 +61,46 @@ func AnalyzeUS(ctx context.Context, client *edgar.Client, exCode string, params 
 		bars              []*sina.Bar
 		factsErr, barsErr error
 		foreign           string // 不估值的外国公司的原因，见 foreignReason
-		wg                sync.WaitGroup
 	)
 	var inputs DCFInputs
-	wg.Add(5)
-	go func() {
-		defer wg.Done()
+	// 财务数据和日线是必需的，任一失败就取消其余请求；外国公司不估值，财务数据一返回也取消其他请求，不必等日线下载完。
+	ff := utils.NewFailFast(ctx)
+	ff.Optional("valuation.loadTreasury", nil, func(ctx context.Context) error {
 		// 国债收益率用于收益率对照和可选的国债折现；取不到时只写入说明，DCF 回退为固定折现率，不影响其他估值。
-		loadTreasury(fetchCtx, marketUS, &inputs)
-	}()
-	go func() {
-		defer wg.Done()
-		factsErr = utils.Recover(fetchCtx, "valuation.loadUSFacts", func() error {
-			var err error
-			facts, err = loadFacts(fetchCtx, company.CIK)
-			if err == nil {
-				foreign = foreignReason(facts)
+		loadTreasury(ctx, marketUS, &inputs)
+		return nil
+	})
+	ff.Required("valuation.loadUSFacts", &factsErr, func(ctx context.Context) error {
+		var err error
+		facts, err = loadFacts(ctx, company.CIK)
+		if err == nil {
+			if foreign = foreignReason(facts); foreign != "" {
+				return errForeignStop
 			}
-			return err
-		})
-		if factsErr != nil || foreign != "" {
-			cancel()
 		}
-	}()
-	go func() {
-		defer wg.Done()
-		// 行业只用于显示和判断金融业，获取失败不影响估值。
-		_ = utils.Recover(fetchCtx, "edgar.Profile", func() error {
-			var err error
-			profile, err = loadUSProfile(fetchCtx, client, company.CIK)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		// 新浪的当前股数用来核对拆股和多类股票的折算，获取失败时不核对。
-		_ = utils.Recover(fetchCtx, "sina.QueryUSQuote", func() error {
-			var err error
-			quote, err = queryUSQuote(fetchCtx, exCode)
-			return err
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		barsErr = utils.Recover(fetchCtx, "sina.QueryUSDailyBars", func() error {
-			var err error
-			bars, err = queryUSDailyBars(fetchCtx, exCode)
-			return err
-		})
-	}()
-	wg.Wait()
+		return err
+	})
+	// 行业只用于显示和判断金融业，获取失败不影响估值。
+	ff.Optional("edgar.Profile", nil, func(ctx context.Context) error {
+		var err error
+		profile, err = loadUSProfile(ctx, client, company.CIK)
+		return err
+	})
+	// 新浪的当前股数用来核对拆股和多类股票的折算，获取失败时不核对。
+	ff.Optional("sina.QueryUSQuote", nil, func(ctx context.Context) error {
+		var err error
+		quote, err = queryUSQuote(ctx, exCode)
+		return err
+	})
+	ff.Required("sina.QueryUSDailyBars", &barsErr, func(ctx context.Context) error {
+		var err error
+		bars, err = queryUSDailyBars(ctx, exCode)
+		return err
+	})
+	ff.Wait()
+	if errors.Is(factsErr, errForeignStop) {
+		factsErr = nil
+	}
 	if factsErr != nil {
 		return nil, fmt.Errorf("获取 SEC 财务数据失败: %w", factsErr)
 	}
