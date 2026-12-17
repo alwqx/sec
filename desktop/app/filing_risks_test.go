@@ -46,13 +46,8 @@ func mockRiskFilings() {
 // resetRiskCache 清空风险因素对比的内存缓存，测试之间不互相影响。
 func resetRiskCache(t *testing.T) {
 	t.Helper()
-	clear := func() {
-		riskChangesCache.Lock()
-		riskChangesCache.entries, riskChangesCache.order = map[string]*edgar.RiskChanges{}, nil
-		riskChangesCache.Unlock()
-	}
-	clear()
-	t.Cleanup(clear)
+	riskChangesCache.Clear()
+	t.Cleanup(riskChangesCache.Clear)
 }
 
 func filingRisksRequest(s *desktopServer, link string) *httptest.ResponseRecorder {

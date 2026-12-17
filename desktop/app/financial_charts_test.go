@@ -33,9 +33,8 @@ func TestFinancialChartsNoData(t *testing.T) {
 
 func TestFinancialChartsCache(t *testing.T) {
 	defer gock.Off()
-	financialChartsMu.Lock()
-	financialChartsCache = map[string]cachedCharts{}
-	financialChartsMu.Unlock()
+	financialChartsCache.Clear()
+	t.Cleanup(financialChartsCache.Clear)
 	gock.New("https://datacenter-web.eastmoney.com").Get("/api/data/v1/get").Reply(200).BodyString(`{"success":true,"code":0,"result":{"data":[{"BOARD_NAME":"白酒Ⅱ"}]}}`)
 	gock.New("https://emweb.securities.eastmoney.com").Get("/PC_HSF10/NewFinanceAnalysis/lrbDateAjaxNew").Reply(200).BodyString(`{"data":[{"REPORT_DATE":"2025-12-31 00:00:00"}]}`)
 	income := `{"data":[{"REPORT_DATE":"2025-12-31 00:00:00","TOTAL_OPERATE_INCOME":100,"TOTAL_OPERATE_COST":60,"OPERATE_COST":50,"OPERATE_PROFIT":40,"TOTAL_PROFIT":40,"NETPROFIT":30,"PARENT_NETPROFIT":30}]}`

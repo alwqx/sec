@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.19
+
+1. Add `internal/memcache`, a bounded in-process cache (TTL, max entries evicting the oldest write, and per-key request coalescing where a cancelled caller does not fail the others and errors are not cached), and use it for the Desktop/`sec web` financial charts, filings and risk-factor caches and `edgar.FactsCache`, so expired entries are dropped, entry counts are capped and concurrent requests for the same key hit the upstream once. API responses are unchanged.
+
 ### v0.4.18
 
 1. Add the local-only telemetry foundation (`telemetry/`): opt-in consent and a random `install_id` in `~/.sec/telemetry/state.json` with Fail-Closed handling of bad state, env overrides (`DO_NOT_TRACK` > `SEC_TELEMETRY` > `CI`), strict event allowlists without raw error text, and a bounded local queue (500 events / 1 MiB, 7-day TTL). Add `sec config telemetry status|on|off`, `sec telemetry inspect|reset-id|clear` and `docs/telemetry.md`.

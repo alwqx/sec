@@ -31,7 +31,7 @@ const testSubmissions = `{"cik":"320193","name":"Apple Inc.","tickers":["AAPL"],
 // 邮箱来自共享配置；按类别筛选并分页。
 func TestFilingsEndpoint(t *testing.T) {
 	defer gock.Off()
-	t.Cleanup(func() { filingsCache.entries = map[string]filingsEntry{} })
+	t.Cleanup(filingsCache.Clear)
 	isolateHome(t)
 	srv := &desktopServer{dev: true, workspace: workspaceStore{path: filepath.Join(t.TempDir(), "workspace.json")}}
 	require.NoError(t, srv.saveConfig(context.Background(), config.Config{SECEmail: "me@example.org"}))
