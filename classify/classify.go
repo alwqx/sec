@@ -17,6 +17,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/alwqx/sec/utils"
 )
 
 // Scheme 是分类口径。
@@ -63,6 +66,20 @@ func ParseScheme(text string) (Scheme, error) {
 		return GICS, nil
 	}
 	return "", fmt.Errorf("不支持的分类口径 %q，可选 sw、csi、csrc、gics", text)
+}
+
+// ParseDate 解析查询日期，接受 YYYYMMDD 和 YYYY-MM-DD，为空时是北京时间今天。
+func ParseDate(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return utils.ShanghaiToday().Format(time.DateOnly), nil
+	}
+	for _, layout := range []string{"20060102", time.DateOnly} {
+		if t, err := time.Parse(layout, text); err == nil {
+			return t.Format(time.DateOnly), nil
+		}
+	}
+	return "", fmt.Errorf("--date %q 格式不对，应为 YYYYMMDD 或 YYYY-MM-DD", text)
 }
 
 // Industry 是分类表的一行。ParentCode 为空表示一级行业。

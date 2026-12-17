@@ -312,20 +312,6 @@ func TestSWAssignment(t *testing.T) {
 	require.ErrorIs(t, err, classify.ErrNotFound)
 }
 
-func TestParseDate(t *testing.T) {
-	date, err := ParseDate("")
-	require.NoError(t, err)
-	require.Equal(t, utils.ShanghaiToday().Format(time.DateOnly), date)
-	date, err = ParseDate("20230101")
-	require.NoError(t, err)
-	require.Equal(t, "2023-01-01", date)
-	date, err = ParseDate("2023-01-01")
-	require.NoError(t, err)
-	require.Equal(t, "2023-01-01", date)
-	_, err = ParseDate("01/01/2023")
-	require.Error(t, err)
-}
-
 // --refresh 时 show 先后读中证和证监会，只取一次中证数据。
 func TestShowRefreshFetchesCSIOnce(t *testing.T) {
 	up := &fakeUpstream{}

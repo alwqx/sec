@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alwqx/sec/cmd/industry"
+	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/provider/edgar"
 	"github.com/alwqx/sec/quality"
 )
@@ -28,7 +28,7 @@ func (s *desktopServer) handleQuality(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "质量面板暂只支持沪深北 A 股（带交易所的六位代码）和美股（如 $AAPL）")
 		return
 	}
-	date, err := industry.ParseDate(r.URL.Query().Get("date"))
+	date, err := classify.ParseDate(r.URL.Query().Get("date"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

@@ -404,7 +404,7 @@ func runGICSMembers(cmd *cobra.Command, query string) error {
 		return err
 	}
 	dateText, _ := cmd.Flags().GetString("date")
-	date, err := ParseDate(dateText)
+	date, err := classify.ParseDate(dateText)
 	if err != nil {
 		return err
 	}

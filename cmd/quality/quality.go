@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/alwqx/sec/cmd/industry"
+	"github.com/alwqx/sec/classify"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/config"
 	"github.com/alwqx/sec/provider/edgar"
@@ -52,7 +52,7 @@ func handler(cmd *cobra.Command, args []string) error {
 		err  error
 	)
 	if strings.TrimSpace(dateText) != "" || withPeers {
-		date, err = industry.ParseDate(dateText)
+		date, err = classify.ParseDate(dateText)
 		if err != nil {
 			return err
 		}

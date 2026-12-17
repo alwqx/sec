@@ -67,7 +67,9 @@ func TestQuality(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rrNoPeers.Body.Bytes(), &noPeersData))
 	require.Nil(t, noPeersData.Peers)
 
-	require.Equal(t, http.StatusBadRequest, usRequest(t, srv, "/api/v1/quality?code=SH600519&date=bad").Code)
+	rrBadDate := usRequest(t, srv, "/api/v1/quality?code=SH600519&date=bad")
+	require.Equal(t, http.StatusBadRequest, rrBadDate.Code)
+	require.Contains(t, rrBadDate.Body.String(), `--date \"bad\" 格式不对，应为 YYYYMMDD 或 YYYY-MM-DD`)
 	require.Equal(t, http.StatusBadRequest, usRequest(t, srv, "/api/v1/quality?code=HK00700").Code)
 	require.Equal(t, http.StatusBadRequest, usRequest(t, srv, "/api/v1/quality?code=600519").Code)
 	require.Equal(t, http.StatusNotFound, usRequest(t, srv, "/api/v1/quality?code=SZ000001").Code)
