@@ -1,77 +1,29 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newDepositsCLI() *cobra.Command {
-	command := &cobra.Command{Use: "deposits", Short: "住户人民币存款月末余额、计算同比及报告新增", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := depositMonths(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "pbc")
-			if err != nil {
-				return err
-			}
-		}
-		client := pbc.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.RMBDeposits(cmd.Context(), &pbc.DepositRequest{Begin: begin, End: end})
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Deposits(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			e := json.NewEncoder(cmd.OutOrStdout())
-			e.SetIndent("", "  ")
-			return e.Encode(result)
-		}
-		return printDeposits(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，分开住户余额、计算同比、官方同比和新增额")
+	command := newIndicatorCLI(indicatorCommand[*pbc.DepositResult]{
+		use: "deposits", short: "住户人民币存款月末余额、计算同比及报告新增",
+		standardUsage: "按统一宏观序列格式输出JSON，分开住户余额、计算同比、官方同比和新增额",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*pbc.DepositResult], error) {
+			return macroservice.CNDeposits(cmd.Context(), common)
+		},
+		print: printTo(printDeposits),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早202101"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认北京时间上个月"
 	return command
-}
-
-func depositMonths(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.In(time.FixedZone("CST", 8*3600))
-		end = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -1, 0).Format("200601")
-	}
-	if begin == "" {
-		date, err := time.Parse("200601", end)
-		if err != nil {
-			return "", "", fmt.Errorf("无效截至月份: %s", end)
-		}
-		begin = date.AddDate(0, -11, 0).Format("200601")
-		if begin < "202101" {
-			begin = "202101"
-		}
-	}
-	return begin, end, (&pbc.DepositRequest{Begin: begin, End: end}).Validate()
 }
 
 func printDeposits(out io.Writer, result *pbc.DepositResult) error {

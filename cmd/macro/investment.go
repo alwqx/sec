@@ -1,61 +1,26 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/nbs"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newInvestmentCLI() *cobra.Command {
-	command := &cobra.Command{Use: "investment", Short: "固定资产投资：总量、制造业、基建或房地产开发投资累计数据", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		sector, _ := cmd.Flags().GetString("sector")
-		if !cmd.Flags().Changed("begin") {
-			minBegin := "202509"
-			if sector == "real-estate" {
-				minBegin = "202510"
-			}
-			if begin < minBegin && minBegin <= end {
-				begin = minBegin
-			}
-		}
-		req := &nbs.InvestmentRequest{Begin: begin, End: end, Sector: sector}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		client, err := queryClient(cmd)
-		if err != nil {
-			return err
-		}
-		result, err := client.Investment(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.CNInvestment(result, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printInvestment(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，按统计范围分开序列，不补未公布金额")
+	command := newIndicatorCLI(indicatorCommand[*nbs.InvestmentResult]{
+		use: "investment", short: "固定资产投资：总量、制造业、基建或房地产开发投资累计数据",
+		standardUsage: "按统一宏观序列格式输出JSON，按统计范围分开序列，不补未公布金额",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*nbs.InvestmentResult], error) {
+			return macroservice.CNInvestment(cmd.Context(), macroservice.InvestmentQuery{Common: common, Sector: flagString(cmd, "sector")})
+		},
+		print: printTo(printInvestment),
+	})
 	command.Flags().String("sector", "total", "投资分项：total、manufacturing、infrastructure、real-estate（房地产开发）")
 	return command
 }

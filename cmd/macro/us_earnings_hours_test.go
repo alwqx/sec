@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/bls"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -88,12 +87,6 @@ func TestUSEarningsHoursCLI(t *testing.T) {
 }
 
 func TestUSEarningsHoursDatesAndArgs(t *testing.T) {
-	cmd := newUSEarningsHoursCLI("earnings")
-	require.NoError(t, cmd.Flags().Set("end", "200603"))
-	begin, end, err := queryUSMonths(cmd, time.Now(), "200603")
-	require.NoError(t, err)
-	require.Equal(t, "200603", begin)
-	require.Equal(t, "200603", end)
 	for _, indicator := range []string{"earnings", "weekly-hours"} {
 		for _, args := range [][]string{{"--begin", "200602"}, {"--begin", "202513"}, {"--begin", "202502", "--end", "202501"}, {"extra"}} {
 			root := NewMacroCLI()

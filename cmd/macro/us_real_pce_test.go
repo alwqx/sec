@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -83,12 +82,6 @@ func TestUSRealPCECLI(t *testing.T) {
 }
 
 func TestUSRealPCEDatesAndArgs(t *testing.T) {
-	cmd := newUSRealPCECLI()
-	require.NoError(t, cmd.Flags().Set("end", "200701"))
-	begin, end, err := queryUSMonths(cmd, time.Now(), "200701")
-	require.NoError(t, err)
-	require.Equal(t, "200701", begin)
-	require.Equal(t, "200701", end)
 	for _, args := range [][]string{{"--component", "bad"}, {"--begin", "200612"}, {"--begin", "202513"}, {"--begin", "202502", "--end", "202501"}, {"extra"}} {
 		root := NewMacroCLI()
 		root.SetArgs(append([]string{"us", "real-pce"}, args...))

@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -26,50 +24,13 @@ func usEnterpriseCommand(metric string) *cobra.Command {
 	case "new-orders":
 		use, short, earliest = "new-orders", "美国制造业新订单（月度流量，季调、未折年）", "199202"
 	}
-	command := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		var begin, end string
-		var err error
-		if metric == "profit" {
-			begin, end, err = enterpriseQueryQuarters(cmd, time.Now())
-		} else {
-			begin, end, err = queryUSMonths(cmd, time.Now(), earliest)
-		}
-		if err != nil {
-			return err
-		}
-		req := &fred.EnterpriseRequest{Begin: begin, End: end, Metric: metric}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Enterprise(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Enterprise(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSEnterprise(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，区分利润流量、库存余额和新订单")
+	command := newIndicatorCLI(indicatorCommand[*fred.EnterpriseResult]{
+		use: use, short: short, standardUsage: "按统一宏观序列格式输出JSON，区分利润流量、库存余额和新订单",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.EnterpriseResult], error) {
+			return macroservice.USEnterprise(cmd.Context(), macroservice.IndicatorQuery{Common: common, Indicator: use})
+		},
+		print: printTo(printUSEnterprise),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早" + earliest
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	if metric == "profit" {
@@ -77,28 +38,6 @@ func usEnterpriseCommand(metric string) *cobra.Command {
 		command.Flags().Lookup("end").Usage = "截至季度 YYYYQ1至YYYYQ4，默认UTC上一完整季度"
 	}
 	return command
-}
-
-func enterpriseQueryQuarters(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		q := now.Year()*4 + (int(now.Month())-1)/3 - 1
-		end = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-	}
-	if err := (&fred.EnterpriseRequest{Begin: end, End: end, Metric: "profit"}).Validate(); err != nil {
-		return "", "", err
-	}
-	if begin == "" {
-		year, _ := strconv.Atoi(end[:4])
-		q := year*4 + int(end[5]-'1') - 7
-		begin = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-		if begin < "1947Q1" {
-			begin = "1947Q1"
-		}
-	}
-	return begin, end, (&fred.EnterpriseRequest{Begin: begin, End: end, Metric: "profit"}).Validate()
 }
 
 func printUSEnterprise(out io.Writer, result *fred.EnterpriseResult) error {

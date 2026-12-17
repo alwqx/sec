@@ -77,9 +77,22 @@ func TestInvalidQueryErrorsAreTyped(t *testing.T) {
 		},
 		"lpr before 201908": func() error { _, err := CNLPR(ctx, CNLPRQuery{Common: common("201907", "201908")}); return err },
 		"lpr bad month":     func() error { _, err := CNLPR(ctx, CNLPRQuery{Common: common("202513", "202513")}); return err },
-		"not migrated":      func() error { _, err := Dataset(ctx, Query{Region: "us", Command: "treasury"}); return err },
+		"unknown indicator": func() error { _, err := Dataset(ctx, Query{Region: "us", Command: "nope"}); return err },
 		"unsupported option": func() error {
 			_, err := Dataset(ctx, Query{Region: "us", Command: "gdp", Common: common("2025Q1", "2025Q1"), Options: map[string]string{"vintages": "true"}})
+			return err
+		},
+		"cn treasury one year": func() error { _, err := CNTreasury(ctx, common("20240101", "20250101")); return err },
+		"cn fiscal before start": func() error {
+			_, err := CNFiscal(ctx, FiscalQuery{Common: common("201412", "201501"), Budget: "all"})
+			return err
+		},
+		"bad switch sectors": func() error {
+			_, err := Dataset(ctx, Query{Region: "cn", Command: "electricity-consumption", Common: common("202401", "202401"), Options: map[string]string{"sectors": "yes"}})
+			return err
+		},
+		"bad switch age groups": func() error {
+			_, err := Dataset(ctx, Query{Region: "cn", Command: "unemployment", Common: common("202401", "202401"), Options: map[string]string{"age-groups": "false"}})
 			return err
 		},
 		"misspelled option": func() error {
@@ -144,6 +157,9 @@ func TestDatasetDispatchesWithOptions(t *testing.T) {
 func TestSupports(t *testing.T) {
 	require.True(t, Supports("us", "gdp"))
 	require.True(t, Supports("cn", "lpr"))
-	require.False(t, Supports("us", "treasury"))
-	require.Equal(t, [][2]string{{"cn", "lpr"}, {"us", "capacity-utilization"}, {"us", "gdp"}, {"us", "industrial-production"}}, Commands())
+	require.True(t, Supports("us", "treasury"))
+	require.False(t, Supports("us", "nope"))
+	commands := Commands()
+	require.Len(t, commands, len(registry))
+	require.Equal(t, [2]string{"cn", "core-cpi"}, commands[0])
 }

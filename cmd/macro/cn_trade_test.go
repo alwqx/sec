@@ -3,19 +3,10 @@ package macro
 import (
 	"bytes"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/mofcom"
 	"github.com/stretchr/testify/require"
 )
-
-func TestQueryCNTradeMonths(t *testing.T) {
-	command := newCNTradeCLI()
-	begin, end, err := queryCNTradeMonths(command, time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "202501", begin)
-	require.Equal(t, "202512", end)
-}
 
 func TestPrintCNTradeCompact(t *testing.T) {
 	var out bytes.Buffer

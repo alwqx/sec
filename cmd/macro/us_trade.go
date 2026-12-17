@@ -1,15 +1,13 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -19,63 +17,17 @@ func newUSRealTradeCLI() *cobra.Command { return newUSTradeCommand(true) }
 
 func newUSTradeCommand(real bool) *cobra.Command {
 	use, short := "trade", "美国月度名义进出口与贸易差额（国际收支口径、季调）"
+	fetch := macroservice.USTrade
 	if real {
-		use, short = "real-trade", "美国季度实际进出口与净出口（2017年链式美元、季调折年）"
+		use, short, fetch = "real-trade", "美国季度实际进出口与净出口（2017年链式美元、季调折年）", macroservice.USRealTrade
 	}
-	command := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		var begin, end string
-		var err error
-		component, _ := cmd.Flags().GetString("component")
-		if real {
-			begin, end, err = queryUSRealTradeQuarters(cmd, time.Now())
-		} else {
-			begin, end, err = queryUSMonths(cmd, time.Now(), "199201")
-		}
-		if err != nil {
-			return err
-		}
-		if real {
-			err = (&fred.RealTradeRequest{Begin: begin, End: end, Component: component}).Validate()
-		} else {
-			err = (&fred.TradeRequest{Begin: begin, End: end, Component: component}).Validate()
-		}
-		if err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		var result *fred.TradeResult
-		if real {
-			result, err = client.RealTrade(cmd.Context(), &fred.RealTradeRequest{Begin: begin, End: end, Component: component})
-		} else {
-			result, err = client.Trade(cmd.Context(), &fred.TradeRequest{Begin: begin, End: end, Component: component})
-		}
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Trade(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSTrade(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，分开出口、进口和官方差额，差额变化保留原单位")
+	command := newIndicatorCLI(indicatorCommand[*fred.TradeResult]{
+		use: use, short: short, standardUsage: "按统一宏观序列格式输出JSON，分开出口、进口和官方差额，差额变化保留原单位",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.TradeResult], error) {
+			return fetch(cmd.Context(), macroservice.ComponentQuery{Common: common, Component: flagString(cmd, "component")})
+		},
+		print: printTo(printUSTrade),
+	})
 	command.Flags().String("component", "total", "贸易分类：total（合计）、goods（商品）、services（服务）")
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早199201"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
@@ -84,31 +36,6 @@ func newUSTradeCommand(real bool) *cobra.Command {
 		command.Flags().Lookup("end").Usage = "截至季度 YYYYQ1至YYYYQ4，默认UTC上一完整季度"
 	}
 	return command
-}
-
-func queryUSRealTradeQuarters(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		now = now.UTC()
-		q := now.Year()*4 + (int(now.Month())-1)/3 - 1
-		end = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-	}
-	if err := (&fred.RealTradeRequest{Begin: end, End: end}).Validate(); err != nil {
-		return "", "", err
-	}
-	if begin == "" {
-		year, _ := strconv.Atoi(end[:4])
-		q := year*4 + int(end[5]-'1') - 7
-		begin = fmt.Sprintf("%04dQ%d", q/4, q%4+1)
-		if begin < "1947Q1" {
-			begin = "1947Q1"
-		}
-	}
-	if err := (&fred.RealTradeRequest{Begin: begin, End: end}).Validate(); err != nil {
-		return "", "", err
-	}
-	return begin, end, nil
 }
 
 func printUSTrade(out io.Writer, result *fred.TradeResult) error {

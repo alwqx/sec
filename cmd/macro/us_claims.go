@@ -1,15 +1,12 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -19,67 +16,16 @@ func newUSClaimsCLI(indicator string) *cobra.Command {
 	if indicator == "continued-claims" {
 		short = "美国续请失业金（季调参保失业人数及四周均值）"
 	}
-	command := &cobra.Command{Use: indicator, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryUSWeeks(cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		req := &fred.ClaimsRequest{Indicator: indicator, Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.Claims(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Claims(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSClaims(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留所属周、前周基期与四周均值窗口")
+	command := newIndicatorCLI(indicatorCommand[*fred.ClaimsResult]{
+		use: indicator, short: short, standardUsage: "按统一宏观序列格式输出JSON，保留所属周、前周基期与四周均值窗口",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.ClaimsResult], error) {
+			return macroservice.USClaims(cmd.Context(), macroservice.IndicatorQuery{Common: common, Indicator: indicator})
+		},
+		print: printTo(printUSClaims),
+	})
 	command.Flags().Lookup("begin").Usage = "开始日期 YYYYMMDD，默认截至日期前最近12个周六；最早19670107"
 	command.Flags().Lookup("end").Usage = "截至日期 YYYYMMDD，默认UTC今天；按区间内的周六所属周筛选"
 	return command
-}
-
-func queryUSWeeks(cmd *cobra.Command, now time.Time) (string, string, error) {
-	begin, _ := cmd.Flags().GetString("begin")
-	end, _ := cmd.Flags().GetString("end")
-	if end == "" {
-		end = now.UTC().Format("20060102")
-	}
-	if begin == "" {
-		date, err := time.Parse("20060102", end)
-		if err != nil || len(end) != 8 {
-			return "", "", fmt.Errorf("无效截至日期 %q，请使用YYYYMMDD", end)
-		}
-		days := (int(date.Weekday()) - int(time.Saturday) + 7) % 7
-		begin = date.AddDate(0, 0, -days-11*7).Format("20060102")
-		if begin < "19670107" {
-			begin = "19670107"
-		}
-	}
-	return begin, end, nil
 }
 
 func printUSClaims(out io.Writer, result *fred.ClaimsResult) error {

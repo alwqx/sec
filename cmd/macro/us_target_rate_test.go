@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/federalreserve"
 	"github.com/stretchr/testify/require"
@@ -58,15 +57,6 @@ func TestUSTargetRateCLI(t *testing.T) {
 
 func TestUSTargetRateDatesAndArguments(t *testing.T) {
 	command := newUSTargetRateCLI()
-	begin, end, err := queryTargetRateDates(command, time.Date(2026, 1, 1, 0, 1, 0, 0, time.FixedZone("UTC+14", 14*3600)))
-	require.NoError(t, err)
-	require.Equal(t, "20251231", end)
-	require.Equal(t, "20251202", begin)
-	require.NoError(t, command.Flags().Set("end", "20081216"))
-	begin, end, err = queryTargetRateDates(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "20081216", begin)
-	require.Equal(t, "20081216", end)
 	for _, args := range [][]string{{"--begin", "20081215"}, {"--begin", "20250230"}, {"--end", "2025-01-01"}, {"--end", "29990101"}, {"--begin", "20250110", "--end", "20250101"}, {"extra"}} {
 		command := newUSTargetRateCLI()
 		command.SetArgs(args)

@@ -1,7 +1,7 @@
 // Package macroservice 是宏观指标的服务层：解析查询的默认区间、校验参数、拉取 provider 数据并适配为统一数据集。
 //
 // CLI（cmd/macro）、Desktop/`sec web` 和 MCP 共用这里的函数；cobra 只负责解析 flag 和渲染，
-// 不再通过进程内执行命令树取数。每个已迁移指标提供：
+// 不再通过进程内执行命令树取数。每个指标提供：
 //   - 一个类型化函数（如 USGDP），返回 provider 原始结果，供 CLI 的表格和 --json 使用；
 //   - Result.Dataset，供 --standard-json 与 Dataset 使用；
 //   - 在 registry 中登记一项，供 Dataset 按 region/command 分发。
@@ -90,7 +90,7 @@ type Query struct {
 
 type datasetFunc func(context.Context, Query) (*macrodata.Dataset, error)
 
-// entry 是一个已迁移指标：options 列出 fetch 读取的选项键，其他键在 Dataset 中报参数错误。
+// entry 是一个已登记指标：options 列出 fetch 读取的选项键，其他键在 Dataset 中报参数错误。
 type entry struct {
 	fetch   datasetFunc
 	options []string
@@ -98,21 +98,13 @@ type entry struct {
 
 type key struct{ region, command string }
 
-// registry 登记已迁移到服务层的指标；未登记的指标仍由 cmd/macro.Export 走旧路径。
-var registry = map[key]entry{
-	{"us", "gdp"}:                   {fetch: usGDPDataset},
-	{"us", "industrial-production"}: {fetch: usProductionDataset("industrial-production"), options: []string{"sector"}},
-	{"us", "capacity-utilization"}:  {fetch: usProductionDataset("capacity-utilization"), options: []string{"sector"}},
-	{"cn", "lpr"}:                   {fetch: cnLPRDataset},
-}
-
-// Supports 报告指标是否已迁移到服务层。
+// Supports 报告指标是否已在服务层登记。
 func Supports(region, command string) bool {
 	_, ok := registry[key{region, command}]
 	return ok
 }
 
-// Commands 返回已迁移指标的 region/command，按 region、command 排序。
+// Commands 返回已登记指标的 region/command，按 region、command 排序。
 func Commands() [][2]string {
 	out := make([][2]string, 0, len(registry))
 	for k := range registry {
@@ -122,12 +114,16 @@ func Commands() [][2]string {
 	return out
 }
 
-// Dataset 查询一个已迁移指标的统一格式数据集。未登记的指标（未知或尚未迁移，服务层不区分，
-// 由调用方按指标清单判断）和不支持的选项键返回 ErrInvalidQuery。
+// Options 返回已登记指标支持的选项键（未登记时为 nil），供调用方核对清单。
+func Options(region, command string) []string {
+	return slices.Clone(registry[key{region, command}].options)
+}
+
+// Dataset 查询一个指标的统一格式数据集。未登记的指标和不支持的选项键返回 ErrInvalidQuery。
 func Dataset(ctx context.Context, query Query) (*macrodata.Dataset, error) {
 	item, ok := registry[key{query.Region, query.Command}]
 	if !ok {
-		return nil, invalid(fmt.Errorf("指标 %s %s 不在服务层", query.Region, query.Command))
+		return nil, invalid(fmt.Errorf("未知指标 %s %s", query.Region, query.Command))
 	}
 	for option := range query.Options {
 		if !slices.Contains(item.options, option) {

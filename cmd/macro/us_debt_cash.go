@@ -1,70 +1,28 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fiscaldata"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUSDebtCashCLI() *cobra.Command {
-	cmd := &cobra.Command{Use: "debt-cash", Short: "美国国债官方现金发行、现金赎回及现金口径调整明细", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		begin, _ := cmd.Flags().GetString("begin")
-		end, _ := cmd.Flags().GetString("end")
-		if end == "" {
-			end = time.Now().UTC().Format("20060102")
-		}
-		if begin == "" {
-			d, e := time.Parse("20060102", end)
-			if e != nil {
-				return fmt.Errorf("无效截至日期：%s", end)
-			}
-			begin = d.AddDate(0, 0, -6).Format("20060102")
-		}
-		req := &fiscaldata.DebtRequest{Begin: begin, End: end}
-		if e := req.Validate(); e != nil {
-			return e
-		}
-		dir := ""
-		disabled, _ := cmd.Flags().GetBool("no-cache")
-		var e error
-		if !disabled {
-			dir, e = utils.SecDir("cache", "fiscaldata")
-			if e != nil {
-				return e
-			}
-		}
-		client := fiscaldata.NewClient(dir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, e := client.DebtCash(cmd.Context(), req)
-		if e != nil {
-			return e
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.DebtCash(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			enc := json.NewEncoder(cmd.OutOrStdout())
-			enc.SetIndent("", "  ")
-			return enc.Encode(result)
-		}
-		return printUSDebtCash(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(cmd)
-	addStandardJSONFlag(cmd, "按统一宏观序列格式输出JSON，分开官方现金总额、计算净额和调整明细")
-	cmd.Flags().Lookup("begin").Usage = "开始日期YYYYMMDD，最早20051003；默认截至日前6天"
-	cmd.Flags().Lookup("end").Usage = "截至日期YYYYMMDD，默认UTC今天；无记录日不补"
-	return cmd
+	command := newIndicatorCLI(indicatorCommand[*fiscaldata.CashResult]{
+		use: "debt-cash", short: "美国国债官方现金发行、现金赎回及现金口径调整明细",
+		standardUsage: "按统一宏观序列格式输出JSON，分开官方现金总额、计算净额和调整明细",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fiscaldata.CashResult], error) {
+			return macroservice.USDebtCash(cmd.Context(), common)
+		},
+		print: printTo(printUSDebtCash),
+	})
+	command.Flags().Lookup("begin").Usage = "开始日期YYYYMMDD，最早20051003；默认截至日前6天"
+	command.Flags().Lookup("end").Usage = "截至日期YYYYMMDD，默认UTC今天；无记录日不补"
+	return command
 }
 func printUSDebtCash(out io.Writer, result *fiscaldata.CashResult) error {
 	table := tablewriter.NewWriter(out)

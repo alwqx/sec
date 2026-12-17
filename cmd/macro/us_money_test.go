@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/stretchr/testify/require"
@@ -52,11 +51,6 @@ func TestUSMoneyCLI(t *testing.T) {
 func TestUSMoneyDatesAndArguments(t *testing.T) {
 	cmd := newUSMoneyCLI()
 	require.Equal(t, []string{"m2"}, cmd.Aliases)
-	require.NoError(t, cmd.Flags().Set("end", "195901"))
-	begin, end, err := queryUSMonths(cmd, time.Now(), "195901")
-	require.NoError(t, err)
-	require.Equal(t, "195901", begin)
-	require.Equal(t, "195901", end)
 	for _, args := range [][]string{{"--begin", "195812"}, {"--begin", "202513"}, {"--begin", "202502", "--end", "202501"}, {"--end", "299901"}, {"extra"}} {
 		cmd := newUSMoneyCLI()
 		cmd.SetArgs(args)

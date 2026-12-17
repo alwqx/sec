@@ -1,11 +1,11 @@
-package fx
+package fxservice
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"time"
 
@@ -44,31 +44,50 @@ func validDate(value string) bool {
 	return err == nil && parsed.Format("20060102") == value
 }
 
-// exportArgs 只组装所选命令和来源支持的参数：例如新浪交叉汇率用最近报价，不接受日期。
-func exportArgs(query ExportQuery) ([]string, error) {
-	if !slices.Contains([]string{"quote", "history", "fixing", "reference", "cross", "spread"}, query.Command) {
-		return nil, invalid("未知命令 %s", query.Command)
+// exportPlan 是一次导出对应的服务调用，三个字段只有一个非空。
+type exportPlan struct {
+	rates  *RatesQuery
+	cross  *CrossQuery
+	spread *SpreadQuery
+}
+
+func (p exportPlan) run(ctx context.Context) (any, error) {
+	switch {
+	case p.cross != nil:
+		return Cross(ctx, *p.cross)
+	case p.spread != nil:
+		return Spread(ctx, *p.spread)
 	}
-	args := []string{query.Command, "--json"}
+	return Rates(ctx, *p.rates)
+}
+
+// exportQuery 校验查询，只保留所选命令和来源支持的参数（例如新浪交叉汇率用最近报价，不接受日期），返回对应的服务调用。
+func exportQuery(query ExportQuery) (exportPlan, error) {
+	if !slices.Contains([]string{"quote", "history", "fixing", "reference", "cross", "spread"}, query.Command) {
+		return exportPlan{}, invalid("未知命令 %s", query.Command)
+	}
 	source := query.Source
 	if sources, ok := exportSource[query.Command]; ok {
 		if source == "" {
 			source = sources[0]
 		}
 		if !slices.Contains(sources, source) {
-			return nil, invalid("不支持来源 %s", source)
+			return exportPlan{}, invalid("不支持来源 %s", source)
 		}
-		args = append(args, "--source="+source)
+	} else {
+		source = ""
 	}
+	common := Common{Refresh: query.Refresh}
+	var begin, end string
 	daily := query.Command != "quote" && query.Command != "spread" && !(query.Command == "cross" && source == "sina")
 	if daily {
 		for _, value := range []string{query.Begin, query.End} {
 			if value != "" && !validDate(value) {
-				return nil, invalid("日期 %q 格式无效", value)
+				return exportPlan{}, invalid("日期 %q 格式无效", value)
 			}
 		}
 		if query.Begin != "" && query.End != "" && query.Begin > query.End {
-			return nil, invalid("开始日期不能晚于截至日期")
+			return exportPlan{}, invalid("开始日期不能晚于截至日期")
 		}
 		key := query.Command
 		if source != "" {
@@ -77,62 +96,66 @@ func exportArgs(query ExportQuery) ([]string, error) {
 		if earliest := exportEarliest[key]; earliest != "" {
 			for _, value := range []string{query.Begin, query.End} {
 				if value != "" && value < earliest {
-					return nil, invalid("该来源支持自 %s 起查询", earliest)
+					return exportPlan{}, invalid("该来源支持自 %s 起查询", earliest)
 				}
 			}
 		}
-		if query.Begin != "" {
-			args = append(args, "--begin="+query.Begin)
-		}
-		if query.End != "" {
-			args = append(args, "--end="+query.End)
-		}
+		begin, end = query.Begin, query.End
 	}
+	var pairs []string
 	if query.Command == "cross" && query.Pair != "" {
 		if !slices.Contains(forex.CrossPairs(source), query.Pair) {
-			return nil, invalid("来源 %s 不支持货币对 %q", source, query.Pair)
+			return exportPlan{}, invalid("来源 %s 不支持货币对 %q", source, query.Pair)
 		}
-		args = append(args, "--pairs="+query.Pair)
+		pairs = []string{query.Pair}
 	}
+	at := ""
 	if query.At != "" && (query.Command == "reference" || (query.Command == "cross" && source == "cfets")) {
 		if !slices.Contains(exportAt, query.At) {
-			return nil, invalid("不支持时点 %s", query.At)
+			return exportPlan{}, invalid("不支持时点 %s", query.At)
 		}
-		args = append(args, "--at="+query.At)
+		at = query.At
 	}
+	var policy QuotePolicy
 	if query.Command == "spread" || (query.Command == "cross" && source == "sina") {
 		if query.MaxSkew != "" {
 			if !slices.Contains(exportSkew, query.MaxSkew) {
-				return nil, invalid("不支持时间差 %s", query.MaxSkew)
+				return exportPlan{}, invalid("不支持时间差 %s", query.MaxSkew)
 			}
-			args = append(args, "--max-skew="+query.MaxSkew)
+			skew, _ := time.ParseDuration(query.MaxSkew)
+			policy.MaxSkew = &skew
 		}
 		if query.MaxAge != "" {
 			if !slices.Contains(exportAge, query.MaxAge) {
-				return nil, invalid("不支持报价年龄 %s", query.MaxAge)
+				return exportPlan{}, invalid("不支持报价年龄 %s", query.MaxAge)
 			}
-			args = append(args, "--max-age="+query.MaxAge)
+			age, _ := time.ParseDuration(query.MaxAge)
+			policy.MaxAge = &age
 		}
 	}
-	if query.Refresh {
-		args = append(args, "--refresh")
+	switch query.Command {
+	case "cross":
+		return exportPlan{cross: &CrossQuery{Common: common, QuotePolicy: policy, Source: source, Pairs: pairs, Begin: begin, End: end, At: at}}, nil
+	case "spread":
+		return exportPlan{spread: &SpreadQuery{Common: common, QuotePolicy: policy}}, nil
 	}
-	return args, nil
+	return exportPlan{rates: &RatesQuery{Common: common, Kind: query.Command, Source: source, Begin: begin, End: end, At: at}}, nil
 }
 
-// Export 在进程内运行汇率命令的 --json，返回保留来源和口径的 JSON。
+// Export 返回保留来源和口径的 JSON（与命令的 --json 输出一致），通过服务层取数。
 func Export(ctx context.Context, query ExportQuery) ([]byte, error) {
-	args, err := exportArgs(query)
+	plan, err := exportQuery(query)
 	if err != nil {
 		return nil, err
 	}
-	root := NewFXCLI()
+	result, err := plan.run(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out bytes.Buffer
-	root.SetArgs(args)
-	root.SetOut(&out)
-	root.SetErr(io.Discard)
-	root.SilenceUsage, root.SilenceErrors = true, true
-	if err := root.ExecuteContext(ctx); err != nil {
+	encoder := json.NewEncoder(&out)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(result); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

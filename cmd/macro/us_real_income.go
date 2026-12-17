@@ -1,58 +1,26 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/fred"
-	"github.com/alwqx/sec/provider/macrodata"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newUSRealIncomeCLI() *cobra.Command {
-	command := &cobra.Command{Use: "real-income", Short: "美国实际可支配个人收入（季调折年水平）", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryUSMonths(cmd, time.Now(), "195901")
-		if err != nil {
-			return err
-		}
-		req := &fred.RealIncomeRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "fred")
-			if err != nil {
-				return err
-			}
-		}
-		client := fred.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		result, err := client.RealIncome(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.RealIncome(result)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printUSRealIncome(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留实际收入总量与折年口径")
+	command := newIndicatorCLI(indicatorCommand[*fred.RealIncomeResult]{
+		use: "real-income", short: "美国实际可支配个人收入（季调折年水平）",
+		standardUsage: "按统一宏观序列格式输出JSON，保留实际收入总量与折年口径",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*fred.RealIncomeResult], error) {
+			return macroservice.USRealIncome(cmd.Context(), common)
+		},
+		print: printTo(printUSRealIncome),
+	})
 	command.Flags().Lookup("begin").Usage = "开始月份 YYYYMM，默认截至月份前11个月；最早195901"
 	command.Flags().Lookup("end").Usage = "截至月份 YYYYMM，默认UTC上个月"
 	return command

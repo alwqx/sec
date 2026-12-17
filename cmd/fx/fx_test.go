@@ -4,37 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/forex"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
 
-func TestFXDefaultsAndArguments(t *testing.T) {
-	now := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
-	for _, kind := range []string{"quote", "history", "fixing", "reference"} {
-		root := NewFXCLI()
-		cmd, _, err := root.Find([]string{kind})
-		require.NoError(t, err)
-		req, source, err := request(cmd, kind, now)
-		require.NoError(t, err)
-		require.NotEmpty(t, source)
-		require.NotEmpty(t, req.Pairs)
-		if kind != "quote" {
-			require.Equal(t, "20250101", req.Begin)
-			require.Equal(t, "20260101", req.End)
-		}
-		if kind == "reference" {
-			require.Equal(t, "16:00", req.At)
-		}
-	}
+func TestFXArguments(t *testing.T) {
 	for _, args := range [][]string{
 		{"quote", "extra"}, {"quote", "--pairs", "CNY/CNH"}, {"quote", "--pairs", "USD/CNH,USD/CNH"},
-		{"history", "--source", "unknown"}, {"history", "--source", "fred", "--pairs", "USD/CNH"},
+		{"history", "--source", "unknown"}, {"history", "--source", ""}, {"history", "--source", "fred", "--pairs", "USD/CNH"},
 		{"history", "--source", "hkma", "--pairs", "HKD/CNY"}, {"history", "--source", "hkma", "--pairs", "USD/CNH"}, {"history", "--source", "hkma", "--begin", "19801231"},
 		{"fixing", "--begin", "20050101"}, {"fixing", "--end", "20240230"},
-		{"reference", "--at", "16:30"}, {"reference", "--begin", "20240102", "--end", "20240101"},
+		{"reference", "--at", "16:30"}, {"reference", "--at", ""}, {"reference", "--begin", "20240102", "--end", "20240101"},
 	} {
 		cmd := NewFXCLI()
 		cmd.SetArgs(args)
@@ -42,25 +24,6 @@ func TestFXDefaultsAndArguments(t *testing.T) {
 		cmd.SetErr(&bytes.Buffer{})
 		require.Error(t, cmd.Execute(), args)
 	}
-	root := NewFXCLI()
-	cmd, _, err := root.Find([]string{"history"})
-	require.NoError(t, err)
-	require.NoError(t, cmd.Flags().Set("source", "fred"))
-	req, source, err := request(cmd, "history", now)
-	require.NoError(t, err)
-	require.Equal(t, "fred", source)
-	require.Equal(t, forex.FREDPairs, req.Pairs)
-
-	// 默认开始日期早于来源起点时改用起点；显式指定的早期日期仍报错。
-	root = NewFXCLI()
-	cmd, _, err = root.Find([]string{"history"})
-	require.NoError(t, err)
-	require.NoError(t, cmd.Flags().Set("source", "hkma"))
-	require.NoError(t, cmd.Flags().Set("end", "19810601"))
-	req, _, err = request(cmd, "history", now)
-	require.NoError(t, err)
-	require.Equal(t, "19810102", req.Begin)
-	require.Equal(t, []string{"USD/HKD"}, req.Pairs)
 }
 
 func TestFXCommandsJSON(t *testing.T) {

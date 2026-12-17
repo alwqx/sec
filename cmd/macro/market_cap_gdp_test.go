@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
-	"time"
 
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/marketcapgdp"
 	"github.com/alwqx/sec/provider/cnexchange"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -22,31 +22,6 @@ func marketCapCommand(t *testing.T, region string, args ...string) *cobra.Comman
 	}
 	require.NoError(t, command.ParseFlags(args))
 	return command
-}
-
-func TestMarketCapGDPRanges(t *testing.T) {
-	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.FixedZone("CST", 8*60*60))
-	begin, end, err := marketCapGDPMonths(marketCapCommand(t, "cn"), now)
-	require.NoError(t, err)
-	require.Equal(t, []string{"202512", "202611"}, []string{begin, end})
-	begin, _, err = marketCapGDPMonths(marketCapCommand(t, "cn", "--end", "200805"), now)
-	require.NoError(t, err)
-	require.Equal(t, cnexchange.EarliestMonth, begin, "默认开始月份不早于最早可得月份")
-	for _, args := range [][]string{{"--end", "202612"}, {"--begin", "200712"}, {"--begin", "202611", "--end", "202610"}} {
-		_, _, err := marketCapGDPMonths(marketCapCommand(t, "cn", args...), now)
-		require.Error(t, err, "%v", args)
-	}
-
-	begin, end, err = marketCapGDPQuarters(marketCapCommand(t, "us"), now)
-	require.NoError(t, err)
-	require.Equal(t, []string{"2024Q4", "2026Q3"}, []string{begin, end})
-	begin, _, err = marketCapGDPQuarters(marketCapCommand(t, "us", "--end", "1948Q1"), now)
-	require.NoError(t, err)
-	require.Equal(t, "1947Q4", begin)
-	for _, args := range [][]string{{"--end", "2026Q4"}, {"--begin", "1947Q3", "--end", "1948Q1"}, {"--begin", "2026Q2", "--end", "2026Q1"}, {"--end", "2026-3"}} {
-		_, _, err := marketCapGDPQuarters(marketCapCommand(t, "us", args...), now)
-		require.Error(t, err, "%v", args)
-	}
 }
 
 func marketCapResult(t *testing.T) *marketcapgdp.Result {
@@ -73,7 +48,9 @@ func TestWriteMarketCapGDP(t *testing.T) {
 			command := marketCapCommand(t, "cn", args...)
 			var out bytes.Buffer
 			command.SetOut(&out)
-			require.NoError(t, writeMarketCapGDP(command, marketCapResult(t)))
+			result := marketCapResult(t)
+			rendered := macroservice.NewResult(result, func() (*macrodata.Dataset, error) { return macrodata.MarketCapGDP(result) })
+			require.NoError(t, renderResult(command, rendered, indicatorCommand[*marketcapgdp.Result]{print: printTo(printMarketCapGDP)}))
 			switch mode {
 			case "table":
 				require.Contains(t, out.String(), "69.65")

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/nbs"
 	"github.com/stretchr/testify/require"
@@ -59,17 +58,6 @@ func TestGDPCLI(t *testing.T) {
 }
 
 func TestGDPQuarterDefaults(t *testing.T) {
-	cmd := newGDPCLI()
-	// UTC3月31日晚已是北京时间4月1日，应使用刚结束的一季度。
-	begin, end, err := gdpQuarters(cmd, time.Date(2026, 3, 31, 18, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "2024Q2", begin)
-	require.Equal(t, "2026Q1", end)
-	require.NoError(t, cmd.Flags().Set("end", "1992Q2"))
-	begin, end, err = gdpQuarters(cmd, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "1992Q1", begin)
-	require.Equal(t, "1992Q2", end)
 	for _, args := range [][]string{{"--begin", "202501"}, {"--end", "2025Q5"}, {"--begin", "2026Q2", "--end", "2026Q1"}, {"extra"}} {
 		root := NewMacroCLI()
 		root.SetArgs(append([]string{"cn", "gdp"}, args...))

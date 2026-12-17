@@ -1,52 +1,26 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/nbs"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newPropertyCLI() *cobra.Command {
-	command := &cobra.Command{Use: "property", Short: "房地产：新建商品房销售面积、销售额和房屋新开工面积的累计值与累计同比", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		component, _ := cmd.Flags().GetString("component")
-		req := &nbs.PropertyRequest{Begin: begin, End: end, Component: component}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		client, err := queryClient(cmd)
-		if err != nil {
-			return err
-		}
-		result, err := client.Property(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.Property(result, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(result)
-		}
-		return printProperty(cmd.OutOrStdout(), result)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，保留累计所属期和历史统计范围")
+	command := newIndicatorCLI(indicatorCommand[*nbs.PropertyResult]{
+		use: "property", short: "房地产：新建商品房销售面积、销售额和房屋新开工面积的累计值与累计同比",
+		standardUsage: "按统一宏观序列格式输出JSON，保留累计所属期和历史统计范围",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[*nbs.PropertyResult], error) {
+			return macroservice.CNProperty(cmd.Context(), macroservice.PropertyQuery{Common: common, Component: flagString(cmd, "component")})
+		},
+		print: printTo(printProperty),
+	})
 	command.Flags().String("component", "all", "房地产指标：all、sales-area（销售面积）、sales-value（销售额）、starts-area（新开工面积）")
 	return command
 }

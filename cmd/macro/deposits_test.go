@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/pbc"
 	"github.com/stretchr/testify/require"
@@ -67,24 +66,6 @@ func TestDepositsCLI(t *testing.T) {
 }
 
 func TestDepositMonthsAndArguments(t *testing.T) {
-	for _, test := range []struct {
-		now time.Time
-		end string
-	}{
-		{time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), "202512"},
-		{time.Date(2025, 12, 31, 16, 0, 0, 0, time.UTC), "202512"},
-		{time.Date(2025, 12, 31, 15, 59, 59, 0, time.UTC), "202511"},
-	} {
-		_, end, err := depositMonths(newDepositsCLI(), test.now)
-		require.NoError(t, err)
-		require.Equal(t, test.end, end)
-	}
-	cmd := newDepositsCLI()
-	require.NoError(t, cmd.Flags().Set("end", "202101"))
-	begin, end, err := depositMonths(cmd, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "202101", begin)
-	require.Equal(t, begin, end)
 	for _, args := range [][]string{{"extra"}, {"--end", "bad"}, {"--begin", "202012", "--end", "202101"}, {"--begin", "202609", "--end", "202608"}, {"--end", "999901"}} {
 		cmd := newDepositsCLI()
 		cmd.SetArgs(args)

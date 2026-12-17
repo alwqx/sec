@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/mof"
 	"github.com/stretchr/testify/require"
@@ -68,17 +67,4 @@ func TestCNFiscalZeroAndComparableRates(t *testing.T) {
 	for _, text := range []string{"0", "-3.2*", "—", "同口径或扣除留抵退税因素后的同比"} {
 		require.Contains(t, out.String(), text)
 	}
-}
-
-func TestCNFiscalDefaultDates(t *testing.T) {
-	begin, end, err := cnFiscalMonths(newCNFiscalCLI(), time.Date(2025, 12, 31, 16, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "202501", begin)
-	require.Equal(t, "202512", end)
-	command := newCNFiscalCLI()
-	require.NoError(t, command.Flags().Set("end", "201502"))
-	begin, end, err = cnFiscalMonths(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "201501", begin)
-	require.Equal(t, "201502", end)
 }

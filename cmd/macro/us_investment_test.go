@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -117,30 +116,6 @@ func TestUSInvestmentCLI(t *testing.T) {
 }
 
 func TestUSInvestmentDefaultsClampsAndArguments(t *testing.T) {
-	for _, test := range []struct{ basis, end string }{{"real", "2007Q1"}, {"nominal", "1947Q1"}} {
-		cmd := newUSEquipmentInvestmentCLI()
-		require.NoError(t, cmd.Flags().Set("end", test.end))
-		begin, end, err := investmentQueryQuarters(cmd, time.Now(), test.basis)
-		require.NoError(t, err)
-		require.Equal(t, test.end, begin)
-		require.Equal(t, begin, end)
-	}
-	cmd := newUSEquipmentInvestmentCLI()
-	begin, end, err := investmentQueryQuarters(cmd, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "real")
-	require.NoError(t, err)
-	require.Equal(t, "2024Q1", begin)
-	require.Equal(t, "2025Q4", end)
-	_, end, err = investmentQueryQuarters(cmd, time.Date(2025, 12, 31, 20, 0, 0, 0, time.FixedZone("PST", -8*3600)), "real")
-	require.NoError(t, err)
-	require.Equal(t, "2025Q4", end)
-	for _, earliest := range []string{"195901", "196001"} {
-		cmd := newUSInvestmentCLI()
-		require.NoError(t, cmd.Flags().Set("end", earliest))
-		begin, end, err := queryUSMonths(cmd, time.Now(), earliest)
-		require.NoError(t, err)
-		require.Equal(t, earliest, begin)
-		require.Equal(t, begin, end)
-	}
 	for _, quarterly := range []bool{false, true} {
 		bad := [][]string{{"--end", "2026Q0"}, {"--end", "2006Q4"}, {"--end", "2999Q1"}, {"--price-basis", "other"}, {"--begin", "2026Q2", "--end", "2026Q1"}, {"extra"}}
 		if !quarterly {

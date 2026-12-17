@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -71,12 +70,6 @@ func TestUSFiscalCLI(t *testing.T) {
 }
 
 func TestUSFiscalDatesAndArguments(t *testing.T) {
-	command := newUSFiscalCLI()
-	require.NoError(t, command.Flags().Set("end", "198010"))
-	begin, end, err := queryUSMonths(command, time.Now(), "198010")
-	require.NoError(t, err)
-	require.Equal(t, "198010", begin)
-	require.Equal(t, begin, end)
 	for _, args := range [][]string{{"extra"}, {"--end", "bad"}, {"--begin", "198009", "--end", "198010"}, {"--begin", "202602", "--end", "202601"}, {"--end", "999912"}} {
 		command := newUSFiscalCLI()
 		command.SetArgs(args)

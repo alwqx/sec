@@ -44,20 +44,6 @@ func USProduction(ctx context.Context, query USProductionQuery) (*Result[*fred.P
 	return &Result[*fred.ProductionResult]{Value: result, dataset: func() (*macrodata.Dataset, error) { return macrodata.Production(result) }}, nil
 }
 
-func usProductionDataset(indicator string) datasetFunc {
-	return func(ctx context.Context, query Query) (*macrodata.Dataset, error) {
-		sector := query.Options["sector"]
-		if sector == "" {
-			sector = "total"
-		}
-		result, err := USProduction(ctx, USProductionQuery{Common: query.Common, Indicator: indicator, Sector: sector})
-		if err != nil {
-			return nil, err
-		}
-		return result.Dataset()
-	}
-}
-
 // usMonths 补全美国月度指标的默认窗口：截至UTC上个月，开始为截至月份前11个月（不早于 earliest）。
 func usMonths(begin, end string, now time.Time, earliest string) (string, string, error) {
 	if end == "" {

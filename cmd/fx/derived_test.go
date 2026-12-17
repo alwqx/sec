@@ -18,6 +18,9 @@ func TestDerivedArguments(t *testing.T) {
 		{"cross", "--source", "fred", "--max-skew", "1s"}, {"cross", "--source", "fred", "--at", "16:00"},
 		{"cross", "--source", "sina", "--begin", "20240101"}, {"cross", "--source", "sina", "--max-skew", "61s"},
 		{"cross", "--source", "cfets", "--at", "16:30"}, {"cross", "--pairs", "HKD/CNY,HKD/CNY"},
+		// 显式传入的空值与迁移前一样报错，不会被当作默认值。
+		{"cross", "--source", ""}, {"cross", "--pairs", ""}, {"cross", "--source", "fred", "--at", ""}, {"cross", "--source", "cfets", "--at", ""},
+		{"cross", "--source", "sina", "--begin", ""}, {"cross", "--source", "sina", "--end", ""},
 		{"spread", "--max-skew", "-1s"}, {"spread", "--max-age", "0s"}, {"spread", "--max-age", "25h"}, {"spread", "extra"},
 	} {
 		cmd := NewFXCLI()

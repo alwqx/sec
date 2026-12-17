@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/macrodata"
 	"github.com/alwqx/sec/provider/nyfed"
@@ -71,15 +70,6 @@ func TestUSEFFRCLI(t *testing.T) {
 
 func TestUSEFFRDatesAndArgs(t *testing.T) {
 	command := newUSEFFRCLI()
-	begin, end, err := queryEFFRDates(command, time.Date(2026, 1, 1, 0, 1, 0, 0, time.FixedZone("UTC+14", 14*3600)))
-	require.NoError(t, err)
-	require.Equal(t, "20251231", end)
-	require.Equal(t, "20251202", begin)
-	require.NoError(t, command.Flags().Set("end", "20000703"))
-	begin, end, err = queryEFFRDates(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "20000703", begin)
-	require.Equal(t, "20000703", end)
 	for _, args := range [][]string{{"--begin", "20000702"}, {"--begin", "20250230"}, {"--end", "2025-01-01"}, {"--end", "29990101"}, {"--begin", "20250110", "--end", "20250101"}, {"extra"}} {
 		command := newUSEFFRCLI()
 		command.SetArgs(args)

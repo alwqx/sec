@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/stretchr/testify/require"
@@ -102,18 +101,6 @@ func TestUSHousePriceCLI(t *testing.T) {
 
 func TestUSHousingDatesAndArguments(t *testing.T) {
 	command := newUSHousePriceCLI()
-	begin, end, err := housingQuarters(command, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "2024Q1", begin)
-	require.Equal(t, "2025Q4", end)
-	_, end, err = housingQuarters(command, time.Date(2025, 12, 31, 20, 0, 0, 0, time.FixedZone("PST", -8*3600)))
-	require.NoError(t, err)
-	require.Equal(t, "2025Q4", end)
-	require.NoError(t, command.Flags().Set("end", "1975Q1"))
-	begin, end, err = housingQuarters(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "1975Q1", begin)
-	require.Equal(t, begin, end)
 	for _, price := range []bool{false, true} {
 		badDates := []string{"196212", "2026Q1", "202613", "299901"}
 		if price {

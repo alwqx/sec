@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -110,22 +109,6 @@ func TestUSProductionCLI(t *testing.T) {
 }
 
 func TestUSProductionDatesAndArguments(t *testing.T) {
-	for _, test := range []struct{ indicator, sector, start string }{
-		{"industrial-production", "total", "191901"},
-		{"industrial-production", "manufacturing", "197201"},
-		{"capacity-utilization", "total", "196701"},
-		{"capacity-utilization", "manufacturing", "197201"},
-	} {
-		cmd := newUSProductionCLI(test.indicator)
-		require.NoError(t, cmd.Flags().Set("end", test.start))
-		req := &fred.ProductionRequest{Indicator: test.indicator, Sector: test.sector}
-		start, err := req.EarliestMonth()
-		require.NoError(t, err)
-		begin, end, err := queryUSMonths(cmd, time.Now(), start)
-		require.NoError(t, err)
-		require.Equal(t, test.start, begin)
-		require.Equal(t, test.start, end)
-	}
 	for _, test := range []struct {
 		indicator string
 		args      []string

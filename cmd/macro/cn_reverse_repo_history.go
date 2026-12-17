@@ -1,83 +1,35 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"time"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newCNReverseRepoHistoryCLI() *cobra.Command {
-	command := &cobra.Command{
-		Use:   "reverse-repo-history",
-		Short: "中国人民银行固定利率机制切换前的七天逆回购中标利率历史",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			begin, _ := cmd.Flags().GetString("begin")
-			end, _ := cmd.Flags().GetString("end")
-			if end == "" {
-				end = pbc.ReverseRepoHistoryVerifiedThrough
+	command := newIndicatorCLI(indicatorCommand[pbc.ReverseRepoHistoryResult]{
+		use: "reverse-repo-history", short: "中国人民银行固定利率机制切换前的七天逆回购中标利率历史",
+		standardUsage: "按统一宏观序列格式输出JSON，同日多次操作用event_id区分，不受--limit限制",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[pbc.ReverseRepoHistoryResult], error) {
+			if limit, _ := cmd.Flags().GetInt("limit"); limit < 0 {
+				return nil, fmt.Errorf("--limit 不能小于0")
 			}
-			if begin == "" {
-				endDate, err := time.Parse("20060102", end)
-				if err != nil {
-					return fmt.Errorf("无效截至日期: %s", end)
-				}
-				begin = endDate.AddDate(-1, 0, 0).Format("20060102")
-				if begin < pbc.ReverseRepoHistoryCoverageStart {
-					begin = pbc.ReverseRepoHistoryCoverageStart
-				}
-			}
-			limit, _ := cmd.Flags().GetInt("limit")
-			if limit < 0 {
-				return fmt.Errorf("--limit 不能小于0")
-			}
-			req := pbc.ReverseRepoHistoryRequest{Begin: begin, End: end}
-			if err := req.Validate(); err != nil {
-				return err
-			}
-			cacheDir := ""
-			noCache, _ := cmd.Flags().GetBool("no-cache")
-			if !noCache {
-				var err error
-				cacheDir, err = utils.SecDir("cache", "pbc")
-				if err != nil {
-					return err
-				}
-			}
-			client := pbc.NewClient(cacheDir)
-			client.Refresh, _ = cmd.Flags().GetBool("refresh")
-			result, err := client.ReverseRepoHistory(cmd.Context(), req)
-			if err != nil {
-				return err
-			}
-			// --limit 只控制展示条数，统一导出保留请求窗口内的全部操作。
-			standard, _ := cmd.Flags().GetBool("standard-json")
-			if standard {
-				dataset, err := macrodata.ReverseRepoHistory(&result)
-				return writeDataset(cmd, dataset, err)
-			}
-			if limit > 0 && len(result.Events) > limit {
+			return macroservice.CNReverseRepoHistory(cmd.Context(), common)
+		},
+		// --limit 只裁剪表格和 --json，统一数据集保留区间内全部事件。
+		prepare: func(cmd *cobra.Command, result pbc.ReverseRepoHistoryResult) (pbc.ReverseRepoHistoryResult, error) {
+			if limit, _ := cmd.Flags().GetInt("limit"); limit > 0 && len(result.Events) > limit {
 				result.Events = result.Events[len(result.Events)-limit:]
 			}
-			asJSON, _ := cmd.Flags().GetBool("json")
-			if asJSON {
-				encoder := json.NewEncoder(cmd.OutOrStdout())
-				encoder.SetIndent("", "  ")
-				return encoder.Encode(result)
-			}
-			return printCNReverseRepoHistory(cmd.OutOrStdout(), result)
+			return result, nil
 		},
-	}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，同日多次操作用event_id区分，不受--limit限制")
+		print: printTo(printCNReverseRepoHistory),
+	})
 	command.Flags().Lookup("begin").Usage = "开始公告公布日期 YYYYMMDD，默认最近12个月可用历史"
 	command.Flags().Lookup("end").Usage = "结束公告公布日期 YYYYMMDD，默认20240719"
 	command.Flags().Int("limit", 20, "最多显示最近记录数；设为0显示区间内全部结果")

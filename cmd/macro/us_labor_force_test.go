@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/bls"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -83,12 +82,6 @@ func TestUSLaborForceCLI(t *testing.T) {
 }
 
 func TestUSLaborForceDatesAndArgs(t *testing.T) {
-	cmd := newUSLaborForceCLI("unemployment")
-	require.NoError(t, cmd.Flags().Set("end", "194801"))
-	begin, end, err := queryUSMonths(cmd, time.Now(), "194801")
-	require.NoError(t, err)
-	require.Equal(t, "194801", begin)
-	require.Equal(t, "194801", end)
 	for _, indicator := range []string{"unemployment", "participation"} {
 		for _, args := range [][]string{{"--begin", "194712"}, {"--begin", "202513"}, {"--begin", "202502", "--end", "202501"}, {"extra"}} {
 			root := NewMacroCLI()

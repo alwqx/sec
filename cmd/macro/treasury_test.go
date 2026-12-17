@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/chinabond"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -61,16 +60,6 @@ func TestTreasuryOutputMissing(t *testing.T) {
 }
 
 func TestTreasuryDatesAndArguments(t *testing.T) {
-	cmd := newTreasuryCLI()
-	begin, end, err := treasuryDates(cmd, time.Date(2025, 1, 1, 20, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "20250102", end)
-	require.Equal(t, "20241204", begin)
-	require.NoError(t, cmd.Flags().Set("end", "20060307"))
-	begin, end, err = treasuryDates(cmd, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, "20060301", begin)
-	require.Equal(t, "20060307", end)
 	for _, args := range [][]string{{"--begin", "20060228"}, {"--end", "20250230"}, {"--begin", "20250102", "--end", "20250101"}, {"--begin", "20240101", "--end", "20250101"}, {"extra"}} {
 		root := NewMacroCLI()
 		root.SetArgs(append([]string{"cn", "treasury"}, args...))

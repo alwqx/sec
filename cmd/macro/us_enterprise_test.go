@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/alwqx/sec/provider/fred"
 	"github.com/alwqx/sec/provider/macrodata"
@@ -102,19 +101,6 @@ func TestUSEnterpriseCLI(t *testing.T) {
 }
 
 func TestUSEnterpriseDefaultsAndValidation(t *testing.T) {
-	command := newUSCorporateProfitsCLI()
-	begin, end, err := enterpriseQueryQuarters(command, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-	require.Equal(t, "2024Q1", begin)
-	require.Equal(t, "2025Q4", end)
-	_, end, err = enterpriseQueryQuarters(command, time.Date(2025, 12, 31, 20, 0, 0, 0, time.FixedZone("PST", -8*3600)))
-	require.NoError(t, err)
-	require.Equal(t, "2025Q4", end)
-	require.NoError(t, command.Flags().Set("end", "1947Q1"))
-	begin, end, err = enterpriseQueryQuarters(command, time.Now())
-	require.NoError(t, err)
-	require.Equal(t, begin, end)
-	require.Equal(t, "1947Q1", begin)
 	for _, metric := range []string{"profit", "inventory", "new-orders"} {
 		begin, end := "199112", "199201"
 		if metric == "profit" {
@@ -132,18 +118,6 @@ func TestUSEnterpriseDefaultsAndValidation(t *testing.T) {
 			command.SetOut(&bytes.Buffer{})
 			command.SetErr(&bytes.Buffer{})
 			require.Error(t, command.Execute())
-		}
-		if metric != "profit" {
-			earliest := "199201"
-			if metric == "new-orders" {
-				earliest = "199202"
-			}
-			command := usEnterpriseCommand(metric)
-			require.NoError(t, command.Flags().Set("end", earliest))
-			begin, end, err := queryUSMonths(command, time.Now(), earliest)
-			require.NoError(t, err)
-			require.Equal(t, earliest, begin)
-			require.Equal(t, begin, end)
 		}
 	}
 	root := NewMacroCLI()

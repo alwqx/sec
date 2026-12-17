@@ -1,58 +1,25 @@
 package macro
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 
-	"github.com/alwqx/sec/provider/macrodata"
+	"github.com/alwqx/sec/macroservice"
 	"github.com/alwqx/sec/provider/pbc"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
 
 func newMoneySupplyCLI() *cobra.Command {
-	command := &cobra.Command{Use: "money", Aliases: []string{"money-supply"}, Short: "M1、M2 余额及同比", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		begin, end, err := queryMonths(cmd)
-		if err != nil {
-			return err
-		}
-		req := pbc.MoneySupplyRequest{Begin: begin, End: end}
-		if err := req.Validate(); err != nil {
-			return err
-		}
-		cacheDir := ""
-		noCache, _ := cmd.Flags().GetBool("no-cache")
-		if !noCache {
-			cacheDir, err = utils.SecDir("cache", "pbc")
-			if err != nil {
-				return err
-			}
-		}
-		client := pbc.NewClient(cacheDir)
-		client.Refresh, _ = cmd.Flags().GetBool("refresh")
-		items, err := client.MoneySupply(cmd.Context(), req)
-		if err != nil {
-			return err
-		}
-		standard, _ := cmd.Flags().GetBool("standard-json")
-		if standard {
-			dataset, err := macrodata.CNMoney(items, begin, end)
-			return writeDataset(cmd, dataset, err)
-		}
-		asJSON, _ := cmd.Flags().GetBool("json")
-		if asJSON {
-			encoder := json.NewEncoder(cmd.OutOrStdout())
-			encoder.SetIndent("", "  ")
-			return encoder.Encode(items)
-		}
-		return printMoneySupply(cmd.OutOrStdout(), items)
-	}}
-	addQueryFlags(command)
-	addStandardJSONFlag(command, "按统一宏观序列格式输出JSON，包含统计口径、来源和缺失状态")
-	return command
+	return newIndicatorCLI(indicatorCommand[[]pbc.MoneySupplyObservation]{
+		use: "money", aliases: []string{"money-supply"}, short: "M1、M2 余额及同比",
+		standardUsage: "按统一宏观序列格式输出JSON，包含统计口径、来源和缺失状态",
+		fetch: func(cmd *cobra.Command, common macroservice.Common) (*macroservice.Result[[]pbc.MoneySupplyObservation], error) {
+			return macroservice.CNMoney(cmd.Context(), common)
+		},
+		print: printTo(printMoneySupply),
+	})
 }
 
 func printMoneySupply(out io.Writer, items []pbc.MoneySupplyObservation) error {
