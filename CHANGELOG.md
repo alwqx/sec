@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.20
+
+1. Support the Desktop window on Linux (GTK3 + WebKitGTK), built from source: `desktop/main.go` now also compiles on Linux with the `webkitgtk` build tag (untagged Linux builds and CI keep the `main_other.go` stub, so no GTK is needed there), `desktop/platform_linux.go` exits with a hint to use `sec web` when there is no X11/Wayland session, and external links, Release links and the download folder open through `xdg-open`. Add `desktop/build-linux.sh`, which checks the GTK/WebKitGTK dev packages, maps webview_go's hard-coded `webkit2gtk-4.0` to `webkit2gtk-4.1` through a temporary pkg-config file on distros that only ship 4.1 (Ubuntu 24.04, Debian 13), and injects version and telemetry ldflags like the other platforms; add the `Desktop Linux` workflow and a Linux window build step in `scripts/ci-local.sh` when the dev packages are installed. Linux installers and auto-update are not included yet.
+
 ### v0.4.19
 
 1. Add `internal/memcache`, a bounded in-process cache (TTL, max entries evicting the oldest write, and per-key request coalescing where a cancelled caller does not fail the others and errors are not cached), and use it for the Desktop/`sec web` financial charts, filings and risk-factor caches and `edgar.FactsCache`, so expired entries are dropped, entry counts are capped and concurrent requests for the same key hit the upstream once. API responses are unchanged.

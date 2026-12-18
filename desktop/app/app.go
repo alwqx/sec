@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"runtime"
 	"time"
 
@@ -73,15 +72,7 @@ func OpenRelease(raw string) error { return openRelease(raw) }
 
 // OpenBrowser 用系统默认浏览器打开 url，供 sec web 启动后自动打开页面。
 func OpenBrowser(url string) error {
-	var command *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		command = exec.Command("open", url)
-	case "windows":
-		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	default:
-		command = exec.Command("xdg-open", url)
-	}
+	command := systemOpenCommand(runtime.GOOS, url)
 	if err := command.Start(); err != nil {
 		return errors.New("打开浏览器失败，请手动访问 " + url)
 	}

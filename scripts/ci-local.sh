@@ -4,7 +4,7 @@
 #   scripts/ci-local.sh          # gofmt、go vet、go test、前端构建和测试
 #   scripts/ci-local.sh --vuln   # 另外跑 govulncheck，需要联网
 #
-# 在 macOS 上还会用 cgo 编译 Desktop 的 webview 入口，对应 CI 里的 macOS 编译。
+# 在 macOS 上还会用 cgo 编译 Desktop 的 webview 入口，对应 CI 里的 macOS 编译；Linux 装有 GTK3／WebKitGTK 开发包时同样编译 Linux 窗口版。
 # 前端依赖缺失或 package-lock.json 更新过时才执行 npm ci；npm 缓存有问题时可设置 npm_config_cache 换一个缓存目录。
 # 任一步失败即退出 1。
 set -euo pipefail
@@ -56,6 +56,12 @@ if [ "$(uname -s)" = Darwin ]; then
 	step "Desktop macOS 编译（cgo + webview）"
 	bin=$(mktemp -d)/sec-desktop
 	CGO_ENABLED=1 go build -o "$bin" ./desktop
+	rm -f "$bin"
+elif [ "$(uname -s)" = Linux ] && pkg-config --exists gtk+-3.0 2>/dev/null &&
+	{ pkg-config --exists webkit2gtk-4.1 || pkg-config --exists webkit2gtk-4.0; }; then
+	step "Desktop Linux 编译（cgo + WebKitGTK）"
+	bin=$(mktemp -d)/sec-desktop
+	bash desktop/build-linux.sh "$bin"
 	rm -f "$bin"
 fi
 
