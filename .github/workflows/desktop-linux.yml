@@ -1,0 +1,60 @@
+name: Desktop Linux
+permissions:
+  contents: read
+# Linux 窗口版要带 webkitgtk 构建标签，并装好 GTK3／WebKitGTK 开发包才能编译，Sec CI 的 go vet/test ./... 不覆盖。
+# 只在 webview 入口、Linux 平台文件、构建脚本或 cgo 依赖（go.mod）变化时运行；每周跑一次，及时发现 runner 镜像或依赖的变化；也可以手动触发。
+on:
+  push:
+    paths:
+      - desktop/main.go
+      - desktop/main_other.go
+      - desktop/platform_linux.go
+      - desktop/build-linux.sh
+      - go.mod
+      - go.sum
+      - .github/workflows/desktop-linux.yml
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+jobs:
+  desktop-linux:
+    name: Desktop Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v6
+
+      - name: Set up Go Env
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # ubuntu-24.04 只提供 webkit2gtk-4.1，build-linux.sh 会把 webview_go 需要的 4.0 指向它。
+      - name: Install GTK3 and WebKitGTK
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      # 带 webview（cgo）编译桌面二进制，前端用仓库里的占位 dist，发布时才构建真实前端。
+      - name: Build
+        run: bash desktop/build-linux.sh sec-desktop
+
+      - name: Vet
+        run: |
+          set -euo pipefail
+          shim="$(mktemp -d)"
+          printf 'Name: webkit2gtk-4.0\nDescription: shim\nVersion: 4.1\nRequires: webkit2gtk-4.1\n' > "$shim/webkit2gtk-4.0.pc"
+          PKG_CONFIG_PATH="$shim" go vet -tags webkitgtk ./desktop
+
+      - name: Test
+        run: go test -v ./desktop
+
+      # 没有图形会话时应给出提示并退出，而不是崩溃。
+      - name: Smoke test without display
+        run: |
+          set +e
+          env -u DISPLAY -u WAYLAND_DISPLAY ./sec-desktop 2> stderr.txt
+          code=$?
+          set -e
+          cat stderr.txt
+          test "$code" -eq 1
+          grep -q "图形桌面会话" stderr.txt

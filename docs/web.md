@@ -1,6 +1,6 @@
 # sec web
 
-`sec web` 在本机起一个 HTTP 服务，用浏览器打开和 Desktop 一样的研究工作台：页面、菜单、接口和本地数据（自选、工作台偏好、AI 模型配置、下载目录）都和 Desktop 共用。适合 Linux（Desktop 只支持 macOS 和 Windows），或者不想安装 Desktop 的时候。
+`sec web` 在本机起一个 HTTP 服务，用浏览器打开和 Desktop 一样的研究工作台：页面、菜单、接口和本地数据（自选、工作台偏好、AI 模型配置、下载目录）都和 Desktop 共用。适合没有 Desktop 安装包的 Linux（Desktop 在 Linux 上需自行编译，见 [Desktop 文档](desktop.md#linux)）、无图形界面的服务器，或者不想安装 Desktop 的时候。
 
 ```shell
 sec web                 # 监听 127.0.0.1:8686 并打开默认浏览器

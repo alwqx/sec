@@ -31,7 +31,7 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   # desktop 包除 webview 入口 main.go 外都在 Linux 上编译，Go 部分由上面的 go vet/test ./... 覆盖；
-  # 这里只构建和测试前端。webview 入口的 macOS 编译见 desktop-macos.yml，不阻塞 PR。
+  # 这里只构建和测试前端。webview 入口的 macOS／Linux 编译见 desktop-macos.yml、desktop-linux.yml，不阻塞 PR。
   desktop-ui:
     name: Desktop UI
     runs-on: ubuntu-24.04

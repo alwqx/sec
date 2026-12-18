@@ -10,7 +10,7 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 
 | 层       | 实现                                                                                                                                                                |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 桌面外壳 | Go 二进制，内嵌系统 WebView（macOS `WKWebView` / Windows `WebView2`），基于 vendored 的 `webview/webview_go`（CGO 胶水），构建标签 `//go:build windows \|\| darwin` |
+| 桌面外壳 | Go 二进制，内嵌系统 WebView（macOS `WKWebView` / Windows `WebView2` / Linux `WebKitGTK`），基于 vendored 的 `webview/webview_go`（CGO 胶水），构建标签 `//go:build windows \|\| darwin \|\| (linux && webkitgtk)` |
 | 后端     | 同一进程内起本地 HTTP server（`127.0.0.1`，生产随机端口 / dev 固定 `3001`），暴露 REST JSON API                                                                     |
 | 前端     | React + TypeScript + Vite + Tailwind + TanStack，构建产物 `//go:embed` 打进二进制；dev 模式从 Vite dev server（5173）热加载                                         |
 | 通信     | 前端 `fetch` 调本地 API；server 校验 cookie token 防止本机其他程序访问                                                                                              |
@@ -25,7 +25,7 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 - **后端**：本地 HTTP JSON API，直接复用 `provider/` 层（其函数已返回类型化 struct，天然可 JSON 序列化，无需复用 `cmd/` 里面向终端的 table 渲染）。
 - **前端**：React + TypeScript + Vite；MVP 用手写 CSS，不引入 Tailwind，降低构建复杂度。
 - **持久化**：工作台首版采用 JSON 原子替换，两端自选共用 `~/.sec/watchlist.json`，桌面偏好保存在 `~/.sec/desktop/workspace.json`；后续需要多组合与历史查询时再迁移 SQLite。
-- **平台**：macOS（Apple Silicon）与 Windows（amd64）。Linux 只用于 CI 测试 HTTP 接口，不提供窗口。
+- **平台**：macOS（Apple Silicon）与 Windows（amd64）提供安装包；Linux（GTK3 + WebKitGTK）支持从源码编译窗口版（见「Linux」），暂不发布安装包。不带 `webkitgtk` 构建标签时 Linux 只编译占位入口，CI 照常测试 HTTP 接口。
 
 ## 财报导出与年度报告
 
@@ -71,11 +71,12 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 ```
 desktop/
   doc.go          # package main 文档；无构建标签
-  main.go         # 入口：监听端口 → app.New 启动 server → 创建 WebView → Run（windows||darwin）
-  main_other.go   # 非 Windows/macOS 占位入口，保证 Linux CI 下 go test ./... 覆盖 desktop 包
-  platform_windows.go / platform_darwin.go  # 启动前检查 WebView 运行时（Windows 检查 WebView2，macOS 直接通过）
+  main.go         # 入口：监听端口 → app.New 启动 server → 创建 WebView → Run（windows||darwin||(linux&&webkitgtk)）
+  main_other.go   # 其余情况的占位入口（含不带 webkitgtk 标签的 Linux），保证 Linux CI 下 go test ./... 覆盖 desktop 包
+  platform_windows.go / platform_darwin.go / platform_linux.go  # 启动前检查 WebView 运行时（Windows 检查 WebView2，macOS 直接通过，Linux 检查图形会话）
   webview2.go     # WebView2 运行时版本判断（无构建标签，Linux CI 可测）
   build-windows.sh  # 生成 Windows 图标、版本信息与清单资源并编译 sec-desktop.exe
+  build-linux.sh    # 检查 GTK3/WebKitGTK 开发包，带 webkitgtk 标签编译 Linux 窗口版
   winres/winres.json  # Windows 资源定义（go-winres）
   app/            # 工作台后端（package app，无构建标签）：HTTP API + SPA 静态服务 + token 鉴权 + CORS，Desktop 与 sec web 共用
     app.go        # 对外入口：New、Handler、OpenDisclosure 等
@@ -398,6 +399,10 @@ open /tmp/sec.app
 # Windows：带图标、版本信息和清单编译（Git Bash，在仓库根目录执行；需要 MinGW-w64 gcc）
 bash desktop/build-windows.sh sec-desktop.exe 0.3.14
 ./sec-desktop.exe
+
+# Linux：编译窗口版（需要 GTK3 与 WebKitGTK 开发包，见下文）
+bash desktop/build-linux.sh sec-desktop
+./sec-desktop
 ```
 
 Windows 版的资源由 `desktop/build-windows.sh` 调用 [go-winres](https://github.com/tc-hib/go-winres)（v0.3.3）按 `desktop/winres/winres.json` 生成 `desktop/rsrc_windows_amd64.syso`，`go build` 自动链接，构建后删除、不入库：
@@ -414,6 +419,30 @@ webview_go 创建窗口时总会先按名字 `LoadLibraryW("WebView2Loader.dll")
 webview_go 把 WebView2 的用户数据放在 `%APPDATA%\sec-desktop.exe\`（按可执行文件名命名）；`~/.sec/` 下的配置、自选与缓存与 macOS 相同，Windows 上即 `%USERPROFILE%\.sec\`。
 
 应用图标纯矢量源稿为 `desktop/assets/sec-logo.svg`（方案 A · 棱镜双梁 S），衍生生成 `desktop/assets/sec-logo.png`（1024×1024 RGBA，供 Windows `go-winres` 生成 `.ico`）与 macOS 多尺寸图标 `desktop/assets/sec.icns`（16–1024 像素，含 Retina），生成说明见 `desktop/assets/sec-logo.md`。打包脚本将 `sec.icns` 放入 `Contents/Resources/`，由 `Info.plist` 的 `CFBundleIconFile` 引用，供 Finder、Dock 和应用切换器显示。直接运行 `go run ./desktop` 或裸二进制不会使用 bundle 图标；本地查看图标请启动打包后的 `.app`。
+
+### Linux
+
+Linux 窗口用 GTK3 + WebKitGTK 渲染，需要 cgo 和系统开发包，所以 `main.go` 只在带 `webkitgtk` 构建标签时编译；不带标签（包括 Sec CI 的 `go vet/test ./...`）仍编译 `main_other.go` 占位入口，不需要安装 GTK。用 `desktop/build-linux.sh` 编译，脚本检查依赖、带标签构建，并和其他平台一样按 `SEC_VERSION` 等环境变量注入版本与统计端点：
+
+```bash
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+# Fedora
+sudo dnf install gcc-c++ pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel
+# Arch
+sudo pacman -S base-devel gtk3 webkit2gtk-4.1
+
+cd desktop/ui && npm ci && npm run build && cd ../..
+bash desktop/build-linux.sh sec-desktop
+```
+
+webview_go 的 cgo 指令固定查找 `webkit2gtk-4.0`，而 Ubuntu 24.04、Debian 13 等新发行版只提供 `webkit2gtk-4.1`（API 相同，只是改链 libsoup3）。系统没有 4.0 而有 4.1 时，脚本生成临时 `webkit2gtk-4.0.pc`（`Requires: webkit2gtk-4.1`）加到 `PKG_CONFIG_PATH`，构建出的程序链接 4.1；两者都有时用 4.0。
+
+- 运行需要图形会话（X11 或 Wayland）。没有 `DISPLAY` 和 `WAYLAND_DISPLAY` 时 `ensureWebViewRuntime` 提示改用 `sec web` 并退出，避免 GTK 初始化失败后崩溃；服务器等无图形环境直接用 `sec web`。
+- 原文、Release 链接和下载目录用 `xdg-open` 交给系统默认浏览器与文件管理器。
+- `~/.sec/` 下的配置、自选与缓存与 macOS 相同。
+- 暂不发布 Linux 安装包，「检查更新」找不到 Linux 安装包时提示前往 Release 页面，不提供自动更新；重新编译即可升级。
+- `Desktop Linux` 工作流（`.github/workflows/desktop-linux.yml`）在 webview 入口、`platform_linux.go`、`build-linux.sh`、`go.mod`／`go.sum` 变化时、每周以及手动触发时，在 `ubuntu-24.04` 上安装 `libgtk-3-dev`、`libwebkit2gtk-4.1-dev`，执行带标签的 cgo 编译、`go vet`、`go test`，并确认无图形会话时按预期提示退出。`scripts/ci-local.sh` 在装有这些开发包的 Linux 上也会编译窗口版。
 
 ### 发布（macOS）
 
@@ -440,7 +469,7 @@ spctl --assess --type execute --verbose=4 /Applications/sec.app
 
 ## 已知问题与风险
 
-- **CGO 依赖**：webview_go 需要 CGO + macOS Xcode Command Line Tools（链接 WebKit）；Windows 需 MinGW-w64 编译，运行时需 WebView2 Runtime（启动前检查，缺失时提示安装）。
+- **CGO 依赖**：webview_go 需要 CGO + macOS Xcode Command Line Tools（链接 WebKit）；Windows 需 MinGW-w64 编译，运行时需 WebView2 Runtime（启动前检查，缺失时提示安装）；Linux 需 GTK3 与 WebKitGTK（4.1 或 4.0）开发包，运行时需对应系统库与图形会话。
 - **Windows 安装包未签名**：zip 中的 `sec-desktop.exe` 没有 Authenticode 签名，SmartScreen 可能拦截；正式分发需代码签名证书。
 - **Go proxy**：本机 `GOPROXY` 指向 `http://goproxy.bilibili.co` 已失效，拉取新依赖需改用 `https://proxy.golang.org,direct` 或 `https://goproxy.cn,direct`。
 - **webview_go 上游**：维护不活跃；当前用 upstream module，若 macOS 新版本出现兼容问题，改 vendor Ollama 的 fork。
@@ -453,4 +482,4 @@ spctl --assess --type execute --verbose=4 /Applications/sec.app
 
 - **Phase 1（已完成）**：MVP —— 搜索 + 实时行情，跑通「WebView + 本地 API + 内嵌前端」全链路。
 - **Phase 2（进行中）**：研究工作台、公司信息/分红、财报、IPO 上市信息、公告、自选股与偏好持久化已接入；后续补充申购排期、多组合与 SQLite 迁移等。
-- **Phase 3**：系统托盘、自动更新、Windows 安装程序与代码签名、Intel/通用二进制。macOS `.app`/`.dmg` 打包、Windows `.exe`（zip）打包与 release CI 已完成。
+- **Phase 3**：系统托盘、自动更新、Windows 安装程序与代码签名、Intel/通用二进制、Linux 安装包（AppImage／deb）与自动更新。macOS `.app`/`.dmg` 打包、Windows `.exe`（zip）打包与 release CI 已完成。

@@ -1,4 +1,4 @@
-//go:build windows || darwin
+//go:build windows || darwin || (linux && webkitgtk)
 
 package main
 
@@ -32,7 +32,7 @@ func main() {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
-	// Windows 缺少 WebView2 运行时时 webview 只会打开空白窗口，先检查并提示安装。
+	// Windows 缺少 WebView2 运行时时 webview 只会打开空白窗口，先检查并提示安装；Linux 没有图形会话时直接提示退出。
 	if !ensureWebViewRuntime() {
 		os.Exit(1)
 	}
