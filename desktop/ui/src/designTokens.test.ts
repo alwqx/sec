@@ -54,6 +54,9 @@ test('index.css 主题定义块之外及 React 组件内无硬编码十六进制
   const componentsDir = new URL('./components/', import.meta.url)
   const tsxFiles = [
     new URL('./App.tsx', import.meta.url),
+    // 图表导出直接在 Canvas 上绘制，颜色同样只能取 CSS Token。
+    new URL('./chartExport.ts', import.meta.url),
+    new URL('./chartShare.ts', import.meta.url),
     ...readdirSync(componentsDir)
       .filter(name => name.endsWith('.tsx'))
       .map(name => new URL(`./components/${name}`, import.meta.url)),

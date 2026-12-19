@@ -79,3 +79,49 @@ func openRelease(raw string) error {
 	go func() { _ = command.Wait() }()
 	return nil
 }
+
+// shareQueryKeys 是 X 发帖页允许携带的查询参数。
+var shareQueryKeys = map[string]bool{"text": true, "hashtags": true}
+
+// validateShareURL 只接受 https://x.com/intent/post，并用白名单参数重新编码出干净的 URL。
+func validateShareURL(raw string) (string, error) {
+	invalid := errors.New("仅支持打开 X 发帖页面")
+	if len(raw) > 2048 {
+		return "", invalid
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Host != "x.com" || u.Path != "/intent/post" || u.Fragment != "" || u.Opaque != "" {
+		return "", invalid
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(query) == 0 {
+		return "", invalid
+	}
+	clean := url.Values{}
+	for key, values := range query {
+		if !shareQueryKeys[key] || len(values) != 1 {
+			return "", invalid
+		}
+		clean.Set(key, values[0])
+	}
+	return (&url.URL{Scheme: "https", Host: "x.com", Path: "/intent/post", RawQuery: clean.Encode()}).String(), nil
+}
+
+// openShare 由用户在分享弹层点击后调用，交给已登录 X 的系统浏览器。
+func openShare(raw string) error {
+	clean, err := validateShareURL(raw)
+	if err != nil {
+		return err
+	}
+	var command *exec.Cmd
+	if runtime.GOOS == "darwin" {
+		command = exec.Command("open", clean)
+	} else {
+		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", clean)
+	}
+	if err := command.Start(); err != nil {
+		return errors.New("打开 X 失败，请在浏览器中访问 x.com 发帖")
+	}
+	go func() { _ = command.Wait() }()
+	return nil
+}

@@ -83,6 +83,7 @@ func (s *desktopServer) Handler() http.Handler {
 	mux.Handle("GET /api/v1/ipo", s.withAuth(http.HandlerFunc(s.handleIPO)))
 	mux.Handle("GET /api/v1/announcements", s.withAuth(http.HandlerFunc(s.handleAnnouncements)))
 	mux.Handle("POST /api/v1/financials/export", s.withAuth(http.HandlerFunc(s.handleFinancialExport)))
+	mux.Handle("POST /api/v1/financials/charts/download", s.withAuth(http.HandlerFunc(s.handleChartDownload)))
 	mux.Handle("GET /api/v1/annual-reports", s.withAuth(http.HandlerFunc(s.handleAnnualReports)))
 	mux.Handle("GET /api/v1/annual-reports/plan", s.withAuth(s.withCORS(http.HandlerFunc(s.handleAnnualReportPlan))))
 	mux.Handle("POST /api/v1/annual-reports/download", s.withAuth(http.HandlerFunc(s.handleAnnualDownload)))

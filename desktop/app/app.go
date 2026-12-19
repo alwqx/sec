@@ -68,6 +68,9 @@ func (s *Server) OpenDownloadFolder() error {
 // OpenDisclosure 校验后用系统浏览器打开巨潮资讯或 SEC EDGAR 原文。
 func OpenDisclosure(raw string) error { return openDisclosure(raw) }
 
+// OpenShare 校验后用系统浏览器打开 X 发帖页（x.com/intent/post），文案已预填。
+func OpenShare(raw string) error { return openShare(raw) }
+
 // OpenRelease 校验后用系统浏览器打开官方 Release 页面或安装包。
 func OpenRelease(raw string) error { return openRelease(raw) }
 

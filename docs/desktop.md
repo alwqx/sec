@@ -39,6 +39,8 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 
 每一步都和报表里的合计科目对齐：没有单列或占收入不到 0.5% 的科目合成“其他”，营业外收支、所得税和少数股东损益再小也单列。公司类型按东方财富行业判断。保险公司的保险服务费用等主要支出上游没有拆分，合在“其他营业支出”里。F10 接口短时间请求过多会断开连接，后端限制并发并重试一次，任一张报表失败都整体报错。
 
+「利润构成」「从收入到归母净利润」「现金变动」和「趋势」区块的标题栏有「下载」「分享」按钮（A 股和美股都有）。前端在屏幕外按固定宽度重新渲染图表（单期图 1040px，趋势总览每张子图 600px 两列排列），把计算后的样式写进 SVG，再用 Canvas 按 @2x 合成 PNG 图卡：页眉是证券简称、代码、图表标题和报告期，页脚是 SEC 标识、`github.com/alwqx/sec`、数据来源和免责声明；颜色取当前主题，不随窗口宽度和悬停状态变化。下载由 `POST /api/v1/financials/charts/download` 保存到下载目录，文件名由后端按代码、图表和报告期生成，如 `SH600519_利润构成_2025.png`、`AAPL_趋势总览_2017-2026.png`。分享先弹出预览，可编辑按规则生成的文案（按 X 的规则中文计 2、英文计 1，上限 280）；点击「复制图片并打开 X 发帖」时把图片写入剪贴板，并在系统浏览器打开预填文案的 `x.com/intent/post`（Desktop 经 `secOpenShare` 绑定，只接受这个地址和 `text`、`hashtags` 参数），在发帖框粘贴图片即可。当前环境不能写图片剪贴板时，图片改存到下载目录（Desktop 同时打开下载目录），拖入发帖框即可。
+
 财务报表可按当前报表类型和报告期重新查询，导出 CSV 或 JSON，最多 50 期，保留全部原始字段和数值单位（不按页面的亿元缩放）。CSV 使用 UTF-8 BOM，JSON 包含证券信息、报告日期及原始字段。
 
 定期报告支持年报、半年报、一季报和三季报，按报告年度查询，例如 2025 年度报告通常在 2026 年披露；年报支持 1990 年至上一年度、其余类型支持至本年度的起止年份筛选、分页查询及 PDF 原文下载；起止相同可查单年度。支持单份下载、本页全选与多选顺序下载，展示当前文件、总份数、成功／失败数量与失败原因。翻页清空选择，下载期间禁止翻页和刷新；重新查询或离开栏目取消未完成任务，已保存文件保留，排除摘要、英文、更正与修订版本。文件保存至设置中配置的下载目录（默认 `~/Downloads`，支持绝对路径或 `~/` 开头），成功后显示完整路径，可打开下载目录。同名文件自动追加编号，下载失败或取消清理临时文件。PDF 仅允许巨潮资讯 HTTPS 原文地址，最大 128 MB。
@@ -336,6 +338,7 @@ macOS 与 Windows 的 Desktop 窗口在检查到新版本且有匹配安装包�
 | GET | `/api/v1/company?code=SH600036` | 公司资料 |
 | GET | `/api/v1/dividends?code=SH600036` | 分红记录，按每 10 股展示税前派息/送转 |
 | POST | `/api/v1/financials/export` | JSON 参数 code/report/period/format，format 为 csv/json；返回本地文件路径及大小 |
+| POST | `/api/v1/financials/charts/download` | 查询参数 code（A 股或美股）、chart（sankey/income_waterfall/cash_waterfall/trends）、period；请求体是 `image/png` 原始字节（最大 8 MB，宽高不超过 8192）；返回本地文件路径及大小 |
 | GET | `/api/v1/annual-reports?code=SH600036&start_year=2022&end_year=2025&page=1` | 按报告年度范围查询正文，兼容 year 单年度参数；范围参数必须成对提供，type 为 annual（默认）/halfyear/q1/q3 |
 | POST | `/api/v1/annual-reports/download` | JSON 参数 code/year（字符串）/url/type（默认 annual）；下载定期报告 PDF 并返回本地文件路径及大小 |
 | GET | `/api/v1/financials/charts?code=SH600036&freq=annual` | 财报图表数据；freq 为 annual（最近 10 个年度）或 quarter（最近 12 个单季） |

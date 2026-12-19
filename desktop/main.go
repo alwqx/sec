@@ -87,6 +87,9 @@ func main() {
 	if err := w.Bind("secOpenDownloadFolder", backend.OpenDownloadFolder); err != nil {
 		slog.Error("绑定下载目录入口失败", "error", err)
 	}
+	if err := w.Bind("secOpenShare", app.OpenShare); err != nil {
+		slog.Error("绑定分享入口失败", "error", err)
+	}
 	if err := w.Bind("secOpenRelease", app.OpenRelease); err != nil {
 		slog.Error("绑定 Release 入口失败", "error", err)
 	}

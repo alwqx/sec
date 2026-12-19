@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { financialCharts, usFinancialCharts } from '../api'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react'
+import { Download, Share2 } from 'lucide-react'
+import { downloadChartImage, financialCharts, usFinancialCharts } from '../api'
 import { useResource } from '../hooks/useResource'
 import { buildSankey, chartsFor, niceTicks, sankeySteps, waterfallRows } from '../financialLayout'
-import type { FinancialBridge, FinancialCharts as ChartData, FinancialMetrics, FinancialPeriod } from '../types'
+import type { FinancialBridge, FinancialCharts as ChartData, FinancialMetrics, FinancialPeriod, SavedDownload as SavedFile } from '../types'
 import ResourceState from './ResourceState'
+import SavedDownload from './SavedDownload'
+import ChartShareDialog from './ChartShareDialog'
 import { legacyMark, legacyStandard } from '../accountingStandard'
+import { gridChartWidth, renderChartPoster, singleChartWidth, type PosterMeta } from '../chartExport'
+import { chartPeriodParam, shareDraft, type ChartKind } from '../chartShare'
+import { actionEvent, tracker } from '../telemetry'
 
 const yi = (value: number) => `${(value / 1e8).toLocaleString('zh-CN', { maximumFractionDigits: 2, minimumFractionDigits: 2 })} 亿`
 const pct = (value: number) => `${value.toFixed(1)}%`
@@ -17,20 +23,21 @@ function periodLabel(period: FinancialPeriod, quarterly: boolean, current?: stri
   const date = period.date
   const mark = legacyStandard(period.standard, current) ? legacyMark : ''
   if (period.label) return period.label + mark
-  return mark +  quarterly ? `${date.slice(0, 4)}Q${Math.round(Number(date.slice(5, 7)) / 3)}` : date.slice(0, 4)
+  return mark + (quarterly ? `${date.slice(0, 4)}Q${Math.round(Number(date.slice(5, 7)) / 3)}` : date.slice(0, 4))
 }
 
 // useWidth 用回调 ref 测量宽度：元素晚于组件出现（比如图表先因为没数据返回 null）时也能开始测量。
-function useWidth(fallback: number) {
+// 导出图片时传入 fixed，按固定宽度排版，不再跟随窗口。
+function useWidth(fallback: number, fixed?: number) {
   const [node, setNode] = useState<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(fallback)
   useEffect(() => {
-    if (!node) return
+    if (!node || fixed) return
     const observer = new ResizeObserver(entries => setWidth(Math.max(280, entries[0].contentRect.width)))
     observer.observe(node)
     return () => observer.disconnect()
-  }, [node])
-  return [setNode, width, node] as const
+  }, [node, fixed])
+  return [setNode, fixed ?? width, node] as const
 }
 
 // 悬停提示：数值在前、名称在后，和图例的层级相反。
@@ -48,14 +55,20 @@ function tipAt(event: PointerEvent, box: HTMLElement | null, tip: Omit<Tip, 'x' 
   return { ...tip, x: event.clientX - (bounds?.left ?? 0) + 14, y: event.clientY - (bounds?.top ?? 0) + 14 }
 }
 
-function Sankey({ bridge, base, unit }: { bridge: FinancialBridge; base: number; unit: string }) {
-  const [box, width, boxNode] = useWidth(900)
-  const [tip, setTip] = useState<Tip | null>(null)
-  const [active, setActive] = useState<string | null>(null)
+// sankeyLayout 计算桑基图布局；数据不能画桑基图时返回原因。
+function sankeyLayout(bridge: FinancialBridge) {
   const merged = sankeySteps(bridge)
   const nodeCount = Math.max(...merged.steps.map(step => step.items.length + 2), 4)
-  const height = Math.max(260, nodeCount * 30), top = 36
-  const layout = buildSankey(merged, height)
+  const height = Math.max(260, nodeCount * 30)
+  return { height, layout: buildSankey(merged, height) }
+}
+
+function Sankey({ bridge, base, unit, fixedWidth }: { bridge: FinancialBridge; base: number; unit: string; fixedWidth?: number }) {
+  const [box, width, boxNode] = useWidth(900, fixedWidth)
+  const [tip, setTip] = useState<Tip | null>(null)
+  const [active, setActive] = useState<string | null>(null)
+  const { height, layout } = sankeyLayout(bridge)
+  const top = 36
   if (typeof layout === 'string') return <div className="empty-state">{layout}</div>
   const W = Math.max(width, 640), nodeW = 12, labelSpace = 150
   const x = (col: number) => col * (W - nodeW - labelSpace) / Math.max(1, layout.columns - 1)
@@ -88,8 +101,8 @@ function Sankey({ bridge, base, unit }: { bridge: FinancialBridge; base: number;
   </div>
 }
 
-function Waterfall({ bridge, base, label, unit }: { bridge: FinancialBridge; base: number; label: string; unit: string }) {
-  const [box, width, boxNode] = useWidth(720)
+function Waterfall({ bridge, base, label, unit, fixedWidth }: { bridge: FinancialBridge; base: number; label: string; unit: string; fixedWidth?: number }) {
+  const [box, width, boxNode] = useWidth(720, fixedWidth)
   const [tip, setTip] = useState<Tip | null>(null)
   const rows = waterfallRows(bridge)
   const rowH = 26, labelW = Math.min(190, width * .36), valueW = 92
@@ -127,8 +140,8 @@ function barPath(x: number, y0: number, y1: number, w: number) {
   return `M${x},${y0} V${y1 - r} Q${x},${y1} ${x + r},${y1} H${x + w - r} Q${x + w},${y1} ${x + w},${y1 - r} V${y0} Z`
 }
 
-function PeriodChart({ title, labels, data, kind, format, tick, note }: { title: string; labels: string[]; data: Series[]; kind: 'columns' | 'lines' | 'stack'; format: (value: number) => string; tick: (value: number) => string; note?: string }) {
-  const [box, width] = useWidth(420)
+function PeriodChart({ title, labels, data, kind, format, tick, note, fixedWidth }: { title: string; labels: string[]; data: Series[]; kind: 'columns' | 'lines' | 'stack'; format: (value: number) => string; tick: (value: number) => string; note?: string; fixedWidth?: number }) {
+  const [box, width] = useWidth(420, fixedWidth)
   const [index, setIndex] = useState<number | null>(null)
   const present = data.filter(item => item.values.some(value => value !== null))
   if (!present.length) return null
@@ -196,9 +209,21 @@ function assetSeries(periods: FinancialPeriod[]): Series[] {
   return labels.map(label => ({ label, values: periods.map(period => period.assets?.find(item => item.label === label)?.value ?? null) }))
 }
 
-function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
-  return <section className="financial-chart-section research-card card" aria-label={title}><div className="section-caption"><h3>{title}</h3>{aside && <span>{aside}</span>}</div>{children}</section>
+function Section({ title, aside, actions, children }: { title: string; aside?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return <section className="financial-chart-section research-card card" aria-label={title}><div className="section-caption"><h3>{title}</h3>{(aside || actions) && <span className="chart-section-meta">{aside && <span>{aside}</span>}{actions}</span>}</div>{children}</section>
 }
+
+// ChartActions 是区块标题栏右侧的下载 / 分享按钮。
+function ChartActions({ label, busy, onDownload, onShare }: { label: string; busy: boolean; onDownload: () => void; onShare: () => void }) {
+  return <span className="chart-export-actions">
+    <button className="ghost-button" disabled={busy} onClick={onDownload} aria-label={`下载${label}图片`}><Download size={14} />{busy ? '正在生成…' : '下载'}</button>
+    <button className="ghost-button" disabled={busy} onClick={onShare} aria-label={`分享${label}到 X`}><Share2 size={14} />分享</button>
+  </span>
+}
+
+interface ExportState { chart: ChartKind; status: 'busy' | 'error' | 'saved'; error?: string; saved?: SavedFile }
+
+interface ExportSpec { title: string; meta: PosterMeta; charts: ReactElement[]; layout: 'single' | 'grid'; period: string; draft: string }
 
 const typeNotes: Record<ChartData['company_type'], string> = {
   general: '毛利 = 营业总收入 − 营业成本；营业总成本里没有单列的科目（如利息支出）合并为“其他营业成本”。',
@@ -208,9 +233,20 @@ const typeNotes: Record<ChartData['company_type'], string> = {
 }
 
 // FinancialCharts 是财报的图表分析，A 股和美股（代码以 $ 开头，数据来自 SEC XBRL）共用。
-export default function FinancialCharts({ code }: { code: string }) {
+export default function FinancialCharts({ code, name: securityName }: { code: string; name?: string }) {
   const [freq, setFreq] = useState<'annual' | 'quarter'>('annual')
   const [date, setDate] = useState('')
+  const [exportState, setExportState] = useState<ExportState | null>(null)
+  const [sharing, setSharing] = useState<(ExportSpec & { chart: ChartKind; image: Promise<Blob> }) | null>(null)
+  const controller = useRef<AbortController | null>(null)
+  // 切换证券、频率或报告期时清掉上一次的导出结果，并取消未完成的保存。
+  useEffect(() => {
+    controller.current?.abort()
+    setExportState(null)
+    setSharing(null)
+  }, [code, freq, date])
+  useEffect(() => () => controller.current?.abort(), [])
+  const closeShare = useCallback(() => setSharing(null), [])
   const load = useCallback((signal: AbortSignal) => (code.startsWith('$') ? usFinancialCharts : financialCharts)(code, freq, signal), [code, freq])
   const resource = useResource(load)
   // 刷新时保留上一次的图，避免页面跳动；但不能在“单季”按钮下面显示年度数据。
@@ -230,6 +266,66 @@ export default function FinancialCharts({ code }: { code: string }) {
   const sec = data.source === 'sec'
   const unit = data.currency_name || '元'
   const name = periodLabel(period, data.quarterly, current)
+  // trendCharts 是趋势区块的子图；导出趋势总览时传入固定宽度重新渲染同一组图。
+  const trendCharts = (fixedWidth?: number) => [
+    <PeriodChart key="revenue" fixedWidth={fixedWidth} title={`收入与利润（亿${unit}）`} labels={labels} kind="columns" format={yi} tick={value => (value / 1e8).toFixed(0)} data={metricSeries(periods, [['revenue', general && !sec ? '营业总收入' : '营业收入'], ['parent_net_profit', '归母净利润'], ['deduct_net_profit', '扣非归母净利润']])} />,
+    <PeriodChart key="margin" fixedWidth={fixedWidth} title="利润率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, general ? [['gross_margin', '毛利率'], ['net_margin', '净利率']] : [['net_margin', '净利率']])} note={sec ? '毛利率 = 毛利 ÷ 营业收入；净利率 = 归母净利润 ÷ 营业收入。' : general ? '毛利率按营业收入计算；净利率 = 净利润 ÷ 营业总收入。' : '净利率 = 净利润 ÷ 营业收入。'} />,
+    sec
+      ? <PeriodChart key="expense" fixedWidth={fixedWidth} title="费用率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['sga_ratio', '销售及管理费用率'], ['research_ratio', '研发费用率']])} note="各项费用 ÷ 营业收入；SEC 报表把销售和管理费用合并列报，分开列报的公司这一项为空。" />
+      : general
+      ? <PeriodChart key="expense" fixedWidth={fixedWidth} title="费用率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['sale_ratio', '销售费用率'], ['manage_ratio', '管理费用率'], ['research_ratio', '研发费用率'], ['finance_ratio', '财务费用率']])} note="各项费用 ÷ 营业总收入；财务费用为负表示利息收入大于利息支出。" />
+      : <PeriodChart key="expense" fixedWidth={fixedWidth} title="成本收入比" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['cost_income_ratio', '成本收入比']])} note="业务及管理费 ÷ 营业收入。" />,
+    <PeriodChart key="debt" fixedWidth={fixedWidth} title="资产负债率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['debt_ratio', '资产负债率']])} note={sec ? '没有申报负债合计时用总资产减股东权益合计。' : undefined} />,
+    (general || data.company_type === 'bank') && <PeriodChart key="assets" fixedWidth={fixedWidth} title="资产构成" labels={labels} kind="stack" format={yi} tick={value => `${value}%`} data={assetSeries(periods)} note={sec ? '现金及等价物、其他流动资产和非流动资产占总资产的比例；没有流动资产合计的公司（比如银行）只拆出现金。' : `各项资产占总资产的比例，没有单列的合并为其他资产。${data.company_type === 'bank' ? '2018 年新金融工具准则前，金融投资的科目不同，会计入其他资产。' : ''}`} />,
+    <PeriodChart key="cash" fixedWidth={fixedWidth} title={`现金流（亿${unit}）`} labels={labels} kind="columns" format={yi} tick={value => (value / 1e8).toFixed(0)} data={metricSeries(periods, [['operating_cash', '经营活动'], ['investing_cash', '投资活动'], ['financing_cash', '筹资活动']])} />,
+    <PeriodChart key="cash-profit" fixedWidth={fixedWidth} title="经营现金流 ÷ 净利润" labels={labels} kind="lines" format={times} tick={value => value.toFixed(1)} data={metricSeries(periods, [['cash_to_profit', '经营现金流 ÷ 净利润']])} note={`大于 1 说明利润有现金支撑；净利润小于等于 0 时不计算。${sec ? '美股用归母净利润。' : ''}`} />,
+  ].filter((chart): chart is ReactElement => !!chart)
+
+  // 导出：单期结构图按当前选中的报告期，趋势总览覆盖全部报告期。
+  const periodText = `${name}${data.quarterly ? '' : ' 年报'}`
+  const range = `${labels[0]} – ${labels[labels.length - 1]}`
+  const source = `数据来源：${sec ? 'SEC EDGAR XBRL' : '东方财富 F10'} · 单位：亿${unit} · 仅供参考，不构成投资建议`
+  const sankeyReady = !!period.income && typeof sankeyLayout(period.income).layout !== 'string'
+  const exportSpec = (chart: ChartKind): ExportSpec => {
+    const meta = (title: string, subtitle: string): PosterMeta => ({ name: securityName, code, title, subtitle, source })
+    const draft = shareDraft({ chart, code, name: securityName, period: periodText, range, unit, revenue: period.metrics.revenue, profit: period.metrics.parent_net_profit, netMargin: period.metrics.net_margin, operatingCash: period.metrics.operating_cash })
+    const single = { layout: 'single' as const, period: chartPeriodParam(name), draft }
+    switch (chart) {
+      case 'sankey':
+        return { ...single, title: '利润构成', meta: meta('利润构成', `${periodText} · 收入 ${base ? yi(base) + unit : '—'}`), charts: [<Sankey key="s" bridge={period.income!} base={base} unit={unit} fixedWidth={singleChartWidth} />] }
+      case 'income_waterfall':
+        return { ...single, title: '从收入到归母净利润', meta: meta('从收入到归母净利润', periodText), charts: [<Waterfall key="w" bridge={period.income!} base={base} unit={unit} label="利润瀑布图" fixedWidth={singleChartWidth} />] }
+      case 'cash_waterfall':
+        return { ...single, title: '现金变动', meta: meta('现金变动', periodText), charts: [<Waterfall key="c" bridge={period.cash!} base={0} unit={unit} label="现金瀑布图" fixedWidth={singleChartWidth} />] }
+      case 'trends':
+        return { layout: 'grid', period: chartPeriodParam(labels[0], labels[labels.length - 1]), draft, title: '财务趋势总览', meta: meta('财务趋势总览', `${range}${data.quarterly ? ' 单季' : ' 年报'}`), charts: trendCharts(gridChartWidth) }
+    }
+  }
+  const download = async (chart: ChartKind) => {
+    if (exportState?.status === 'busy') return
+    const spec = exportSpec(chart)
+    controller.current?.abort()
+    const request = new AbortController()
+    controller.current = request
+    setExportState({ chart, status: 'busy' })
+    try {
+      const image = await renderChartPoster(spec.meta, spec.charts, spec.layout)
+      const saved = await downloadChartImage(code, chart, spec.period, image, request.signal)
+      tracker.track(actionEvent('download_chart', 'research'))
+      if (!request.signal.aborted) setExportState({ chart, status: 'saved', saved })
+    } catch (e) {
+      if (!request.signal.aborted) setExportState({ chart, status: 'error', error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  const share = (chart: ChartKind) => {
+    const spec = exportSpec(chart)
+    setExportState(null)
+    setSharing({ ...spec, chart, image: renderChartPoster(spec.meta, spec.charts, spec.layout) })
+  }
+  const actions = (chart: ChartKind, label: string) => <ChartActions label={label} busy={exportState?.chart === chart && exportState.status === 'busy'} onDownload={() => void download(chart)} onShare={() => share(chart)} />
+  const feedback = (chart: ChartKind) => exportState?.chart !== chart ? null
+    : exportState.status === 'error' ? <p className="error" role="alert">{exportState.error}</p>
+    : exportState.saved ? <SavedDownload file={exportState.saved} /> : null
   return <div className={resource.loading ? 'financial-charts is-refreshing' : 'financial-charts'}>
     <div className="section-toolbar">
       {freqToggle}
@@ -239,29 +335,21 @@ export default function FinancialCharts({ code }: { code: string }) {
     <p className="data-note">{data.quarterly ? '单季：利润表和现金流量表是该季度的值，资产负债表是季末值。' : '年度：最近 10 个年报。'}{sec
       ? `数据来自 SEC EDGAR 的 XBRL 财务数据，财年按截止日所在年份标注，金额以${unit}列报；每一步都和报表中的合计科目对齐，没有单列或占收入不到 0.5% 的科目合并为“其他”。SEC 数据只有归母净利润，税后到归母净利润之间的少数股东损益、终止经营等合为一项；期初现金是上期末资产负债表的现金，受限现金、汇率变动等差额合为一项。${data.transition ? `${legacyMark} ${data.transition}；切换当年不画现金变动。` : ''}`
       : `数据来自东方财富 F10 财务报表，每一步都和报表中的合计科目对齐，没有单列或占收入不到 0.5% 的科目合并为“其他”。${typeNotes[data.company_type]}`}</p>
-    <Section title="利润构成" aside={`${name} · 收入 ${base ? yi(base) : '—'}`}>
+    <Section title="利润构成" aside={`${name} · 收入 ${base ? yi(base) : '—'}`} actions={sankeyReady && actions('sankey', '利润构成')}>
+      {feedback('sankey')}
       {period.income ? <Sankey key={`${period.date}-s`} bridge={period.income} base={base} unit={unit} /> : <div className="empty-state">这一期缺少利润表合计科目。</div>}
     </Section>
-    <Section title="从收入到归母净利润" aside={name}>
+    <Section title="从收入到归母净利润" aside={name} actions={period.income && actions('income_waterfall', '利润瀑布图')}>
+      {feedback('income_waterfall')}
       {period.income ? <Waterfall key={`${period.date}-w`} bridge={period.income} base={base} unit={unit} label="利润瀑布图，从收入逐项扣减到归母净利润" /> : <div className="empty-state">这一期缺少利润表合计科目。</div>}
     </Section>
-    <Section title="现金变动" aside={name}>
+    <Section title="现金变动" aside={name} actions={period.cash && actions('cash_waterfall', '现金变动图')}>
+      {feedback('cash_waterfall')}
       {period.cash ? <Waterfall key={`${period.date}-c`} bridge={period.cash} base={0} unit={unit} label="现金瀑布图，从期初现金经三类现金流到期末现金" /> : <div className="empty-state">{sec ? '这一期缺少上期末或本期末的现金，或者缺少经营活动现金流。' : '这一期缺少现金流量表的期初或期末现金。'}</div>}
     </Section>
-    <Section title="趋势" aside={`${labels[0]} – ${labels[labels.length - 1]}`}>
-      <div className="period-chart-grid">
-        <PeriodChart title={`收入与利润（亿${unit}）`} labels={labels} kind="columns" format={yi} tick={value => (value / 1e8).toFixed(0)} data={metricSeries(periods, [['revenue', general && !sec ? '营业总收入' : '营业收入'], ['parent_net_profit', '归母净利润'], ['deduct_net_profit', '扣非归母净利润']])} />
-        <PeriodChart title="利润率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, general ? [['gross_margin', '毛利率'], ['net_margin', '净利率']] : [['net_margin', '净利率']])} note={sec ? '毛利率 = 毛利 ÷ 营业收入；净利率 = 归母净利润 ÷ 营业收入。' : general ? '毛利率按营业收入计算；净利率 = 净利润 ÷ 营业总收入。' : '净利率 = 净利润 ÷ 营业收入。'} />
-        {sec
-          ? <PeriodChart title="费用率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['sga_ratio', '销售及管理费用率'], ['research_ratio', '研发费用率']])} note="各项费用 ÷ 营业收入；SEC 报表把销售和管理费用合并列报，分开列报的公司这一项为空。" />
-          : general
-          ? <PeriodChart title="费用率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['sale_ratio', '销售费用率'], ['manage_ratio', '管理费用率'], ['research_ratio', '研发费用率'], ['finance_ratio', '财务费用率']])} note="各项费用 ÷ 营业总收入；财务费用为负表示利息收入大于利息支出。" />
-          : <PeriodChart title="成本收入比" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['cost_income_ratio', '成本收入比']])} note="业务及管理费 ÷ 营业收入。" />}
-        <PeriodChart title="资产负债率" labels={labels} kind="lines" format={pct} tick={value => `${value}%`} data={metricSeries(periods, [['debt_ratio', '资产负债率']])} note={sec ? '没有申报负债合计时用总资产减股东权益合计。' : undefined} />
-        {(general || data.company_type === 'bank') && <PeriodChart title="资产构成" labels={labels} kind="stack" format={yi} tick={value => `${value}%`} data={assetSeries(periods)} note={sec ? '现金及等价物、其他流动资产和非流动资产占总资产的比例；没有流动资产合计的公司（比如银行）只拆出现金。' : `各项资产占总资产的比例，没有单列的合并为其他资产。${data.company_type === 'bank' ? '2018 年新金融工具准则前，金融投资的科目不同，会计入其他资产。' : ''}`} />}
-        <PeriodChart title={`现金流（亿${unit}）`} labels={labels} kind="columns" format={yi} tick={value => (value / 1e8).toFixed(0)} data={metricSeries(periods, [['operating_cash', '经营活动'], ['investing_cash', '投资活动'], ['financing_cash', '筹资活动']])} />
-        <PeriodChart title="经营现金流 ÷ 净利润" labels={labels} kind="lines" format={times} tick={value => value.toFixed(1)} data={metricSeries(periods, [['cash_to_profit', '经营现金流 ÷ 净利润']])} note={`大于 1 说明利润有现金支撑；净利润小于等于 0 时不计算。${sec ? '美股用归母净利润。' : ''}`} />
-      </div>
+    <Section title="趋势" aside={range} actions={actions('trends', '趋势总览')}>
+      {feedback('trends')}
+      <div className="period-chart-grid">{trendCharts()}</div>
       <details className="financial-data-table"><summary>数据表</summary>
         <div className="table-scroll"><table className="data-table"><thead><tr><th>指标</th>{labels.map(label => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{([['revenue', `收入（亿${unit}）`, yi], ['parent_net_profit', `归母净利润（亿${unit}）`, yi], ['deduct_net_profit', `扣非归母净利润（亿${unit}）`, yi], ['gross_margin', '毛利率', pct], ['net_margin', '净利率', pct], ['sale_ratio', '销售费用率', pct], ['manage_ratio', '管理费用率', pct], ['sga_ratio', '销售及管理费用率', pct], ['research_ratio', '研发费用率', pct], ['finance_ratio', '财务费用率', pct], ['cost_income_ratio', '成本收入比', pct], ['debt_ratio', '资产负债率', pct], ['operating_cash', `经营现金流（亿${unit}）`, yi], ['investing_cash', `投资现金流（亿${unit}）`, yi], ['financing_cash', `筹资现金流（亿${unit}）`, yi], ['cash_to_profit', '经营现金流 ÷ 净利润', times]] as [keyof FinancialMetrics, string, (value: number) => string][])
@@ -269,5 +357,8 @@ export default function FinancialCharts({ code }: { code: string }) {
             .map(([key, label, format]) => <tr key={key}><th>{label}</th>{periods.map(period => <td key={period.date}>{period.metrics[key] == null ? '—' : format(period.metrics[key]!)}</td>)}</tr>)}</tbody></table></div>
       </details>
     </Section>
+    {sharing && <ChartShareDialog key={`${sharing.chart}-${period.date}`} title={sharing.title} image={sharing.image} draft={sharing.draft}
+      save={async image => { const saved = await downloadChartImage(code, sharing.chart, sharing.period, image); tracker.track(actionEvent('download_chart', 'research')); return saved }}
+      onShare={() => tracker.track(actionEvent('share_chart', 'research'))} onClose={closeShare} />}
   </div>
 }

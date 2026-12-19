@@ -463,7 +463,7 @@ export default function App() {
                   : hkStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />
                   : hkStock && tab === 'quality' ? <div className="empty-state">质量面板暂只支持沪深北 A 股和美国本土上市美股，港股暂不支持。</div>
                   : fund && tab === 'company' ? <FundOverview code={selected.ex_code} />
-                  : usStock && tab === 'financials' ? <USFinancials code={selected.ex_code} />
+                  : usStock && tab === 'financials' ? <USFinancials code={selected.ex_code} name={selected.name} />
                   : usStock && tab === 'valuation' ? <Valuation code={selected.ex_code} />
                   : usStock && tab === 'quality' ? <Quality code={selected.ex_code} />
                   : usStock && tab === 'dividends' ? <USDividends code={selected.ex_code} />
