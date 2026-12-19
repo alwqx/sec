@@ -128,6 +128,13 @@ export function exportFinancials(code: string, report: string, period: string, f
   })
 }
 
+// downloadChartImage 把前端合成的图表 PNG 保存到下载目录；文件名由后端按代码、图表类型和报告期生成。
+export function downloadChartImage(code: string, chart: string, period: string, image: Blob, signal?: AbortSignal): Promise<SavedDownload> {
+  return request(`/api/v1/financials/charts/download?${new URLSearchParams({ code, chart, period })}`, signal, {
+    method: 'POST', headers: { 'Content-Type': 'image/png' }, body: image,
+  })
+}
+
 export function annualReports(code: string, startYear: number, endYear: number, page: number, type: string, signal?: AbortSignal): Promise<AnnualReportsPage> {
   return request(`/api/v1/annual-reports?${new URLSearchParams({ code, start_year: String(startYear), end_year: String(endYear), page: String(page), type })}`, signal)
 }

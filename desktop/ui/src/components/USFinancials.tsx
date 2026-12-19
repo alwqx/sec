@@ -18,14 +18,14 @@ function unitLabel(unit: string, report: USReport): string {
 }
 
 // USFinancials 是美股的财报栏：财务报表和图表分析两种视图，图表和 A 股共用 FinancialCharts。
-export default function USFinancials({ code }: { code: string }) {
+export default function USFinancials({ code, name }: { code: string; name?: string }) {
   const [view, setView] = useState<'statements' | 'charts'>('statements')
   return <div className="financials-page">
     <div className="segmented financial-views" aria-label="财报内容">
       <button aria-pressed={view === 'statements'} onClick={() => setView('statements')}>财务报表</button>
       <button aria-pressed={view === 'charts'} onClick={() => setView('charts')}>图表分析</button>
     </div>
-    {view === 'statements' ? <USStatements code={code} /> : <FinancialCharts code={code} />}
+    {view === 'statements' ? <USStatements code={code} /> : <FinancialCharts code={code} name={name} />}
   </div>
 }
 

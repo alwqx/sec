@@ -4,6 +4,8 @@
 
 1. Restrict `Desktop macOS` and `Desktop Windows` `push` triggers to branches (`branches: ["**"]`) so tag pushes no longer trigger duplicate runs alongside `release.yml`.
 2. Require concise `CHANGELOG.md` entries in `AGENTS.md` and `CLAUDE.md`.
+3. Add download and share-to-X buttons to the Desktop/`sec web` financial charts (profit Sankey, income and cash waterfalls, and a two-column trends overview) for A-shares and US stocks. Charts are re-rendered at a fixed width and composed into a @2x PNG card with security, period, source and disclaimer in the current theme; downloads go through the new `POST /api/v1/financials/charts/download`, which names files from validated code/chart/period and accepts only real PNGs up to 8 MB. Sharing previews the card, lets the user edit a rule-based post draft counted with X's weighting, copies the image to the clipboard and opens a prefilled `x.com/intent/post` in the system browser (Desktop via the new `secOpenShare` binding), falling back to saving the image when the clipboard is unavailable.
+4. Fix A-share chart period labels showing `2025Q4` instead of `2025` in annual mode, caused by an operator-precedence bug in `periodLabel`.
 
 ### v0.4.19
 

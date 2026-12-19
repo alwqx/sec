@@ -3954,3 +3954,104 @@ button.text-link:hover:not(:disabled) {
   font-size: 12px;
   line-height: 1.7;
 }
+
+/* 财报图表下载与分享 */
+.chart-section-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.chart-export-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.chart-export-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.chart-export-stage {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  pointer-events: none;
+}
+.chart-share-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg-canvas) 72%, transparent);
+}
+.chart-share-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(760px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 16px 20px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
+}
+.chart-share-dialog .section-caption {
+  align-items: center;
+  margin-bottom: 0;
+}
+.chart-share-dialog h3 {
+  margin: 0;
+  color: var(--text-primary);
+}
+.chart-share-preview {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.chart-share-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  object-fit: contain;
+}
+.chart-share-text {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.chart-share-text textarea {
+  resize: vertical;
+  padding: 8px 10px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  line-height: 1.5;
+}
+.chart-share-count {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+.chart-share-count.is-over {
+  color: var(--danger);
+}
+.chart-share-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chart-share-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
