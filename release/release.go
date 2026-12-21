@@ -80,7 +80,7 @@ func ValidateURL(raw string) error {
 	return fmt.Errorf("仅支持 SEC 官方 GitHub Release 链接")
 }
 
-// DesktopAsset 只匹配实际发布的 Desktop 安装包（macOS DMG、Windows ZIP），避免把 CLI 压缩包当作 Desktop 安装包。
+// DesktopAsset 只匹配实际发布的 Desktop 安装包（macOS DMG、Windows ZIP、Linux tar.gz），避免把 CLI 压缩包当作 Desktop 安装包。
 func DesktopAsset(info *Info, goos, arch string) *Asset {
 	want := desktopAssetName(info.TagName, goos, arch)
 	if want == "" {
@@ -103,6 +103,8 @@ func desktopAssetName(tag, goos, arch string) string {
 		return "sec-" + tag + "-desktop-darwin-" + arch + ".dmg"
 	case goos == "windows" && arch == "amd64":
 		return "sec-" + tag + "-desktop-windows-amd64.zip"
+	case goos == "linux" && (arch == "amd64" || arch == "arm64"):
+		return "sec-" + tag + "-desktop-linux-" + arch + ".tar.gz"
 	}
 	return ""
 }

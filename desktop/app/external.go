@@ -27,12 +27,7 @@ func openDisclosure(raw string) error {
 	if err := validateDisclosureURL(raw); err != nil {
 		return err
 	}
-	var command *exec.Cmd
-	if runtime.GOOS == "darwin" {
-		command = exec.Command("open", raw)
-	} else {
-		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", raw)
-	}
+	command := systemOpenCommand(runtime.GOOS, raw)
 	if err := command.Start(); err != nil {
 		return errors.New("打开原文失败，请复制链接到浏览器")
 	}
@@ -49,12 +44,7 @@ func (s *desktopServer) openDownloadFolder() error {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return err
 	}
-	var command *exec.Cmd
-	if runtime.GOOS == "darwin" {
-		command = exec.Command("open", directory)
-	} else {
-		command = exec.Command("explorer", directory)
-	}
+	command := systemOpenFolderCommand(runtime.GOOS, directory)
 	if err := command.Start(); err != nil {
 		return err
 	}
@@ -67,12 +57,7 @@ func openRelease(raw string) error {
 	if err := release.ValidateURL(raw); err != nil {
 		return err
 	}
-	var command *exec.Cmd
-	if runtime.GOOS == "darwin" {
-		command = exec.Command("open", raw)
-	} else {
-		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", raw)
-	}
+	command := systemOpenCommand(runtime.GOOS, raw)
 	if err := command.Start(); err != nil {
 		return errors.New("打开 Release 失败，请在浏览器访问 GitHub SEC 发布页面")
 	}
@@ -113,15 +98,30 @@ func openShare(raw string) error {
 	if err != nil {
 		return err
 	}
-	var command *exec.Cmd
-	if runtime.GOOS == "darwin" {
-		command = exec.Command("open", clean)
-	} else {
-		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", clean)
-	}
+	command := systemOpenCommand(runtime.GOOS, clean)
 	if err := command.Start(); err != nil {
 		return errors.New("打开 X 失败，请在浏览器中访问 x.com 发帖")
 	}
 	go func() { _ = command.Wait() }()
 	return nil
+}
+
+// systemOpenCommand 返回用系统默认程序打开链接的命令：macOS open、Windows rundll32、Linux 等其他平台 xdg-open。
+func systemOpenCommand(goos, target string) *exec.Cmd {
+	switch goos {
+	case "darwin":
+		return exec.Command("open", target)
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+	default:
+		return exec.Command("xdg-open", target)
+	}
+}
+
+// systemOpenFolderCommand 返回用系统文件管理器打开目录的命令；Windows 用 explorer，其余同 systemOpenCommand。
+func systemOpenFolderCommand(goos, directory string) *exec.Cmd {
+	if goos == "windows" {
+		return exec.Command("explorer", directory)
+	}
+	return systemOpenCommand(goos, directory)
 }

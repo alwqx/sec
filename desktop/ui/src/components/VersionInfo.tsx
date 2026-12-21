@@ -65,6 +65,6 @@ export default function VersionInfo() {
       <p>{restartNote(pending, Boolean(window.secRestartForUpdate))}</p>
       {window.secRestartForUpdate && <div className="version-actions"><button className="primary-button" onClick={restart}>立即重启</button></div>}
     </div>}
-    <p className="data-note">{footerNote(web)}</p>
+    <p className="data-note">{footerNote(web, resource.data?.os)}</p>
   </section>
 }

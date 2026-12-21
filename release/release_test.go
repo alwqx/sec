@@ -20,6 +20,8 @@ func TestFetchLatestAndDesktopAsset(t *testing.T) {
 			{Name: "sec-v0.3.20-desktop-darwin-arm64.dmg", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-desktop-darwin-arm64.dmg", Size: 1024},
 			{Name: "sec-v0.3.20-windows-amd64.zip", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-windows-amd64.zip"},
 			{Name: "sec-v0.3.20-desktop-windows-amd64.zip", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-desktop-windows-amd64.zip", Size: 2048},
+			{Name: "sec-v0.3.20-linux-amd64.tar.gz", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-linux-amd64.tar.gz"},
+			{Name: "sec-v0.3.20-desktop-linux-amd64.tar.gz", BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-desktop-linux-amd64.tar.gz", Size: 4096},
 		}})
 	info, err := FetchLatest(context.Background())
 	require.NoError(t, err)
@@ -27,7 +29,20 @@ func TestFetchLatestAndDesktopAsset(t *testing.T) {
 	require.NotNil(t, DesktopAsset(info, "darwin", "arm64"))
 	require.Nil(t, DesktopAsset(info, "darwin", "amd64"))
 	require.Nil(t, DesktopAsset(info, "windows", "arm64"))
-	require.Nil(t, DesktopAsset(info, "linux", "amd64"))
+	linux := DesktopAsset(info, "linux", "amd64")
+	require.NotNil(t, linux)
+	require.Equal(t, "sec-v0.3.20-desktop-linux-amd64.tar.gz", linux.Name, "不能把 CLI 压缩包当作 Desktop 安装包")
+	require.Nil(t, DesktopAsset(info, "linux", "arm64"), "该版本没有 arm64 包")
+	infoWithArm64 := *info
+	infoWithArm64.Assets = append(append([]Asset(nil), info.Assets...), Asset{
+		Name:               "sec-v0.3.20-desktop-linux-arm64.tar.gz",
+		BrowserDownloadURL: "https://github.com/alwqx/sec/releases/download/v0.3.20/sec-v0.3.20-desktop-linux-arm64.tar.gz",
+		Size:               4096,
+	})
+	linuxArm64 := DesktopAsset(&infoWithArm64, "linux", "arm64")
+	require.NotNil(t, linuxArm64)
+	require.Equal(t, "sec-v0.3.20-desktop-linux-arm64.tar.gz", linuxArm64.Name)
+	require.Nil(t, DesktopAsset(info, "linux", "386"))
 	windows := DesktopAsset(info, "windows", "amd64")
 	require.NotNil(t, windows)
 	require.Equal(t, "sec-v0.3.20-desktop-windows-amd64.zip", windows.Name, "不能把 CLI 压缩包当作 Desktop 安装包")

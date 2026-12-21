@@ -33,8 +33,10 @@ export function restartNote(version: string, canRestart: boolean): string {
     : `${version} 已安装，请退出并重新打开应用后生效。`
 }
 
-export function footerNote(web: boolean): string {
-  return web
-    ? '仅在点击时检查更新；Web 版的服务由终端里的 sec web 提供，关闭终端或按 Ctrl+C 即停止。'
-    : '仅在点击时检查更新；自动更新会下载官方安装包、校验 sha256 后替换当前应用，重启后生效。也可下载安装包手动安装，安装前请退出应用。'
+export function footerNote(web: boolean, os?: string): string {
+  if (web) return '仅在点击时检查更新；Web 版的服务由终端里的 sec web 提供，关闭终端或按 Ctrl+C 即停止。'
+  if (os && os !== 'darwin' && os !== 'windows') {
+    return '仅在点击时检查更新；当前平台暂不支持自动更新，请下载官方安装包手动替换，替换前请退出应用。'
+  }
+  return '仅在点击时检查更新；自动更新会下载官方安装包、校验 sha256 后替换当前应用，重启后生效。也可下载安装包手动安装，安装前请退出应用。'
 }

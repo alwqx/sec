@@ -30,6 +30,9 @@ test('Desktop 有安装包时给出下载链接，没有时说明原因', () => 
   assert.equal(showInstaller(false, update(false)), false)
   assert.match(updateNote(false, update(false)), /Desktop 安装包/)
   assert.match(footerNote(false), /退出应用/)
+  assert.match(footerNote(false, 'darwin'), /自动更新会下载/)
+  assert.match(footerNote(false, 'linux'), /暂不支持自动更新/)
+  assert.match(footerNote(false, 'linux'), /退出应用/)
 })
 
 test('只有后端确认可以自动更新的 Desktop 新版本才给出自动更新按钮', () => {
