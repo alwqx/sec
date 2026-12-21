@@ -25,7 +25,7 @@ Ollama 桌面版**不是 Electron**，而是「纯 Go 外壳 + 系统 WebView + 
 - **后端**：本地 HTTP JSON API，直接复用 `provider/` 层（其函数已返回类型化 struct，天然可 JSON 序列化，无需复用 `cmd/` 里面向终端的 table 渲染）。
 - **前端**：React + TypeScript + Vite；MVP 用手写 CSS，不引入 Tailwind，降低构建复杂度。
 - **持久化**：工作台首版采用 JSON 原子替换，两端自选共用 `~/.sec/watchlist.json`，桌面偏好保存在 `~/.sec/desktop/workspace.json`；后续需要多组合与历史查询时再迁移 SQLite。
-- **平台**：macOS（Apple Silicon）与 Windows（amd64）。Linux 只用于 CI 测试 HTTP 接口，不提供窗口。
+- **平台**：macOS（Apple Silicon）与 Windows（amd64）用 webview_go，提供安装包；Linux（amd64／arm64）用 Wails v3，在独立模块 `desktop/linux` 中构建，Release 提供 `.tar.gz`（见「Linux（Wails v3）」）。
 
 ## 财报导出与年度报告
 
@@ -75,6 +75,7 @@ desktop/
   doc.go          # package main 文档；无构建标签
   main.go         # 入口：监听端口 → app.New 启动 server → 创建 WebView → Run（windows||darwin）
   main_other.go   # 非 Windows/macOS 占位入口，保证 Linux CI 下 go test ./... 覆盖 desktop 包
+  linux/          # Linux 入口，独立 Go 模块（Wails v3），见「Linux（Wails v3）」
   platform_windows.go / platform_darwin.go  # 启动前检查 WebView 运行时（Windows 检查 WebView2，macOS 直接通过）
   webview2.go     # WebView2 运行时版本判断（无构建标签，Linux CI 可测）
   build-windows.sh  # 生成 Windows 图标、版本信息与清单资源并编译 sec-desktop.exe
@@ -301,7 +302,7 @@ provider 在保持原有数值字段的同时，通过 `MissingTenors` 记录上
 
 设置页「关于 SEC Desktop」展示链接器注入的版本、构建时间、提交号及当前平台；未注入版本时显示开发构建，其他缺失字段显示未知。仅点击「检查更新」时查询 GitHub 最新正式 Release，CLI 与 Desktop 共用 `release.FetchLatest`。版本按语义版本比较，区分可更新、已是最新、当前版本更高及无法比较；查询失败时保留直接访问 Release 的入口。
 
-macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Windows amd64 匹配 `sec-<tag>-desktop-windows-amd64.zip`，不将 CLI 压缩包（如 `sec-<tag>-windows-amd64.zip`）作为安装包。无匹配文件时提示用户前往 Release 查看。原生应用通过绑定在系统浏览器打开官方发布页面或安装包链接，开发浏览器使用新标签；链接仅允许 `https://github.com/alwqx/sec/releases/` 下的发布与下载路径。
+macOS 按当前进程架构匹配 `sec-<tag>-desktop-darwin-<arch>.dmg`，Windows amd64 匹配 `sec-<tag>-desktop-windows-amd64.zip`，Linux amd64／arm64 匹配 `sec-<tag>-desktop-linux-<arch>.tar.gz`（Linux 只给下载链接，不自动更新），不将 CLI 压缩包（如 `sec-<tag>-windows-amd64.zip`）作为安装包。无匹配文件时提示用户前往 Release 查看。原生应用通过绑定在系统浏览器打开官方发布页面或安装包链接，开发浏览器使用新标签；链接仅允许 `https://github.com/alwqx/sec/releases/` 下的发布与下载路径。
 
 #### 自动更新
 
@@ -417,6 +418,27 @@ webview_go 创建窗口时总会先按名字 `LoadLibraryW("WebView2Loader.dll")
 webview_go 把 WebView2 的用户数据放在 `%APPDATA%\sec-desktop.exe\`（按可执行文件名命名）；`~/.sec/` 下的配置、自选与缓存与 macOS 相同，Windows 上即 `%USERPROFILE%\.sec\`。
 
 应用图标纯矢量源稿为 `desktop/assets/sec-logo.svg`（方案 A · 棱镜双梁 S），衍生生成 `desktop/assets/sec-logo.png`（1024×1024 RGBA，供 Windows `go-winres` 生成 `.ico`）与 macOS 多尺寸图标 `desktop/assets/sec.icns`（16–1024 像素，含 Retina），生成说明见 `desktop/assets/sec-logo.md`。打包脚本将 `sec.icns` 放入 `Contents/Resources/`，由 `Info.plist` 的 `CFBundleIconFile` 引用，供 Finder、Dock 和应用切换器显示。直接运行 `go run ./desktop` 或裸二进制不会使用 bundle 图标；本地查看图标请启动打包后的 `.app`。
+
+### Linux（Wails v3）
+
+webview_go 在 Linux 上只支持已被新发行版淘汰的 `webkit2gtk-4.0` 且上游停更，所以 Linux 窗口改用 [Wails v3](https://v3.wails.io/)（GTK4 + WebKitGTK 6.0），macOS / Windows 不变。入口 `desktop/linux/main.go` 和 `desktop/main.go` 一样：在 `127.0.0.1` 随机端口启动 `desktop/app`，窗口在进程内打开启动链接。
+
+- **独立模块**：`desktop/linux` 有自己的 `go.mod`，用 `replace github.com/alwqx/sec => ../..` 引用本仓库代码（含已构建的前端）。Wails 的依赖不进入主模块，主模块的 `go vet/test ./...`、govulncheck 和 CI 不受影响。
+- **原生能力**：Wails 加载外部 URL 时没有 webview_go 那样的 `Bind`。入口在工作台 handler 前加 `POST /__sec_native/<name>`，通过 `JS` 选项向页面注入 `window.secOpenDisclosure`、`secOpenShare`、`secOpenRelease`、`secOpenDownloadFolder`，用同源 `fetch` 调用；请求必须带进程内随机生成的 `X-Sec-Native` 密钥，前端无需改动。Linux 暂不提供自动更新，不注入 `secRestartForUpdate`。
+- **打开链接与目录**：`desktop/app` 在 Linux 上用 `xdg-open`。
+
+```bash
+cd desktop/ui && npm ci && npm run build && cd ../..
+cd desktop/linux
+# 不需要 cgo 和 GTK 开发包（purego 在运行时加载系统库）
+CGO_ENABLED=0 go build -tags purego -o sec-desktop .
+# 或用 cgo：需要 libgtk-4-dev、libwebkitgtk-6.0-dev
+go build -o sec-desktop .
+```
+
+运行需要 GTK4 与 WebKitGTK 6.0（Debian/Ubuntu 包名 `libgtk-4-1`、`libwebkitgtk-6.0-4`），即 Ubuntu 24.04+、Debian 13+ 或较新的 Fedora / Arch；Ubuntu 22.04 不支持。单元测试：`cd desktop/linux && CGO_ENABLED=0 go test -tags purego .`（已接入 `Sec CI`）。deb／AppImage 安装包与 `.desktop` 启动项留待后续。
+
+发布：`.github/workflows/release.yml` 的 `build-linux-desktop` job 在 `ubuntu-24.04` 上构建前端，用 `CGO_ENABLED=0 -tags purego` 编译 amd64 与 arm64（arm64 交叉编译），ldflags 注入版本、构建时间、提交号与统计端点并校验，再打包成只含 `sec-desktop` 的 `sec-<SEC_VERSION>-desktop-linux-<arch>.tar.gz` 上传到 Release。安装：解压后运行 `./sec-desktop`，需先安装上述运行库（如 `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`）。
 
 ### 发布（macOS）
 

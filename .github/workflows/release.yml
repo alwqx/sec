@@ -10,7 +10,7 @@ on:
 
 env:
   # 匿名使用统计上报端点，注入 github.com/alwqx/sec/telemetry.Endpoint；优先读取仓库变量 SEC_TELEMETRY_ENDPOINT。
-  # CLI、macOS Desktop、Windows Desktop 三处构建都必须注入（telemetry/release_injection_test.go 在每次 CI 中校验），
+  # CLI、macOS Desktop、Windows Desktop、Linux Desktop 四处构建都必须注入（telemetry/release_injection_test.go 在每次 CI 中校验），
   # 否则对应平台会静默无数据。用户未开启统计时客户端不会发出任何请求，见 docs/telemetry.md。
   SEC_TELEMETRY_ENDPOINT: ${{ vars.SEC_TELEMETRY_ENDPOINT || 'https://telemetry.alwq.xyz/v1/events' }}
 
@@ -204,3 +204,71 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" "${STAGING}.zip" --clobber
+
+  # Linux 桌面版（Wails v3，独立模块 desktop/linux）：构建前端 → purego 免 cgo 编译 amd64/arm64 → 打包 .tar.gz 上传。
+  # purego 在运行时加载系统的 GTK4 / WebKitGTK 6.0，构建机不需要开发包，arm64 直接交叉编译。
+  build-linux-desktop:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: desktop/linux/go.mod
+          cache: true
+          cache-dependency-path: desktop/linux/go.sum
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+
+      - name: Build frontend
+        working-directory: desktop/ui
+        run: npm ci && npm run build
+
+      - name: Set build metadata
+        run: |
+          {
+            echo "SEC_VERSION=$(git describe --tags --always)"
+            echo "SEC_SHORT_SHA=$(git rev-parse --short HEAD)"
+            echo "SEC_BUILD_TIME=$(git log -1 --format=%cd --date=format:%Y%m%d)"
+          } >> "$GITHUB_ENV"
+
+      - name: Build desktop binary
+        working-directory: desktop/linux
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build -tags purego -o sec-desktop \
+            -ldflags '-X "github.com/alwqx/sec/version.Version=${{ env.SEC_VERSION }}" -X "github.com/alwqx/sec/version.BuildTime=${{ env.SEC_BUILD_TIME }}" -X "github.com/alwqx/sec/version.GitCommit=${{ env.SEC_SHORT_SHA }}" -X "github.com/alwqx/sec/telemetry.Endpoint=${{ env.SEC_TELEMETRY_ENDPOINT }}"' \
+            .
+
+      - name: Verify telemetry endpoint injection
+        working-directory: desktop/linux
+        run: |
+          set -euo pipefail
+          test -n "${SEC_TELEMETRY_ENDPOINT}"
+          go version -m sec-desktop | grep -F "telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}"
+
+      # tar.gz 内只有 sec-desktop，解压即可运行；文件名和 release.DesktopAsset 的匹配规则一致。
+      - name: Package Linux app (.tar.gz)
+        run: |
+          set -euo pipefail
+          ARCHIVE="sec-${SEC_VERSION}-desktop-linux-${{ matrix.goarch }}.tar.gz"
+          tar -czf "${ARCHIVE}" -C desktop/linux sec-desktop
+          test "$(tar -tzf "${ARCHIVE}")" = "sec-desktop"
+          echo "ARCHIVE=${ARCHIVE}" >> "$GITHUB_ENV"
+
+      - name: Upload release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${ARCHIVE}" --clobber

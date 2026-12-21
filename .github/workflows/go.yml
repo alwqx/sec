@@ -16,6 +16,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.sum
+            desktop/linux/go.sum
         id: go
 
       - name: Check formatting
@@ -26,6 +29,12 @@ jobs:
 
       - name: Test
         run: go test -v ./...
+
+      - name: Vet & test Linux Desktop (purego)
+        working-directory: desktop/linux
+        run: |
+          CGO_ENABLED=0 go vet -tags purego .
+          CGO_ENABLED=0 go test -tags purego -v .
 
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...

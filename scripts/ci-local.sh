@@ -42,6 +42,15 @@ go vet ./...
 step "go test ./..."
 go test ./...
 
+step "Desktop Linux 检查（desktop/linux，purego）"
+(
+	cd desktop/linux
+	GOOS=linux CGO_ENABLED=0 go vet -tags purego .
+	if [ "$(uname -s)" = Linux ]; then
+		CGO_ENABLED=0 go test -tags purego .
+	fi
+)
+
 step "前端构建和测试（desktop/ui）"
 (
 	cd desktop/ui

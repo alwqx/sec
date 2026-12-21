@@ -31,7 +31,7 @@ func releaseJob(t *testing.T, workflow, job string) string {
 	return strings.Join(out, "\n")
 }
 
-// TestReleaseBuildsInjectEndpoint 防止 CLI、macOS Desktop、Windows Desktop 任一 Release 构建漏注入
+// TestReleaseBuildsInjectEndpoint 防止 CLI、macOS Desktop、Windows Desktop、Linux Desktop 任一 Release 构建漏注入
 // telemetry.Endpoint 导致该平台静默无数据；在每次 CI 的 go test 中执行。
 func TestReleaseBuildsInjectEndpoint(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "release.yml"))
@@ -53,6 +53,10 @@ func TestReleaseBuildsInjectEndpoint(t *testing.T) {
 	win := releaseJob(t, workflow, "build-windows-desktop")
 	require.Contains(t, win, "bash desktop/build-windows.sh", "Windows Desktop 通过 build-windows.sh 构建")
 	require.Contains(t, win, `grep -F "telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}"`, "Windows Desktop 构建后需校验注入")
+
+	linux := releaseJob(t, workflow, "build-linux-desktop")
+	require.Contains(t, linux, injected, "Linux Desktop 构建必须注入 telemetry.Endpoint")
+	require.Contains(t, linux, `go version -m sec-desktop | grep -F "telemetry.Endpoint=${SEC_TELEMETRY_ENDPOINT}"`, "Linux Desktop 构建后需校验注入")
 
 	script, err := os.ReadFile(filepath.Join("..", "desktop", "build-windows.sh"))
 	require.NoError(t, err)
