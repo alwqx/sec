@@ -2,12 +2,12 @@ package valuation
 
 import (
 	"fmt"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/alwqx/sec/corpaction"
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/sina"
 )
@@ -48,43 +48,11 @@ type Dividends struct {
 }
 
 // DividendMismatch 是新浪有、东方财富缺少或金额不同的一次分红，金额是税前每股现金分红，当时的股本口径。
-type DividendMismatch struct {
-	ExDate    string   `json:"ex_date"`
-	Sina      float64  `json:"sina"`
-	EastMoney *float64 `json:"east_money"` // 东方财富没有这次分红时为 nil
-}
+type DividendMismatch = corpaction.Mismatch
 
 // dividendMismatches 找出近 5 年新浪有现金分红、东方财富缺少或金额不同的除息日。
-// 东方财富每个报告期基本只有一条记录，特别分红可能缺失。
 func dividendMismatches(events []dividendEvent, check []sina.Dividend, tradeDate string) []DividendMismatch {
-	since := monthsBefore(tradeDate, 60)
-	cash := map[string]float64{}
-	for _, event := range events {
-		if event.cash > 0 {
-			cash[event.exDate] += event.cash / 10
-		}
-	}
-	// 两边都可能把同一天的常规分红和特别分红分成几行，按除息日合计后再比较。
-	sinaCash := map[string]float64{}
-	for _, item := range check {
-		if date := strings.TrimSpace(item.DividendedDate); item.Bonus > 0 && len(date) == 10 && date > since && date <= tradeDate {
-			sinaCash[date] += item.Bonus / 10
-		}
-	}
-	mismatches := []DividendMismatch{}
-	for date, sinaValue := range sinaCash {
-		value, ok := cash[date]
-		if ok && math.Abs(value-sinaValue) < 0.0005 {
-			continue
-		}
-		mismatch := DividendMismatch{ExDate: date, Sina: sinaValue}
-		if ok {
-			mismatch.EastMoney = ptr(value)
-		}
-		mismatches = append(mismatches, mismatch)
-	}
-	sort.Slice(mismatches, func(i, j int) bool { return mismatches[i].ExDate > mismatches[j].ExDate })
-	return mismatches
+	return corpaction.Mismatches(corpaction.CashByDate(events), corpaction.SinaCash(check, monthsBefore(tradeDate, 60), tradeDate))
 }
 
 // hasRecentSinaCash 判断新浪在近 18 个月内是否有已除息的现金分红，和股息率的停止分红口径一致。
@@ -99,29 +67,18 @@ func hasRecentSinaCash(check []sina.Dividend, tradeDate string) bool {
 }
 
 // dividendEvent 是一次已确定除息日的分红。每 10 股的金额和送转比例都是当时的股本口径。
-type dividendEvent struct {
-	report string
-	exDate string
-	cash   float64
-	ratio  float64
-}
+type dividendEvent = corpaction.Event
 
 func dividendEvents(plans []*eastmoney.DividendPlan) []dividendEvent {
-	events := []dividendEvent{}
-	for _, plan := range plans {
-		if plan.Implemented() && plan.ExDate != "" && len(plan.ReportDate) >= 10 {
-			events = append(events, dividendEvent{plan.ReportDate, plan.ExDate, plan.CashPerTen, plan.StockPerTen})
-		}
-	}
-	return events
+	return corpaction.Events(plans)
 }
 
 // adjusted 返回一次分红的每股金额，按 asOf 当天的股本调整：除息日当天或之后发生送转的，按比例摊薄。
 func adjusted(events []dividendEvent, event dividendEvent, asOf string) float64 {
-	value := event.cash / 10
+	value := event.Cash / 10
 	for _, other := range events {
-		if other.exDate >= event.exDate && other.exDate <= asOf && other.ratio > 0 {
-			value /= 1 + other.ratio/10
+		if other.ExDate >= event.ExDate && other.ExDate <= asOf && other.Ratio > 0 {
+			value /= 1 + other.Ratio/10
 		}
 	}
 	return value
@@ -142,13 +99,13 @@ func monthsBefore(date string, months int) string {
 func fiscalPerShare(events []dividendEvent, asOf string) (float64, string) {
 	annual, latest, latestCash := "", "", ""
 	for _, event := range events {
-		if event.exDate > asOf || event.cash <= 0 {
+		if event.ExDate > asOf || event.Cash <= 0 {
 			continue
 		}
-		year := event.report[:4]
+		year := event.Report[:4]
 		latest = max(latest, year)
-		latestCash = max(latestCash, event.exDate)
-		if event.report[5:] == "12-31" {
+		latestCash = max(latestCash, event.ExDate)
+		if event.Report[5:] == "12-31" {
 			annual = max(annual, year)
 		}
 	}
@@ -161,7 +118,7 @@ func fiscalPerShare(events []dividendEvent, asOf string) (float64, string) {
 	}
 	total := 0.0
 	for _, event := range events {
-		if event.report[:4] == year && event.exDate <= asOf && event.cash > 0 {
+		if event.Report[:4] == year && event.ExDate <= asOf && event.Cash > 0 {
 			total += adjusted(events, event, asOf)
 		}
 	}
@@ -212,16 +169,16 @@ func buildDividendYears(plans []*eastmoney.DividendPlan, asOf string) []Dividend
 	annual := map[string]string{}
 	events := dividendEvents(plans)
 	for _, event := range events {
-		if event.exDate > asOf || event.cash <= 0 {
+		if event.ExDate > asOf || event.Cash <= 0 {
 			continue
 		}
-		year := event.report[:4]
-		cash[year] += event.cash / 10
-		if first[year] == "" || event.exDate < first[year] {
-			first[year] = event.exDate
+		year := event.Report[:4]
+		cash[year] += event.Cash / 10
+		if first[year] == "" || event.ExDate < first[year] {
+			first[year] = event.ExDate
 		}
-		if event.report[5:] == "12-31" {
-			annual[year] = event.exDate
+		if event.Report[5:] == "12-31" {
+			annual[year] = event.ExDate
 		}
 	}
 	for _, plan := range plans {
@@ -234,7 +191,7 @@ func buildDividendYears(plans []*eastmoney.DividendPlan, asOf string) []Dividend
 		item := DividendYear{Year: year, PerShare: perShare, EPS: eps[year]}
 		split := false
 		for _, event := range events {
-			split = split || event.ratio > 0 && event.exDate >= first[year] && event.exDate < annual[year]
+			split = split || event.Ratio > 0 && event.ExDate >= first[year] && event.ExDate < annual[year]
 		}
 		if item.EPS != nil && *item.EPS > 0 && !split {
 			item.Payout = ptr(perShare / *item.EPS * 100)
@@ -272,8 +229,8 @@ func average5Y(events []dividendEvent, fiscalYear, asOf string) float64 {
 	}
 	total := 0.0
 	for _, event := range events {
-		year, err := strconv.Atoi(event.report[:4])
-		if err == nil && year <= latest && year > latest-5 && event.exDate <= asOf && event.cash > 0 {
+		year, err := strconv.Atoi(event.Report[:4])
+		if err == nil && year <= latest && year > latest-5 && event.ExDate <= asOf && event.Cash > 0 {
 			total += adjusted(events, event, asOf)
 		}
 	}
@@ -330,7 +287,7 @@ func applyDividends(r *Result, points []*eastmoney.ValuationPoint, plans []*east
 
 func hasCash(events []dividendEvent) bool {
 	for _, event := range events {
-		if event.cash > 0 {
+		if event.Cash > 0 {
 			return true
 		}
 	}

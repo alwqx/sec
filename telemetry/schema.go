@@ -335,6 +335,7 @@ var (
 		"quote":                            true,
 		"quote-history":                    true,
 		"search":                           true,
+		"simulate":                         true,
 		"strategy":                         true,
 		"strategy boll":                    true,
 		"strategy ma":                      true,

@@ -146,9 +146,17 @@ func blocked(bar Bar, side string) string {
 
 // buyShares 返回能买的整手股数，扣除佣金后不超过现金。
 func buyShares(cash, price float64, cfg Config) int64 {
-	shares := int64(cash/(price*(1+cfg.Commission))/lot) * lot
+	return buyLots(cash, price, cfg, lot)
+}
+
+// buyLots 和 buyShares 相同，一手的股数由 size 指定。
+func buyLots(cash, price float64, cfg Config, size int64) int64 {
+	if size <= 0 || price <= 0 || cash <= 0 {
+		return 0
+	}
+	shares := int64(cash/(price*(1+cfg.Commission))/float64(size)) * size
 	for shares > 0 && float64(shares)*price+fee(float64(shares)*price, cfg, false) > cash {
-		shares -= lot
+		shares -= size
 	}
 	return shares
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/alwqx/sec/cmd/metal"
 	"github.com/alwqx/sec/cmd/quality"
 	"github.com/alwqx/sec/cmd/quote"
+	"github.com/alwqx/sec/cmd/simulate"
 	"github.com/alwqx/sec/cmd/strategy"
 	"github.com/alwqx/sec/cmd/telemetry"
 	"github.com/alwqx/sec/cmd/upgrade"
@@ -104,6 +105,7 @@ func NewCLI() *cobra.Command {
 		valuation.NewValuationCLI(),
 		quality.NewQualityCLI(),
 		strategy.NewStrategyCLI(),
+		simulate.NewSimulateCLI(),
 		watch.NewWatchCLI(),
 		announcements.NewAnnouncementsCLI(),
 		insider.NewInsiderCLI(),

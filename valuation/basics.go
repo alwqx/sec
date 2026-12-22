@@ -223,12 +223,12 @@ func aShareFiscalDividend(plans []*eastmoney.DividendPlan, year, asOf string) (*
 	d := &FiscalDividend{FiscalYear: year}
 	found, annualPlan := false, false
 	for _, event := range events {
-		if event.report[:4] != year || event.exDate > asOf {
+		if event.Report[:4] != year || event.ExDate > asOf {
 			continue
 		}
 		found = true
-		annualPlan = annualPlan || event.report[5:] == "12-31"
-		if event.cash > 0 {
+		annualPlan = annualPlan || event.Report[5:] == "12-31"
+		if event.Cash > 0 {
 			d.PerShare += adjusted(events, event, asOf)
 		}
 	}
