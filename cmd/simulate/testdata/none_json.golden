@@ -1,0 +1,123 @@
+{
+  "currency": "CNY",
+  "ex_code": "SH600036",
+  "name": "招商银行",
+  "result": {
+    "order": {
+      "date": "2026-06-30",
+      "shares": 0,
+      "cash": 20000,
+      "price": 0,
+      "at_open": false
+    },
+    "options": {
+      "fees": {
+        "cash": 0,
+        "commission": 0.00025,
+        "min_commission": 5,
+        "stamp_tax": 0.0005,
+        "slippage": 0
+      },
+      "reinvest": false,
+      "tax": "none",
+      "lot": 100
+    },
+    "summary": {
+      "total_return": 4.725000000000001,
+      "annualized": null,
+      "max_drawdown": 0.024999999999997247,
+      "drawdown_start": "2026-06-30",
+      "drawdown_end": "2026-06-30",
+      "final_equity": 20945,
+      "begin": "2026-06-30",
+      "end": "2026-07-02",
+      "buy_price": 10,
+      "invested": 20000,
+      "initial_shares": 1900,
+      "final_shares": 1900,
+      "final_close": 9.5,
+      "final_cash": 2895,
+      "dividends": 1900,
+      "reinvested": 0,
+      "fees": 5,
+      "price_gain": -950,
+      "yield_on_cost": 9.5,
+      "sell_fee": 14.03,
+      "liquidation_value": 20930.97,
+      "tax": "none"
+    },
+    "years": [
+      {
+        "year": "2026",
+        "begin_equity": 20000,
+        "end_equity": 20945,
+        "return": 4.725000000000001,
+        "dividends": 1900,
+        "bonus_shares": 0,
+        "end_shares": 1900,
+        "end_close": 9.5
+      }
+    ],
+    "ledger": [
+      {
+        "date": "2026-06-30",
+        "type": "buy",
+        "shares": 1900,
+        "shares_after": 1900,
+        "price": 10,
+        "amount": 19000,
+        "fee": 5,
+        "cash_after": 995,
+        "note": "",
+        "source": ""
+      },
+      {
+        "date": "2026-07-01",
+        "type": "dividend",
+        "shares": 0,
+        "shares_after": 1900,
+        "price": 0,
+        "amount": 1900,
+        "fee": 0,
+        "cash_after": 2895,
+        "note": "10 派 10 元",
+        "source": "eastmoney"
+      }
+    ],
+    "curve": [
+      {
+        "date": "2026-06-30",
+        "equity": 19995,
+        "shares": 1900,
+        "cash": 995,
+        "close": 10,
+        "dividends_cum": 0
+      },
+      {
+        "date": "2026-07-01",
+        "equity": 19995,
+        "shares": 1900,
+        "cash": 2895,
+        "close": 9,
+        "dividends_cum": 1900
+      },
+      {
+        "date": "2026-07-02",
+        "equity": 20945,
+        "shares": 1900,
+        "cash": 2895,
+        "close": 9.5,
+        "dividends_cum": 1900
+      }
+    ],
+    "reference": {
+      "total_return": 5.555555555555558,
+      "annualized": null,
+      "max_drawdown": 0,
+      "drawdown_start": "",
+      "drawdown_end": "",
+      "final_equity": 21111.11
+    },
+    "warnings": []
+  }
+}
