@@ -2,6 +2,7 @@ package edgar
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,11 +21,12 @@ const submissionsBody = `{"cik":"320193","name":"Apple Inc.","tickers":["AAPL"],
 "formerNames":[{"name":"APPLE INC","from":"2007-01-10T05:00:00.000Z","to":"2019-08-05T04:00:00.000Z"}],
 "filings":{"recent":{"accessionNumber":["0000320193-26-000026","0000320193-26-000024","0001140361-26-041201","0000320193-25-000079"],
 "filingDate":["2026-11-03","2026-11-02","2026-10-29","2025-10-31"],"reportDate":["2026-09-26","2026-11-02","2026-10-27","2025-09-27"],
+"acceptanceDateTime":["2026-11-03T22:01:15.000Z","2026-11-02T21:30:00.000Z","2026-10-29T20:15:00.000Z","2025-10-31T21:05:10.000Z"],
 "form":["10-K","8-K","4","10-K/A"],"size":[100,20,5,90],"primaryDocument":["aapl-20260926.htm","aapl-20261102.htm","xslF345X06/form4.xml",""],
 "primaryDocDescription":["10-K","8-K","FORM 4","10-K/A"],"items":["","2.02,9.01","",""]},
 "files":[{"name":"CIK0000320193-submissions-001.json","filingFrom":"1994-01-26","filingTo":"2025-10-30"}]}}`
 
-const olderBody = `{"accessionNumber":["0001104659-05-058421"],"filingDate":["2005-12-01"],"reportDate":["2005-09-24"],"form":["10-K"],"size":[1],"primaryDocument":["a05-20674_110k.htm"],"primaryDocDescription":["10-K"]}`
+const olderBody = `{"accessionNumber":["0001104659-05-058421"],"filingDate":["2005-12-01"],"reportDate":["2005-09-24"],"acceptanceDateTime":["2005-12-01T16:45:02.000Z"],"form":["10-K"],"size":[1],"primaryDocument":["a05-20674_110k.htm"],"primaryDocDescription":["10-K"]}`
 
 func client(t *testing.T) *Client { return &Client{Email: "me@example.org", CacheDir: t.TempDir()} }
 
@@ -102,6 +104,8 @@ func TestFilings(t *testing.T) {
 	require.Len(t, filings, 2, "10-K 也包含修订版 10-K/A")
 	require.Equal(t, "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm", filings[0].URL)
 	require.Equal(t, "2026-09-26", filings[0].ReportDate)
+	require.Equal(t, "2026-11-03T22:01:15.000Z", filings[0].AcceptanceDateTime)
+	require.Equal(t, "2025-10-31T21:05:10.000Z", filings[1].AcceptanceDateTime)
 	require.Equal(t, "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm", filings[1].URL, "没有主文件时用申报目录")
 
 	result, err = c.Filings(context.Background(), 320193, FilingQuery{Begin: "2026-11-01", End: "2026-11-02"})
@@ -123,7 +127,29 @@ func TestFilingsOlderPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Filings, 1)
 	require.Equal(t, "2005-12-01", result.Filings[0].FilingDate)
+	require.Equal(t, "2005-12-01T16:45:02.000Z", result.Filings[0].AcceptanceDateTime)
 	require.True(t, gock.IsDone())
+}
+
+func TestAcceptanceDateTimeOmitEmptyAndShortSlice(t *testing.T) {
+	r := recentFilings{
+		Accession:          []string{"0000320193-26-000001", "0000320193-26-000002"},
+		FilingDate:         []string{"2026-01-10", "2026-01-09"},
+		AcceptanceDateTime: []string{"2026-01-10T22:05:00.000Z"}, // 故意少一条，验证安全索引读取
+		Form:               []string{"8-K", "8-K"},
+	}
+	got := r.filings(320193, FilingQuery{})
+	require.Len(t, got, 2)
+	require.Equal(t, "2026-01-10T22:05:00.000Z", got[0].AcceptanceDateTime)
+	require.Empty(t, got[1].AcceptanceDateTime)
+
+	b0, err := json.Marshal(got[0])
+	require.NoError(t, err)
+	require.Contains(t, string(b0), `"acceptance_date_time":"2026-01-10T22:05:00.000Z"`)
+
+	b1, err := json.Marshal(got[1])
+	require.NoError(t, err)
+	require.NotContains(t, string(b1), "acceptance_date_time")
 }
 
 func TestErrors(t *testing.T) {
