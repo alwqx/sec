@@ -45,6 +45,7 @@
 | `annual-report`（`--mda` / `--summary` / `--plan`） | `--mda`：`ex_code`、`name`（直接传 PDF 链接时省略这两项）、`document_id`、`source_url`、`as_of`、`report_year`、`title`、`page_count`、`mda`、`outlook`、`plan`、`targets`、`notes`、`disclaimer`；`--summary`：`llm.AnnualReportSummary`（含 `section_title`、`start_page`、`end_page`、`sections`、`text`、`check`、`notes`、`disclaimer` 等）；`--plan`：`code`、`name`、`currency`、`requested_years`、`short`、`comparisons`、`next_plan`、`notes`、`disclaimer` | 一个对象；无法计算的完成率或差额为 `null`，原因在 `note`／`notes`，见 [A 股年报摘要与经营计划对照](annual-report.md) |
 | `quality` | `code`、`name`、`currency`、`years`、`summaries`、`retention`、`shares`、`peers`、`peers_note`、`notes`、`disclaimer` | 一个对象；无法计算的指标为 `null`，原因在 `note`／`notes`／`peers_note`，`--peers=false` 时不输出 `peers`，见[质量面板](quality.md) |
 | `valuation` | `code`、`currency`、`name`、`trade_date`、`price`、`pe`、`pb`、`ps` 等 | 一个对象；`peers`、`dividends` 取不到时为 `null`，原因在对应的 `_note`；`yields` 是收益率与 10 年期国债收益率对照，利差历史 `yields.history` 只在 `-m yield` 时计算 |
+| `simulate` | `ex_code`、`name`、`currency`、`result` | `result` 是持有模拟结果：`order`、`options`、`summary`、`years`、`ledger`、`curve`、`reference`、`warnings`，见[模拟投资文档](simulate.md#json) |
 | `announcements` | `results`、`page`、`total`、`total_pages` | |
 | `filings` | `ticker`、`company`、`results`、`truncated` | |
 | `insider` | `ex_code`、`name`、`results`、`truncated` | |

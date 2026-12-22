@@ -1,5 +1,10 @@
 ## sec change log
 
+### v0.4.21
+
+1. Add `sec simulate`, a buy-and-hold simulation for Shanghai/Shenzhen A-share stocks: buy `--shares` or `--cash` on `--date` and hold to `--end`, valuing the position on unadjusted daily prices while booking each cash dividend, bonus share and capitalization share from East Money (supplemented and split by Sina), optionally reinvesting dividends. It prints a summary, yearly table, event ledger and data warnings (ex-rights dates in Sina adjustment factors with no matching record, such as rights issues, or ratios off by more than 0.5%), compares against a ratio-adjusted buy-and-hold reference, and `--json` adds the daily curve. Dividends are pre-tax for now. See `docs/simulate.md`.
+2. Move the East Money / Sina dividend merging used by `sec valuation` into a shared `corpaction` package; valuation output is unchanged.
+
 ### v0.4.20
 
 1. Restrict `Desktop macOS` and `Desktop Windows` `push` triggers to branches (`branches: ["**"]`) so tag pushes no longer trigger duplicate runs alongside `release.yml`.

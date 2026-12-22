@@ -2,7 +2,7 @@
 
 本文按功能列出 `sec` 的取数命令及其在 Desktop 中的位置。“规划”表示 Desktop 尚未提供，表中位置是后续开发的目标。指标的频率、字段和官方来源见[宏观指标一览](macro-coverage.md)。
 
-一共 96 个取数命令：个股 14 个、公告 3 个（含美股 SEC 申报）、IPO 4 个、宏观 67 个、汇率 6 个、贵金属 1 个、大宗商品 1 个、美债 2 个。`strategy` 基于已有行情计算，`upgrade`、`config` 和 `watch add/remove/note/tag/check/position` 管理本地状态（`watch check` 可选复用 `quality` 挂载参考数值，`watch earnings` 复用估值取数汇总看透盈余），`mcp` 是给 AI agent 调用工具的 server（见 [sec mcp](mcp.md)），`ask` 用配置的模型调用同样的工具回答问题（见 [AI/LLM 接入设计](ai.md#已实现sec-ask)），`web` 在浏览器中提供和 Desktop 一样的工作台（见 [sec web](web.md)），都不计入。
+一共 96 个取数命令：个股 14 个、公告 3 个（含美股 SEC 申报）、IPO 4 个、宏观 67 个、汇率 6 个、贵金属 1 个、大宗商品 1 个、美债 2 个。`strategy`、`simulate` 基于已有行情计算，`upgrade`、`config` 和 `watch add/remove/note/tag/check/position` 管理本地状态（`watch check` 可选复用 `quality` 挂载参考数值，`watch earnings` 复用估值取数汇总看透盈余），`mcp` 是给 AI agent 调用工具的 server（见 [sec mcp](mcp.md)），`ask` 用配置的模型调用同样的工具回答问题（见 [AI/LLM 接入设计](ai.md#已实现sec-ask)），`web` 在浏览器中提供和 Desktop 一样的工作台（见 [sec web](web.md)），都不计入。
 
 ## 脚本调用
 
@@ -22,6 +22,7 @@
 sec valuation 600036 --json          # 完整估值，不受 --method 影响
 sec strategy macd 600036 --json      # 全部日期，不像表格只显示最后 20 行
 sec strategy ma 600036 -b 20210101 -e 20251231 --backtest   # 指定区间并回测，和买入持有对比
+sec simulate SH600036 --date 2015-06-01 --shares 1000 --json   # 持有模拟，包括每日资产曲线
 sec quote-history 600036 --freq week --json
 ```
 
@@ -30,6 +31,8 @@ sec quote-history 600036 --freq week --json
 `sec strategy` 用 `--begin/-b`、`--end/-e`（YYYYMMDD）指定区间，默认结束于今天、往前 250 个日历日（周线、月线按周期放大）。区间之前会多取预热数据（至少一年，长周期按周期放大），所以 `ma -s 200` 这类长周期也能从区间第一天就有值；预热数据和预热期的信号不输出。
 
 加 `--backtest` 按信号回测，只支持沪深 A 股个股的日线（指数、基金不能回测，`sec strategy` 目前不支持北交所），自动使用等比前复权价格（见[复权口径](adjust.md)），新浪复权因子不可用时改用前复权并说明；回测参数和周期在联网查询之前检查。只给 `--end` 时，默认区间从结束日往前推。信号在收盘产生，下一交易日开盘成交，每次全仓买入或全部卖出，按 100 股一手；开盘涨停买不进、跌停卖不出、停牌顺延，没成交的委托遇到反向信号作废；涨跌停幅度按板块（主板 10%，创业板 2020-08-24 起和科创板 20%），ST 股按普通股票处理。成本用 `--cash`（初始资金，默认 100000）、`--commission`（佣金 %，默认 0.025，最低 `--min-commission` 5 元）、`--stamp-tax`（卖出印花税 %，默认 0.05）、`--slippage`（滑点 %，默认 0.1）调整。输出总收益、年化收益（区间不足 30 天不计算）、最大回撤，和区间第一天开盘买入持有对比，并列出成交明细和没有成交的信号；`--json` 时在 `backtest` 字段输出，包括每天的资产曲线。分红没有单独计入现金；一手 100 股的取整和最低佣金按复权价格计算，和按当时实际价格算会有出入。结果不构成投资建议。
+
+`sec simulate <code> --date YYYY-MM-DD` 模拟某天买入后一直持有：`--shares`（整手）和 `--cash` 至少给一个，`--price` 填实际成交价（默认买入日收盘价，`--at open` 用开盘价），`--end` 默认最新交易日，`--reinvest` 把现金分红按当天收盘价整手再投入，费率参数和 `sec strategy` 一样以 % 为单位（滑点默认 0）。按不复权日线和逐笔分红送转记账，输出汇总、年度明细、事件流水和数据核对提示，并给出等比复权的买入持有收益作对照；`--json` 输出完整结果，包括每日曲线。只支持沪深 A 股个股，分红税前，配股只提示不修正。口径见[模拟投资](simulate.md)。
 
 ## Desktop 菜单
 
@@ -63,6 +66,7 @@ sec quote-history 600036 --freq week --json
 | `quality`                         | 近 10 年 ROE 与杠杆、利润率稳定性、现金含量、资本需求、1 元留存检验、股本变化与回购、行业内质量分位 | 研究 → 质量 | 沪深北 A 股和美国本土美股；港股、外国公司暂不支持，见 [质量面板](quality.md) |
 | `valuation`                       | 估值指标、历史分位、同行业对比、股息率与 DCF | 研究 → 估值               | 已有；沪深北 A 股、港股（PE、PB、股息率历史分位）和美股（SEC XBRL），港股和美股无同行业对比 |
 | `strategy ma / macd / rsi / boll` | 技术分析信号（计算）                         | 研究 → 技术分析           | 已有；默认前复权，`sec strategy` 不复权（`--backtest` 时等比前复权）；两端都可回测 |
+| `simulate`                        | 持有模拟：买入后持有，逐笔计入分红送转（计算） | 研究 → 模拟投资（规划）   | CLI 已有；只支持沪深 A 股个股，Desktop 页面规划中 |
 | `industry list / members / show`  | A 股与可转债/可交换债行业分类（申万 2021、中证、证监会），按日期查询归属和成分（`--include-cb` 包含转债）；`-s gics` 按 GICS 一级把 A 股、港股、美股一起比较，见[行业分类](industry.md) | 研究 → 概览 | 规划；CLI 已有，`info` 显示申万一级至三级行业和 GICS 一级 |
 
 ## 公告与 IPO

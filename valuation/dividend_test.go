@@ -26,7 +26,7 @@ func priced(dates ...string) []*eastmoney.ValuationPoint {
 func TestFiscalPerShare(t *testing.T) {
 	// 一年分两次：窗口内有三次除息，但只算最近完整财年。
 	events := []dividendEvent{
-		{"2024-12-31", "2025-07-14", 10, 0}, {"2025-06-30", "2025-12-15", 10, 0}, {"2025-12-31", "2026-05-13", 20, 0}, {"2026-06-30", "2026-10-21", 10, 0},
+		{Report: "2024-12-31", ExDate: "2025-07-14", Cash: 10, Ratio: 0}, {Report: "2025-06-30", ExDate: "2025-12-15", Cash: 10, Ratio: 0}, {Report: "2025-12-31", ExDate: "2026-05-13", Cash: 20, Ratio: 0}, {Report: "2026-06-30", ExDate: "2026-10-21", Cash: 10, Ratio: 0},
 	}
 	value, year := fiscalPerShare(events, "2026-11-02")
 	require.Equal(t, "2025", year)
@@ -36,9 +36,9 @@ func TestFiscalPerShare(t *testing.T) {
 	require.InDelta(t, 1, value, 1e-9)
 
 	// 中断超过 18 个月算停止分红。
-	_, year = fiscalPerShare([]dividendEvent{{"2022-12-31", "2023-08-25", 10, 0}}, "2026-11-02")
+	_, year = fiscalPerShare([]dividendEvent{{Report: "2022-12-31", ExDate: "2023-08-25", Cash: 10, Ratio: 0}}, "2026-11-02")
 	require.Empty(t, year)
-	_, year = fiscalPerShare([]dividendEvent{{"2024-12-31", "2025-07-01", 10, 0}}, "2026-11-02")
+	_, year = fiscalPerShare([]dividendEvent{{Report: "2024-12-31", ExDate: "2025-07-01", Cash: 10, Ratio: 0}}, "2026-11-02")
 	require.Equal(t, "2024", year, "除息日后移不算中断")
 	_, year = fiscalPerShare(nil, "2026-11-02")
 	require.Empty(t, year)
@@ -46,18 +46,18 @@ func TestFiscalPerShare(t *testing.T) {
 
 func TestFiscalPerShareWithoutAnnual(t *testing.T) {
 	// 跳过年度红：不能用 4 年前的年度分红。
-	events := []dividendEvent{{"2022-12-31", "2023-07-01", 10, 0}, {"2025-06-30", "2025-10-01", 5, 0}}
+	events := []dividendEvent{{Report: "2022-12-31", ExDate: "2023-07-01", Cash: 10, Ratio: 0}, {Report: "2025-06-30", ExDate: "2025-10-01", Cash: 5, Ratio: 0}}
 	value, year := fiscalPerShare(events, "2026-11-02")
 	require.Equal(t, "2025", year)
 	require.InDelta(t, 0.5, value, 1e-9)
 
 	// 只分中期。
-	value, year = fiscalPerShare([]dividendEvent{{"2025-06-30", "2025-10-01", 5, 0}}, "2026-05-02")
+	value, year = fiscalPerShare([]dividendEvent{{Report: "2025-06-30", ExDate: "2025-10-01", Cash: 5, Ratio: 0}}, "2026-05-02")
 	require.Equal(t, "2025", year)
 	require.InDelta(t, 0.5, value, 1e-9)
 
 	// 只送转的年度分红不算现金分红。
-	value, year = fiscalPerShare([]dividendEvent{{"2024-12-31", "2025-07-01", 10, 0}, {"2025-12-31", "2026-07-01", 0, 10}}, "2026-08-01")
+	value, year = fiscalPerShare([]dividendEvent{{Report: "2024-12-31", ExDate: "2025-07-01", Cash: 10, Ratio: 0}, {Report: "2025-12-31", ExDate: "2026-07-01", Cash: 0, Ratio: 10}}, "2026-08-01")
 	require.Equal(t, "2024", year)
 	require.InDelta(t, 0.5, value, 1e-9, "去年的分红按今年的送转摊薄")
 }
@@ -68,7 +68,7 @@ func TestYieldHistorySkipsDaysBeforeDividends(t *testing.T) {
 	for i := 0; i < 1200; i++ {
 		points = append(points, &eastmoney.ValuationPoint{Date: start.AddDate(0, 0, i).Format("2006-01-02"), Close: 10})
 	}
-	events := []dividendEvent{{"2023-12-31", "2024-01-10", 2, 0}}
+	events := []dividendEvent{{Report: "2023-12-31", ExDate: "2024-01-10", Cash: 2, Ratio: 0}}
 	history := yieldHistory(points, events, 2)
 	require.Equal(t, "2024-01-10", history.Since)
 	require.Equal(t, 2.0, history.Min, "开始分红之前的 0 不算")
@@ -80,7 +80,7 @@ func TestYieldHistorySkipsDaysBeforeDividends(t *testing.T) {
 
 func TestAdjustedForStockDividends(t *testing.T) {
 	// 比亚迪 2025 年 10 送转 20 派 39.74，之前和当天的分红都摊薄，之后的不摊薄。
-	events := []dividendEvent{{"2023-12-31", "2024-07-29", 30, 0}, {"2024-12-31", "2025-07-29", 39.74, 20}, {"2025-12-31", "2026-07-31", 3.58, 0}}
+	events := []dividendEvent{{Report: "2023-12-31", ExDate: "2024-07-29", Cash: 30, Ratio: 0}, {Report: "2024-12-31", ExDate: "2025-07-29", Cash: 39.74, Ratio: 20}, {Report: "2025-12-31", ExDate: "2026-07-31", Cash: 3.58, Ratio: 0}}
 	require.InDelta(t, 1, adjusted(events, events[0], "2026-11-02"), 1e-9)
 	require.InDelta(t, 3.974/3, adjusted(events, events[1], "2026-11-02"), 1e-9)
 	require.InDelta(t, 0.358, adjusted(events, events[2], "2026-11-02"), 1e-9)
@@ -212,7 +212,7 @@ func TestMismatchesNotCheckedWithoutSina(t *testing.T) {
 }
 
 func TestDividendMismatches(t *testing.T) {
-	events := []dividendEvent{{"2025-12-31", "2026-04-22", 69.57, 0}, {"2024-12-31", "2025-04-22", 45.53, 0}, {"2020-12-31", "2021-04-22", 10, 0}}
+	events := []dividendEvent{{Report: "2025-12-31", ExDate: "2026-04-22", Cash: 69.57, Ratio: 0}, {Report: "2024-12-31", ExDate: "2025-04-22", Cash: 45.53, Ratio: 0}, {Report: "2020-12-31", ExDate: "2021-04-22", Cash: 10, Ratio: 0}}
 	check := []sina.Dividend{
 		{DividendedDate: "2026-04-22", Bonus: 21.78}, // 金额不同
 		{DividendedDate: "2025-04-22", Bonus: 45.53}, // 一致

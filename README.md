@@ -18,6 +18,7 @@ SEC（Security Information Client）是一个查询证券与宏观数据的工�
 | 质量 | 近 10 年 ROE 与杠杆、毛利率／净利率稳定性、现金含量、资本支出、1 元留存检验、股本变化与回购、行业内质量分位（A 股、美股） | `quality` |
 | 估值 | PE／PB／PS 历史分位、股息率、PEG、格雷厄姆数、同行业对比（A 股）、DCF | `valuation` |
 | 技术分析 | 双均线、MACD、RSI、布林带信号，沪深 A 股日线回测 | `strategy` |
+| 模拟投资 | 某天买入后一直持有，逐笔计入分红、送转，输出总资产、年度明细和事件流水（沪深 A 股） | `simulate` |
 | 宏观 | 中国 26 个、美国 37 个指标（含股票总市值/GDP），统一 JSON 导出，前值与近期变化，中美对照，跨资产对齐 | `macro` |
 | 汇率 | 人民币（在岸／离岸）、美元、港币行情、中间价、参考汇率、交叉汇率与价差 | `fx` |
 | 商品与利率 | 上金所黄金白银、国内外期货、美债收益率 | `metal`、`commodity`、`bond` |
@@ -97,7 +98,7 @@ AI 命令都支持 `--ai <配置名>` 临时切换模型。回答中的数字会
 
 | 类别 | 命令 |
 | --- | --- |
-| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`industry list／members／show`、`financials`、`annual-report`、`valuation`、`quality`、`strategy ma／macd／rsi／boll` |
+| 个股 | `search`、`quote`、`quote-history`、`kline`、`info`、`industry list／members／show`、`financials`、`annual-report`、`valuation`、`quality`、`strategy ma／macd／rsi／boll`、`simulate` |
 | 自选 | `watch`、`watch add`、`watch remove`、`watch note`、`watch tag`、`watch check`、`watch position`、`watch earnings` |
 | 公告与 IPO | `announcements`、`insider`、`filings`、`ipo list／calendar／prospectus／download／ask` |
 | 宏观 | `macro cn <指标>`、`macro us <指标>`、`macro cn／us overview`、`macro compare`、`macro cross-asset` |
