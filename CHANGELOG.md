@@ -6,6 +6,7 @@
 2. Move the East Money / Sina dividend merging used by `sec valuation` into a shared `corpaction` package; valuation output is unchanged.
 3. Add EDGAR daily and quarterly filing index support (`form.idx` / `master.idx` with distinguishable missing-index errors), streaming readers and download helpers for official `submissions.zip` (including historical pagination files) and `companyfacts.zip` bulk archives, and `acceptance_date_time` on `edgar.Filing` (#423).
 4. Add raw XBRL fact export to the EDGAR provider: `ParseRawFacts` / `Client.RawCompanyFacts` keep every taxonomy and every filed version (restatements included, with `fy`, `frame` and labels) in a deterministic order, `Facts.RawFacts` exposes the versions behind the built statements, and new `CompanyConcept` and `Frames` clients cover the SEC companyconcept and frames APIs, normalizing ratio units like `USD/shares` to `USD-per-shares` (#424).
+5. Add structured EDGAR parsers for Form 3/4/5 `ownershipDocument` XML (`edgar.Ownership`, including Rule 10b5-1 flags, joint filers, derivative tables and footnote-only prices kept as missing) and Form 144 XML (`edgar.Form144`, with proposed sales, acquisitions and past-3-month sales, dates normalized to `YYYY-MM-DD`). Raw XML is located by stripping XSL rendering paths or reading the filing index, and legacy non-XML filings return `ErrUnsupportedFormat` (#425).
 
 ### v0.4.20
 
