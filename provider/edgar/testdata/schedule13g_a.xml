@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:com="http://www.sec.gov/edgar/common">
+  <headerData>
+    <submissionType>SCHEDULE 13G/A</submissionType>
+    <previousAccessionNumber>0002042926-25-000010</previousAccessionNumber>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <cik>0002042926</cik>
+          <ccc>XXXXXXXX</ccc>
+        </filerCredentials>
+      </filer>
+      <liveTestFlag>LIVE</liveTestFlag>
+
+
+
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <amendmentNo>2</amendmentNo>
+      <securitiesClassTitle>Ordinary Shares, without par value</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>06/05/2025</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+        <issuerCik>0001964630</issuerCik>
+        <issuerName>Vast Renewables Ltd</issuerName>
+        <issuerCusip>Q9379E105</issuerCusip>
+        <issuerPrincipalExecutiveOfficeAddress>
+          <com:street1>SUITE 7.02, 124 WALKER STREET</com:street1>
+          <com:street2>SUITE 7.02, 124 WALKER STREET</com:street2>
+          <com:city>NORTH SYDNEY NSW</com:city>
+          <com:stateOrCountry>C3</com:stateOrCountry>
+          <com:zipCode>2060</com:zipCode>
+        </issuerPrincipalExecutiveOfficeAddress>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+        <designateRulePursuantThisScheduleFiled>Rule 13d-1(c)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+
+      <reportingPersonName>Corley Thomas John</reportingPersonName>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>4534953.00</soleVotingPower>
+        <sharedVotingPower>0.00</sharedVotingPower>
+        <soleDispositivePower>4534953.00</soleDispositivePower>
+        <sharedDispositivePower>0.00</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>4534953.00</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <classPercent>15.1</classPercent>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+      <comments>Beneficial ownership consists of 3,402,498 Ordinary Shares as well as 1,132,455 Ordinary Shares underlying warrants.
+
+Percentage of class is based on 29,973,504 Ordinary Shares outstanding as of December 31, 2024, as reported in Exhibit 99.3 to the Current Report on Form 6-K (File No. 001-41891) filed with the SEC on February 28, 2025.</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+      <item1>
+        <issuerName>Vast Renewables Ltd</issuerName>
+        <issuerPrincipalExecutiveOfficeAddress>SUITE 7.02, 124 WALKER STREET, SUITE 7.02, 124 WALKER STREET, NORTH SYDNEY NSW, AUSTRALIA, 2060.</issuerPrincipalExecutiveOfficeAddress>
+      </item1>
+      <item2>
+        <filingPersonName>Thomas Corley</filingPersonName>
+        <principalBusinessOfficeOrResidenceAddress>132 Washington Place
+State College, PA 16801</principalBusinessOfficeOrResidenceAddress>
+        <citizenship>United States</citizenship>
+      </item2>
+      <item3>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item3>
+      <item4>
+        <amountBeneficiallyOwned>4534953</amountBeneficiallyOwned>
+        <classPercent>15.1</classPercent>
+        <numberOfSharesPersonHas>
+          <solePowerOrDirectToVote>4534953</solePowerOrDirectToVote>
+          <sharedPowerOrDirectToVote>0</sharedPowerOrDirectToVote>
+          <solePowerOrDirectToDispose>4534953</solePowerOrDirectToDispose>
+          <sharedPowerOrDirectToDispose>0</sharedPowerOrDirectToDispose>
+        </numberOfSharesPersonHas>
+      </item4>
+      <item5>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item5>
+      <item6>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item6>
+      <item7>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item7>
+      <item8>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item8>
+      <item9>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item9>
+      <item10>
+        <notApplicableFlag>N</notApplicableFlag>
+        <certifications>By signing below I certify that, to the best of my knowledge and belief, the securities referred to above were not acquired and are not held for the purpose of or with the effect of changing or influencing the control of the issuer of the securities and were not acquired and are not held in connection with or as a participant in any transaction having that purpose or effect, other than activities solely in connection with a nomination under &amp;#167; 240.14a-11.
+
+</certifications>
+      </item10>
+    </items>
+    <signatureInformation>
+      <reportingPersonName>Corley Thomas John</reportingPersonName>
+      <signatureDetails>
+        <signature>Thomas Corley</signature>
+        <title>Individual</title>
+        <date>06/05/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+  </formData>
+</edgarSubmission>

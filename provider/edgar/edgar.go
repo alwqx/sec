@@ -474,9 +474,12 @@ func (q FilingQuery) match(form, date string) bool {
 	if len(q.Forms) == 0 {
 		return true
 	}
+	// 基础类型同时匹配修订版，SC 13D 与 SCHEDULE 13D 等新旧类型名互相匹配（见 FormAliases）。
 	for _, want := range q.Forms {
-		if strings.EqualFold(form, want) || strings.EqualFold(form, want+"/A") {
-			return true
+		for _, alias := range FormAliases(want) {
+			if strings.EqualFold(form, alias) || strings.EqualFold(form, alias+"/A") {
+				return true
+			}
 		}
 	}
 	return false
