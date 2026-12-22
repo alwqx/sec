@@ -4,6 +4,7 @@
 
 1. Add `sec simulate`, a buy-and-hold simulation for Shanghai/Shenzhen A-share stocks: buy `--shares` or `--cash` on `--date` and hold to `--end`, valuing the position on unadjusted daily prices while booking each cash dividend, bonus share and capitalization share from East Money (supplemented and split by Sina), optionally reinvesting dividends. It prints a summary, yearly table, event ledger and data warnings (ex-rights dates in Sina adjustment factors with no matching record, such as rights issues, or ratios off by more than 0.5%), compares against a ratio-adjusted buy-and-hold reference, and `--json` adds the daily curve. Dividends are pre-tax for now. See `docs/simulate.md`.
 2. Move the East Money / Sina dividend merging used by `sec valuation` into a shared `corpaction` package; valuation output is unchanged.
+3. Add EDGAR daily and quarterly filing index support (`form.idx` / `master.idx` with distinguishable missing-index errors), streaming readers and download helpers for official `submissions.zip` (including historical pagination files) and `companyfacts.zip` bulk archives, and `acceptance_date_time` on `edgar.Filing` (#423).
 
 ### v0.4.20
 

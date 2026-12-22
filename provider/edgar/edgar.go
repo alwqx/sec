@@ -106,8 +106,10 @@ func (c *Client) get(ctx context.Context, link string) ([]byte, error) {
 	return c.getLimit(ctx, link, 0)
 }
 
-// getLimit 同 get，limit 大于 0 时正文最多读 limit 字节，超过时报错，不把整个文件读进内存。
-func (c *Client) getLimit(ctx context.Context, link string, limit int64) ([]byte, error) {
+// open 发送带 User-Agent 和全局限速的 GET 请求。
+// timeout 大于 0 时使用 utils.MakeRequest（含超时与连接失败重试）；
+// timeout 小于 0 时不设整包超时（用于流式下载大文件），由 ctx 控制取消与截止时间。
+func (c *Client) open(ctx context.Context, link string, timeout time.Duration) (*http.Response, error) {
 	if c.Email == "" {
 		return nil, errors.New("没有配置 SEC 联系邮箱，请用 sec config set sec-edgar-email 设置")
 	}
@@ -118,9 +120,22 @@ func (c *Client) getLimit(ctx context.Context, link string, limit int64) ([]byte
 	if err := wait(ctx); err != nil {
 		return nil, err
 	}
+	if timeout < 0 {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", ua)
+		return (&http.Client{}).Do(req)
+	}
 	headers := http.Header{}
 	headers.Set("User-Agent", ua)
-	resp, err := utils.MakeRequest(ctx, http.MethodGet, link, headers, nil, 60*time.Second)
+	return utils.MakeRequest(ctx, http.MethodGet, link, headers, nil, timeout)
+}
+
+// getLimit 同 get，limit 大于 0 时正文最多读 limit 字节，超过时报错，不把整个文件读进内存。
+func (c *Client) getLimit(ctx context.Context, link string, limit int64) ([]byte, error) {
+	resp, err := c.open(ctx, link, 60*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -337,15 +352,16 @@ func (c *Client) Lookup(ctx context.Context, ticker string) (Company, error) {
 
 // Filing 是一份申报。
 type Filing struct {
-	Form        string `json:"form"`
-	FilingDate  string `json:"filing_date"`
-	ReportDate  string `json:"report_date"` // 报告期末，8-K 等没有报告期的申报为空
-	Accession   string `json:"accession"`
-	Items       string `json:"items"`       // 8-K 事项编号，比如 2.02,9.01
-	Description string `json:"description"` // 中文说明，见 Describe；不认识的类型用 SEC 的原文说明
-	Size        int64  `json:"size"`
-	URL         string `json:"url"`       // 主文件
-	IndexURL    string `json:"index_url"` // 申报目录，包含全部附件
+	Form               string `json:"form"`
+	FilingDate         string `json:"filing_date"`
+	ReportDate         string `json:"report_date"` // 报告期末，8-K 等没有报告期的申报为空
+	AcceptanceDateTime string `json:"acceptance_date_time,omitempty"`
+	Accession          string `json:"accession"`
+	Items              string `json:"items"`       // 8-K 事项编号，比如 2.02,9.01
+	Description        string `json:"description"` // 中文说明，见 Describe；不认识的类型用 SEC 的原文说明
+	Size               int64  `json:"size"`
+	URL                string `json:"url"`       // 主文件
+	IndexURL           string `json:"index_url"` // 申报目录，包含全部附件
 }
 
 // Profile 是申报列表里的公司信息。
@@ -389,14 +405,15 @@ func (a address) String() string {
 
 // recentFilings 是 submissions 中按列存储的申报列表。
 type recentFilings struct {
-	Accession       []string `json:"accessionNumber"`
-	FilingDate      []string `json:"filingDate"`
-	ReportDate      []string `json:"reportDate"`
-	Form            []string `json:"form"`
-	Size            []int64  `json:"size"`
-	PrimaryDocument []string `json:"primaryDocument"`
-	Description     []string `json:"primaryDocDescription"`
-	Items           []string `json:"items"`
+	Accession          []string `json:"accessionNumber"`
+	FilingDate         []string `json:"filingDate"`
+	ReportDate         []string `json:"reportDate"`
+	AcceptanceDateTime []string `json:"acceptanceDateTime"`
+	Form               []string `json:"form"`
+	Size               []int64  `json:"size"`
+	PrimaryDocument    []string `json:"primaryDocument"`
+	Description        []string `json:"primaryDocDescription"`
+	Items              []string `json:"items"`
 }
 
 type submissions struct {
@@ -474,6 +491,9 @@ func (r recentFilings) filings(cik int, q FilingQuery) []Filing {
 		f := Filing{Form: r.Form[i], FilingDate: r.FilingDate[i], Accession: r.Accession[i]}
 		if i < len(r.ReportDate) {
 			f.ReportDate = r.ReportDate[i]
+		}
+		if i < len(r.AcceptanceDateTime) {
+			f.AcceptanceDateTime = r.AcceptanceDateTime[i]
 		}
 		if i < len(r.Items) {
 			f.Items = r.Items[i]

@@ -22,9 +22,11 @@ func execute(t *testing.T, args ...string) (string, error) {
 }
 
 func TestOptionsErrorsBeforeNetwork(t *testing.T) {
-	defer gock.Off()
+	// Intercept 拦截全部请求，没有 mock 的请求记为未匹配；不调用 EnableNetworking，否则会打开后面测试的真实网络。
+	defer gock.OffAll()
+	gock.CleanUnmatchedRequest()
+	gock.Intercept()
 	gock.DisableNetworking()
-	defer gock.EnableNetworking()
 	for _, c := range []struct {
 		args []string
 		want string
@@ -41,7 +43,7 @@ func TestOptionsErrorsBeforeNetwork(t *testing.T) {
 		_, err := execute(t, c.args...)
 		require.ErrorContains(t, err, c.want, strings.Join(c.args, " "))
 	}
-	require.True(t, gock.IsDone(), "参数错误不联网")
+	require.False(t, gock.HasUnmatchedRequest(), "参数错误不联网")
 }
 
 const klinePath = "/api/qt/stock/kline/get"
