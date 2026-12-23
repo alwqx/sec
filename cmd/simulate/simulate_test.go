@@ -129,7 +129,6 @@ func TestSimulateUnsupported(t *testing.T) {
 	}{
 		{"SH000001", `var suggestvalue="上证指数,11,000001,sh000001,上证指数,,上证指数,99,1,,,";`, "指数"},
 		{"$.DJI", `var suggestvalue="道琼斯,41,.dji,.dji,道琼斯,,道琼斯,99,1,,,";`, "指数"},
-		{"HK00700", `var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,,,";`, "港股"},
 		{"OF005827", `var suggestvalue="易方达蓝筹精选混合,22,005827,of005827,易方达蓝筹精选混合,,易方达蓝筹精选混合,99,1,,,";`, "场外基金"},
 	} {
 		func() {
@@ -243,4 +242,55 @@ func TestSimulateUS(t *testing.T) {
 	require.Equal(t, int64(1), data.Result.Options.Lot)
 	require.Equal(t, int64(40), data.Result.Summary.FinalShares)
 	require.InDelta(t, 8.2, data.Result.Summary.Dividends, 1e-6)
+}
+
+func TestSimulateHK(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Persist().Reply(200).
+		BodyString(`var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,,,";`)
+	gock.New("https://hq.sinajs.cn").Get("/list=hk00700,hk00700_i").Persist().Reply(200).BodyString(`var hq_str_hk00700="TENCENT,腾讯控股,508.500,510.000,514.500,507.000,512.000,2.000,0.392,512.00000,512.50000,7662280393,14986877,0.000,0.000,542.266,345.980,2025/05/27,16:08";
+var hq_str_hk00700_i="EQTY,MAIN,542.266,345.980,2.9127,0,0,9189794319,0,9189794319,0,195076015710.40,51819945047.20,5.69,1,腾讯控股,3.700,0.5,100,腾讯控股,50028.230,209573020603.860,216730058624.020,1216841671768.900,,,0.8788,122.528696,,413.391|473.070|518.000,4.756824,2.589747,51,HKD";
+`)
+	days := `"2026-06-30,400,400,400,400,100,0,0,0,0,0.1","2026-07-01,396,396,396,396,100,0,0,0,0,0.1","2026-07-02,79.2,79.2,79.2,79.2,100,0,0,0,0,0.1"`
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("secid", "116.00700").Persist().Reply(200).
+		BodyString(`{"data":{"code":"00700","market":116,"klines":[` + days + `]}}`)
+	gock.New("https://datacenter-web.eastmoney.com").Get("/api/data/v1/get").MatchParam("reportName", "RPT_HKF10_MAIN_DIVBASIC").Persist().Reply(200).
+		BodyString(`{"success":true,"code":0,"result":{"pages":1,"count":1,"data":[{"SECURITY_CODE":"00700","NOTICE_DATE":"2026-03-18 00:00:00","YEAR":"2025","REPORT_TYPE":"年度分配","PLAN_EXPLAIN":"每股派美元0.5元(相当于港币4元(计算值))","EX_DIVIDEND_DATE":"2026/07/01","DIVIDEND_DATE":null,"TRANSFER_END_DATE":null,"IS_BFP":"0"}]}}`)
+	// 港股前复权价 = 不复权价 × f：07-01 派 4（比例 0.99），07-02 一拆五（比例 0.2）。
+	gock.New("https://finance.sina.com.cn").Get("/stock/hkstock/00700/qfq.js").Persist().Reply(200).
+		BodyString(`var hk00700qfq={"total":3,"data":[{"d":"2026-07-02","f":"1"},{"d":"2026-07-01","f":"0.2"},{"d":"1900-01-01","f":"0.198"}]}`)
+
+	out, err := execute(t, "HK00700", "--date", "2026-06-30", "--shares", "100", "--end", "2026-07-02")
+	require.NoError(t, err)
+	for _, want := range []string{
+		"腾讯控股 HK00700",
+		"东方财富港股分红派息",
+		"金额单位港币（HKD，不换算汇率）",
+		"期末卖出另计印花税 0.1%",
+		"每股派美元 0.5 元，折合港币 4 元（港币金额为折算值）（东方财富）",
+		"1 股拆为 5 股（复权因子）",
+		"股数        \t100 → 500",
+		"按复权因子补一次送股或拆股（1 股变 5 股）",
+		"模拟按东方财富港股分红派息机械计算",
+	} {
+		require.Contains(t, out, want)
+	}
+
+	// 不是整手报错。
+	_, err = execute(t, "HK00700", "--date", "2026-06-30", "--shares", "150", "--end", "2026-07-02")
+	require.ErrorContains(t, err, "100 股的整数倍")
+
+	outJSON, err := execute(t, "HK00700", "--date", "2026-06-30", "--shares", "100", "--end", "2026-07-02", "--json")
+	require.NoError(t, err)
+	var data struct {
+		Currency string `json:"currency"`
+		Result   struct {
+			Options struct {
+				Lot int64 `json:"lot"`
+			} `json:"options"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(outJSON), &data))
+	require.Equal(t, "HKD", data.Currency)
+	require.Equal(t, int64(100), data.Result.Options.Lot)
 }

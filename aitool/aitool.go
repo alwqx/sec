@@ -195,6 +195,7 @@ func Default(macro MacroSource) *Registry {
 		OwnerEarningsTool(),
 		PortfolioLookThroughTool(),
 		FilingsTool(),
+		SimulateHoldingTool(),
 	}
 	if macro != nil {
 		tools = append(tools, MacroSeriesTool(macro))

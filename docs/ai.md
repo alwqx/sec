@@ -113,6 +113,7 @@ func Default(macro MacroSource) *Registry // 第一批 7 类工具；宏观数�
 | `get_owner_earnings` | `valuation.Analyze` 的 DCF 与 `yields` | 近 3 个年报的所有者收益、自由现金流及所用科目和 3 年平均，收益率与国债收益率对照，反向 DCF 隐含增长率及其假设；约 2.5 KB，港股返回参数错误 |
 | `get_portfolio_lookthrough` | `watchlist.Default` + `lookthrough.Load`（与 `sec watch earnings` 相同） | 自选持仓（填了持仓股数的证券）的看透盈余：逐只应占净利润、应占分红与留存、应占所有者收益（金额是原币元，公司净利润是亿），分币种小计的持仓市值、覆盖率、组合 PE、盈利收益率、所有者收益率、分红比例，可选同源汇率折算总计；明细最多 30 只，每只取数不超过 25 秒且给本次调用留 4 秒，超时的持仓只写原因；没有持仓时 `rows` 为空。只读，不改自选。**会把用户的持仓股数、持仓市值和应占盈余作为工具结果发给所配置的模型服务商**（`sec ask`、Desktop 对话），不想发送时不要问持仓相关的问题，或不填持仓股数 |
 | `list_filings` | `provider/cninfo` 公告、`provider/edgar` 申报 | 标题、类型、日期、链接，最多 20 条；不含正文 |
+| `simulate_holding` | `holding.Simulate`（与 `sec simulate` 相同） | 持有模拟的汇总、逐年明细（最多 20 年）、等比复权对照和数据核对提示；不含每日曲线和流水，约 4 KB；`notes` 写明不复权加逐笔事件的口径、税制和币种 |
 | `align_cross_asset` | `crossasset.Align` + `cmd/macro.CrossAsset` | 宏观按公布时点对齐到锚资产交易日的最近 20 行、每条宏观序列最近 8 期的公布时点与生效日、排除原因、市场时区与日历说明；宏观值标 `point_in_time: false` |
 | `compare_cn_us_macro` | `macrodata.ComparisonPairs` + `cmd/macro.Compare` | 每组配对的口径差异说明、可比标记、两侧摘要；只有可比配对有后端计算的中美差值 |
 | `get_macro_series` | `provider/macrodata` 统一导出 | 按 `series` 的口径说明（频率、季调、价格基准）+ 最近 12 期观测；同比用官方值或标明是计算值 |

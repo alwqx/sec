@@ -56,4 +56,27 @@ func TestParseInfoPartProfileOfHstockEmptyFields(t *testing.T) {
 	require.Equal(t, "62", p.Category)
 	require.Equal(t, "TRST", p.HKType)
 	require.Equal(t, "HKD", p.Currency)
+	require.EqualValues(t, 500, p.LotSize)
+}
+
+func TestQueryHKLotSize(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://hq.sinajs.cn").Get("/list=hk00700,hk00700_i").Reply(200).BodyString(`var hq_str_hk00700="TENCENT,腾讯控股,508.500,510.000,514.500,507.000,512.000,2.000,0.392,512.00000,512.50000,7662280393,14986877,0.000,0.000,542.266,345.980,2025/05/27,16:08";
+var hq_str_hk00700_i="EQTY,MAIN,542.266,345.980,2.9127,0,0,9189794319,0,9189794319,0,195076015710.40,51819945047.20,5.69,1,腾讯控股,3.700,0.5,100,腾讯控股,50028.230,209573020603.860,216730058624.020,1216841671768.900,,,0.8788,122.528696,,413.391|473.070|518.000,4.756824,2.589747,51,HKD";
+`)
+	lot, currency, err := QueryHKLotSize(context.Background(), "HK00700")
+	require.NoError(t, err)
+	require.EqualValues(t, 100, lot)
+	require.Equal(t, "HKD", currency)
+
+	// 每手股数一列为空时报 ErrNoLotSize。
+	gock.New("https://hq.sinajs.cn").Get("/list=hk00001,hk00001_i").Reply(200).BodyString(`var hq_str_hk00001="CKH HOLDINGS,长和,50.000,50.000,50.000,50.000,50.000,0.000,0.000,50.00000,50.05000,1,1,0.000,0.000,60.000,40.000,2025/05/27,16:08";
+var hq_str_hk00001_i="EQTY,MAIN,60.000,40.000,1,0,0,1,0,1,0,1.00,1.00,1.00,1,长和,0.000,0.5,,长和,0.000,0.000,0.000,0.000,,,0.8788,1,,1|1|1,1,1,51,HKD";
+`)
+	_, currency, err = QueryHKLotSize(context.Background(), "HK00001")
+	require.ErrorIs(t, err, ErrNoLotSize)
+	require.Equal(t, "HKD", currency)
+
+	_, _, err = QueryHKLotSize(context.Background(), "SH600036")
+	require.Error(t, err)
 }

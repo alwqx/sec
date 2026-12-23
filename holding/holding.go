@@ -38,6 +38,7 @@ const (
 	MarketCNStock                // 沪深 A 股个股
 	MarketCNFund                 // 沪深场内基金（ETF / LOF）
 	MarketUSStock                // 美股个股
+	MarketHKStock                // 港股（东方财富港股分红派息 + 新浪等比因子核对）
 )
 
 // ratioTolerance 是核对除权比例时允许的相对误差。
@@ -48,6 +49,10 @@ const (
 	factorSplitEps = 1e-6
 	factorCashEps  = 1e-6
 )
+
+// HKStampTax 是港股的印花税率（0.1%，买卖双方各付），没有显式指定时用于「期末卖出净额」；
+// 引擎只在卖出时收印花税，买入和分红再投入的那一半没有计入，在输出里说明。
+const HKStampTax = 0.001
 
 // staleDays 是最后一根 K 线早于结束日超过多少天时提示停牌或退市。
 const staleDays = 30
@@ -91,21 +96,24 @@ func isCNFundCode(code string) bool {
 	return false
 }
 
-// Classify 判断 exCode 对应的市场类型：支持沪深 A 股个股、沪深 ETF/LOF 和美股个股；
-// 指数、港股、北交所和场外基金返回 MarketUnsupported 和中文原因。
+// Classify 判断 exCode 对应的市场类型：支持沪深 A 股个股、沪深 ETF/LOF、美股个股和港股；
+// 指数、北交所和场外基金返回 MarketUnsupported 和中文原因。
 func Classify(exCode string) (MarketKind, error) {
 	code := strings.ToUpper(strings.TrimSpace(exCode))
 	if sina.IsIndexCode(code) {
 		return MarketUnsupported, fmt.Errorf("模拟投资不支持指数 %s", exCode)
 	}
 	if types.IsHCode(code) {
-		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，港股 %s 暂不支持", exCode)
+		if hkStockCode.MatchString(code) {
+			return MarketHKStock, nil
+		}
+		return MarketUnsupported, fmt.Errorf("模拟投资不支持港股代码 %s，请使用 5 位数字代码，如 HK00700", exCode)
 	}
 	if strings.HasPrefix(code, "BJ") {
-		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，北交所 %s 暂不支持", exCode)
+		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF、美股个股和港股，北交所 %s 暂不支持", exCode)
 	}
 	if strings.HasPrefix(code, "OF") {
-		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，场外基金 %s 不支持（场内 ETF/LOF 请使用 SH/SZ 代码，如 SH510300）", exCode)
+		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF、美股个股和港股，场外基金 %s 不支持（场内 ETF/LOF 请使用 SH/SZ 代码，如 SH510300）", exCode)
 	}
 	if (strings.HasPrefix(code, "SH") || strings.HasPrefix(code, "SZ")) && len(code) == 8 && cnDigits.MatchString(code[2:]) {
 		if backtest.Supported(code) == nil {
@@ -118,27 +126,34 @@ func Classify(exCode string) (MarketKind, error) {
 	if types.IsMCode(code) && usStockSymbol.MatchString(code[1:]) {
 		return MarketUSStock, nil
 	}
-	return MarketUnsupported, fmt.Errorf("模拟投资目前只支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，%s 不支持", exCode)
+	return MarketUnsupported, fmt.Errorf("模拟投资目前只支持沪深 A 股个股、沪深 ETF/LOF、美股个股和港股，%s 不支持", exCode)
 }
 
-// Supported 判断能否做持有模拟：支持沪深 A 股个股、沪深 ETF/LOF 和美股个股。
+// Supported 判断能否做持有模拟：支持沪深 A 股个股、沪深 ETF/LOF、美股个股和港股。
 func Supported(exCode string) error {
 	_, err := Classify(exCode)
 	return err
 }
 
-// Currency 返回证券的计价币种：美股为 USD，沪深证券为 CNY。
+// Currency 返回证券的计价币种：美股为 USD，港股为 HKD，沪深证券为 CNY。
 func Currency(exCode string) string {
-	if kind, _ := Classify(exCode); kind == MarketUSStock {
+	switch kind, _ := Classify(exCode); kind {
+	case MarketUSStock:
 		return "USD"
+	case MarketHKStock:
+		return "HKD"
 	}
 	return "CNY"
 }
 
-// Lot 返回证券的一手股数（份数）：美股 1 股，沪深 A 股和沪深基金 100 股/份。
+// Lot 返回证券的一手股数（份数）：美股 1 股，沪深 A 股和沪深基金 100 股/份；
+// 港股每手股数不固定，返回 0，由 Simulate 从新浪行情读取。
 func Lot(exCode string) int64 {
-	if kind, _ := Classify(exCode); kind == MarketUSStock {
+	switch kind, _ := Classify(exCode); kind {
+	case MarketUSStock:
 		return 1
+	case MarketHKStock:
+		return 0
 	}
 	return 100
 }
@@ -166,6 +181,39 @@ func ListedFundExCode(exCode string) (string, bool) {
 	return "", false
 }
 
+// PickSecurity 从搜索结果选出证券：新浪搜索把沪深 ETF / LOF 也返回为 OF 开头（如 OF510300），
+// 若同代码存在 SH/SZ 条目则优先使用；若用户未显式输入 OF 且属于沪深场内基金号段，则映射为 SH/SZ 代码。
+func PickSecurity(rawArg string, secs []*sina.BasicSecurity) *sina.BasicSecurity {
+	sec := secs[0]
+	if sina.IsFundCode(sec.ExCode) {
+		for _, candidate := range secs[1:] {
+			if candidate != nil && candidate.Code == sec.Code && Supported(candidate.ExCode) == nil {
+				return candidate
+			}
+		}
+		if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rawArg)), "OF") {
+			if listed, ok := ListedFundExCode(sec.ExCode); ok {
+				copied := *sec
+				copied.ExCode = listed
+				return &copied
+			}
+		}
+	}
+	return sec
+}
+
+// DefaultStampTax 是没有显式指定印花税率时「期末卖出净额」用的税率：沪深 A 股个股 0.05%，港股 0.1%，
+// 沪深基金免征、美股没有印花税，都是 0。
+func DefaultStampTax(kind MarketKind) float64 {
+	switch kind {
+	case MarketCNStock:
+		return backtest.DefaultConfig().StampTax
+	case MarketHKStock:
+		return HKStampTax
+	}
+	return 0
+}
+
 // IsUSStock 报告 exCode 是否为美股个股。
 func IsUSStock(exCode string) bool {
 	kind, _ := Classify(exCode)
@@ -181,6 +229,8 @@ func quoteReq(exCode, begin, end string, fqt eastmoney.FuQuanType) *eastmoney.Ge
 		req.Code, req.MarketCode = exCode[2:], int(eastmoney.MarketTypeSzSe)
 	case strings.HasPrefix(exCode, "$"):
 		req.Code, req.MarketCode = exCode[1:], int(eastmoney.MarketTypeNasdaq)
+	case strings.HasPrefix(exCode, "HK"):
+		req.Code, req.MarketCode = exCode[2:], int(eastmoney.MarketTypeHK)
 	}
 	return req
 }
@@ -189,15 +239,19 @@ func compact(date string) string { return strings.ReplaceAll(date, "-", "") }
 
 // Load 并发读取 begin 到 end（YYYY-MM-DD，含）的数据。
 // 沪深 A 股个股用东方财富 + 新浪分红送转并用等比因子核对；
-// 沪深 ETF/LOF 和美股用新浪差价复权因子反推分红与拆合股（份额折算），并用东方财富前复权逐段核对。
+// 沪深 ETF/LOF 和美股用新浪差价复权因子反推分红与拆合股（份额折算），并用东方财富前复权逐段核对；
+// 港股用东方财富港股分红派息（折合港币）并用新浪等比因子核对，补上送股和拆合股。
 func Load(ctx context.Context, exCode, begin, end string) (*Data, error) {
 	exCode = strings.ToUpper(strings.TrimSpace(exCode))
 	kind, err := Classify(exCode)
 	if err != nil {
 		return nil, err
 	}
-	if kind == MarketCNStock {
+	switch kind {
+	case MarketCNStock:
 		return loadCNStock(ctx, exCode, begin, end)
+	case MarketHKStock:
+		return loadHKStock(ctx, exCode, begin, end)
 	}
 	return loadFactorMarket(ctx, exCode, begin, end)
 }
@@ -655,11 +709,18 @@ func (e *LoadError) Error() string { return e.Err.Error() }
 func (e *LoadError) Unwrap() error { return e.Err }
 
 // Simulate 读取数据并模拟，附上等比复权对照和数据核对的提示。end 为空时取上海时区今天。
+// 港股的每手股数从新浪行情读取（忽略 opts.Lot）；读不到时只给 --cash 报错，给了股数时按 1 股一手计算并提示；
+// 不是港币交易的柜台（人民币柜台等）报错。
 // 读取数据失败时返回 *LoadError。
 func Simulate(ctx context.Context, exCode string, order backtest.Order, end string, opts backtest.HoldOptions) (*backtest.HoldResult, error) {
+	exCode = strings.ToUpper(strings.TrimSpace(exCode))
 	kind, err := Classify(exCode)
 	if err != nil {
 		return nil, err
+	}
+	if kind == MarketHKStock {
+		// 先按 1 股一手做联网前的检查，读到每手股数后再检查一次。
+		opts.Lot = 1
 	}
 	if opts.Lot == 0 {
 		opts.Lot = Lot(exCode)
@@ -669,7 +730,7 @@ func Simulate(ctx context.Context, exCode string, order backtest.Order, end stri
 		opts.Fees.StampTax = 0
 	}
 	if tax, _, err := backtest.ParseTax(opts.Tax); err == nil && tax == backtest.TaxCN && kind != MarketCNStock {
-		return nil, errors.New("A 股差别化红利税（--tax cn）只适用于沪深 A 股个股，沪深基金和美股请使用 none 或固定税率（如 0.1）")
+		return nil, errors.New("A 股差别化红利税（--tax cn）只适用于沪深 A 股个股，沪深基金、美股和港股请使用 none 或固定税率（如 0.1）")
 	}
 	if err := backtest.ValidateHold(order, opts); err != nil {
 		return nil, err
@@ -683,9 +744,34 @@ func Simulate(ctx context.Context, exCode string, order backtest.Order, end stri
 	if end < order.Date {
 		return nil, fmt.Errorf("结束日 %s 早于买入日 %s", end, order.Date)
 	}
+	lotWarning := ""
+	if kind == MarketHKStock {
+		lot, currency, err := getHKLot(ctx, exCode)
+		if currency != "" && currency != "HKD" {
+			// 人民币柜台（如 HK80700）、美元柜台的价格不是港币，和按折合港币计入的派息混在一起没有意义。
+			return nil, fmt.Errorf("%s 以 %s 交易，模拟投资只支持港币柜台（如 HK00700）", exCode, currency)
+		}
+		switch {
+		case err == nil:
+			opts.Lot = lot
+			if err := backtest.ValidateHold(order, opts); err != nil {
+				return nil, err
+			}
+		case !errors.Is(err, sina.ErrNoLotSize):
+			// 新浪行情请求失败（不是行情里没有这一列）时不降级：交易币种也没有读到，人民币柜台的检查会被跳过。
+			return nil, &LoadError{fmt.Errorf("查询 %s 的每手股数失败: %w", exCode, err)}
+		case order.Shares == 0:
+			return nil, fmt.Errorf("读不到 %s 的每手股数（%v），不能按投入现金计算能买多少手，请改用 --shares 指定买入股数", exCode, err)
+		default:
+			lotWarning = fmt.Sprintf("读不到每手股数（%v），买入股数没有按整手检查，分红再投入按 1 股一手计算", err)
+		}
+	}
 	data, err := Load(ctx, exCode, order.Date, end)
 	if err != nil {
 		return nil, &LoadError{err}
+	}
+	if lotWarning != "" {
+		data.Warnings = append([]string{lotWarning}, data.Warnings...)
 	}
 	result, err := backtest.Hold(data.Bars, data.Actions, order, opts)
 	if err != nil {
