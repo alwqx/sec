@@ -1,6 +1,7 @@
 export type Page =
   | 'watch'
   | 'research'
+  | 'simulate'
   | 'ask'
   | 'ipo'
   | 'announcements'
@@ -29,6 +30,7 @@ export const navGroups: readonly NavGroup[] = [
     items: [
       { id: 'watch', title: '自选' },
       { id: 'research', title: '研究' },
+      { id: 'simulate', title: '模拟投资' },
       { id: 'ask', title: 'AI 问答' },
     ],
   },

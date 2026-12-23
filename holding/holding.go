@@ -373,7 +373,15 @@ func CheckActions(bars []backtest.Bar, actions []backtest.Action, segments []sin
 	return warnings
 }
 
+// LoadError 表示读取行情或分红送转失败（上游问题），和参数、区间等输入错误区分开；错误文字不变。
+type LoadError struct{ Err error }
+
+func (e *LoadError) Error() string { return e.Err.Error() }
+
+func (e *LoadError) Unwrap() error { return e.Err }
+
 // Simulate 读取数据并模拟，附上等比复权对照和数据核对的提示。end 为空时取上海时区今天。
+// 读取数据失败时返回 *LoadError。
 func Simulate(ctx context.Context, exCode string, order backtest.Order, end string, opts backtest.HoldOptions) (*backtest.HoldResult, error) {
 	if err := Supported(exCode); err != nil {
 		return nil, err
@@ -392,7 +400,7 @@ func Simulate(ctx context.Context, exCode string, order backtest.Order, end stri
 	}
 	data, err := Load(ctx, exCode, order.Date, end)
 	if err != nil {
-		return nil, err
+		return nil, &LoadError{err}
 	}
 	result, err := backtest.Hold(data.Bars, data.Actions, order, opts)
 	if err != nil {
@@ -402,6 +410,7 @@ func Simulate(ctx context.Context, exCode string, order backtest.Order, end stri
 		return nil, err
 	}
 	result.Reference = backtest.HoldReference(data.Reference, result.Summary.Begin, result.Summary.Invested)
+	result.ReferenceCurve = backtest.HoldReferenceCurve(data.Reference, result.Summary.Begin, result.Summary.Invested)
 	result.Warnings = append(result.Warnings, data.Warnings...)
 	return result, nil
 }

@@ -118,6 +118,20 @@
       "drawdown_end": "",
       "final_equity": 21111.11
     },
+    "reference_curve": [
+      {
+        "date": "2026-06-30",
+        "equity": 20000
+      },
+      {
+        "date": "2026-07-01",
+        "equity": 20000
+      },
+      {
+        "date": "2026-07-02",
+        "equity": 21111.11
+      }
+    ],
     "warnings": []
   }
 }

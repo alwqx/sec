@@ -75,6 +75,7 @@ func (s *desktopServer) Handler() http.Handler {
 	mux.Handle("GET /api/v1/fx/data", s.withAuth(http.HandlerFunc(s.handleFXData)))
 	mux.Handle("GET /api/v1/history", s.withAuth(http.HandlerFunc(s.handleHistory)))
 	mux.Handle("GET /api/v1/strategy", s.withAuth(http.HandlerFunc(s.handleStrategy)))
+	mux.Handle("GET /api/v1/simulate", s.withAuth(http.HandlerFunc(s.handleSimulate)))
 	mux.Handle("GET /api/v1/valuation", s.withAuth(http.HandlerFunc(s.handleValuation)))
 	mux.Handle("GET /api/v1/quality", s.withAuth(http.HandlerFunc(s.handleQuality)))
 	mux.Handle("GET /api/v1/ipo/prospectuses", s.withAuth(http.HandlerFunc(s.handleProspectuses)))

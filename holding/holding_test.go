@@ -2,6 +2,7 @@ package holding
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -208,4 +209,22 @@ func TestSimulateLive(t *testing.T) {
 	require.NoError(t, err)
 	t.Logf("2014 起：持有模拟 %.2f%%，等比复权 %.2f%%", r.Summary.TotalReturn, r.Reference.TotalReturn)
 	require.InDelta(t, r.Reference.TotalReturn, r.Summary.TotalReturn, 2)
+}
+
+// 读取数据失败时返回 LoadError，入口据此区分上游故障和输入错误；错误文字不变。
+func TestSimulateLoadError(t *testing.T) {
+	defer gock.Off()
+	mockUpstream(200)
+	saved := getDividendPlans
+	defer func() { getDividendPlans = saved }()
+	getDividendPlans = func(context.Context, string) ([]*eastmoney.DividendPlan, error) {
+		return nil, fmt.Errorf("上游超时")
+	}
+	_, err := Simulate(context.Background(), "SH600036", backtest.Order{Date: "2026-06-30", Shares: 1000}, "2026-07-31", backtest.HoldOptions{})
+	var loadErr *LoadError
+	require.ErrorAs(t, err, &loadErr)
+	require.EqualError(t, err, "查询东方财富分红送转失败: 上游超时")
+
+	_, err = Simulate(context.Background(), "SH600036", backtest.Order{Date: "2026-06-30", Shares: 1000}, "2026-06-01", backtest.HoldOptions{})
+	require.False(t, errors.As(err, &loadErr), "输入错误不是 LoadError")
 }

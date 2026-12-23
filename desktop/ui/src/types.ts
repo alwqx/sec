@@ -953,3 +953,21 @@ export interface QualityResult {
   years: QualityYear[]; summaries: QualitySummary[]; retention: QualityRetention; shares: QualityShares
   peers?: QualityPeers | null; peers_note?: string; notes: string[]; disclaimer: string
 }
+
+// 模拟投资（GET /api/v1/simulate），和 sec simulate --json 的输出一致，见 backtest/hold.go。
+export interface HoldOrder { date: string; shares: number; cash: number; price: number; at_open: boolean }
+export interface HoldFees { cash: number; commission: number; min_commission: number; stamp_tax: number; slippage: number }
+export interface HoldOptions { fees: HoldFees; reinvest: boolean; tax: string; lot: number }
+export interface HoldSummary extends BacktestPerformance {
+  begin: string; end: string; buy_price: number; invested: number; initial_shares: number; final_shares: number; final_close: number; final_cash: number
+  dividends: number; reinvested: number; fees: number; price_gain: number; yield_on_cost: number; sell_fee: number; liquidation_value: number; tax: string
+  dividends_after_tax?: number; tax_paid?: number; tax_note?: string
+}
+export interface HoldYear { year: string; begin_equity: number; end_equity: number; return: number; dividends: number; bonus_shares: number; end_shares: number; end_close: number; tax?: number }
+export interface HoldEvent { date: string; type: 'buy' | 'dividend' | 'bonus' | 'split' | 'reinvest'; shares: number; shares_after: number; price: number; amount: number; fee: number; tax?: number; cash_after: number; note: string; source: string }
+export interface HoldPoint { date: string; equity: number; shares: number; cash: number; close: number; dividends_cum: number }
+export interface HoldResult {
+  order: HoldOrder; options: HoldOptions; summary: HoldSummary; years: HoldYear[]; ledger: HoldEvent[]; curve: HoldPoint[]
+  reference: BacktestPerformance | null; reference_curve?: { date: string; equity: number }[]; warnings: string[]
+}
+export interface SimulateResponse { ex_code: string; name: string; currency: string; result: HoldResult }

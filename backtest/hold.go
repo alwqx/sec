@@ -112,7 +112,7 @@ type HoldSummary struct {
 	TaxNote           string   `json:"tax_note,omitempty"`            // 税制说明
 }
 
-// HoldResult 是一次持有模拟的结果。Reference 由调用方按等比前复权价格计算，引擎不填写。
+// HoldResult 是一次持有模拟的结果。Reference 和 ReferenceCurve 由调用方按等比前复权价格计算，引擎不填写。
 type HoldResult struct {
 	Order     Order        `json:"order"`
 	Options   HoldOptions  `json:"options"`
@@ -121,7 +121,9 @@ type HoldResult struct {
 	Ledger    []HoldEvent  `json:"ledger"`
 	Curve     []HoldPoint  `json:"curve"`
 	Reference *Performance `json:"reference"`
-	Warnings  []string     `json:"warnings"`
+	// ReferenceCurve 是对照的每日资产，取不到复权价格时为空。
+	ReferenceCurve []ReferencePoint `json:"reference_curve,omitempty"`
+	Warnings       []string         `json:"warnings"`
 }
 
 // 红利税制。固定税率用小数表示，如 0.1。
@@ -600,9 +602,14 @@ func holdYears(curve []HoldPoint, ledger []HoldEvent, invested float64, taxed bo
 	return years
 }
 
-// HoldReference 用复权收盘价计算从 begin（含）起买入持有的表现，作为持有模拟的对照：
-// 资产 = 投入 × 收盘价 ÷ 第一天收盘价，没有费用和取整。prices 的 Equity 是复权收盘价，按日期升序；begin 之后没有价格时返回 nil。
-func HoldReference(prices []Point, begin string, invested float64) *Performance {
+// ReferencePoint 是等比复权对照的每日资产。
+type ReferencePoint struct {
+	Date   string  `json:"date"`
+	Equity float64 `json:"equity"`
+}
+
+// referenceCurve 是从 begin（含）起买入持有的资产：投入 × 收盘价 ÷ 第一天收盘价，没有费用和取整。
+func referenceCurve(prices []Point, begin string, invested float64) []Point {
 	curve := []Point{}
 	base := 0.0
 	for _, p := range prices {
@@ -614,10 +621,30 @@ func HoldReference(prices []Point, begin string, invested float64) *Performance 
 		}
 		curve = append(curve, Point{Date: p.Date, Equity: invested * p.Equity / base})
 	}
+	return curve
+}
+
+// HoldReference 用复权收盘价计算从 begin（含）起买入持有的表现，作为持有模拟的对照：
+// 资产 = 投入 × 收盘价 ÷ 第一天收盘价，没有费用和取整。prices 的 Equity 是复权收盘价，按日期升序；begin 之后没有价格时返回 nil。
+func HoldReference(prices []Point, begin string, invested float64) *Performance {
+	curve := referenceCurve(prices, begin, invested)
 	if len(curve) == 0 || invested <= 0 {
 		return nil
 	}
 	p := performance(curve, invested, func(p Point) float64 { return p.Equity })
 	p.FinalEquity = round(p.FinalEquity)
 	return &p
+}
+
+// HoldReferenceCurve 是 HoldReference 的每日资产（保留两位小数），供图表叠加对照线；没有价格时返回 nil。
+func HoldReferenceCurve(prices []Point, begin string, invested float64) []ReferencePoint {
+	curve := referenceCurve(prices, begin, invested)
+	if len(curve) == 0 || invested <= 0 {
+		return nil
+	}
+	points := make([]ReferencePoint, len(curve))
+	for i, p := range curve {
+		points[i] = ReferencePoint{Date: p.Date, Equity: round(p.Equity)}
+	}
+	return points
 }

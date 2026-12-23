@@ -183,7 +183,7 @@ sec telemetry clear
 ### 前端（`desktop/ui/src/telemetry.ts`）
 
 - 挂载前（`main.tsx`）读取 `GET /api/v1/telemetry/settings`，只有 `enabled` 为 true 时才发送；读取前最多缓存 20 条，读取失败视为关闭。设置页切换开关后立即生效；应用运行中用 CLI 改了开关，打开设置页即同步。
-- `page_view`：10 个导航页（`watch`→`watchlist`、`ask`→`ai`，其余同名）与研究页 8 个个股栏目（选中证券时才带 `tab`）。首个页面浏览带 `render_ms`，即本地工作区读取完成（首次可交互）的耗时。
+- `page_view`：11 个导航页（`watch`→`watchlist`、`ask`→`ai`，其余同名）与研究页 8 个个股栏目（选中证券时才带 `tab`）。首个页面浏览带 `render_ms`，即本地工作区读取完成（首次可交互）的耗时。
 - `ui_error`：`ErrorBoundary` 捕获渲染错误时只发送边界名（`app` 整个应用、`page` 导航页、`panel` 研究页栏目、`component` 局部组件），不发送错误信息与堆栈。
 - 使用 `fetch` + `keepalive` 发送，全部静默失败，不影响界面；不引入任何第三方埋点 SDK。
 - 设置页「使用统计与性能改进」面板：关闭/开启按钮（默认开启，点击关闭立即持久化 `enabled: false` 并停止发送；环境变量强制关闭时置灰并说明原因）、显示并可重置安装标识（需二次确认）、本机待发送条数，以及「会收集 / 绝不收集」说明。
