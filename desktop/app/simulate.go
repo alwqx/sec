@@ -45,22 +45,23 @@ var (
 	resolveSecurity = sina.Resolve
 )
 
-// simulateCode 接受带交易所前缀的沪深六位代码，也接受只有六位数字的代码（之后按搜索结果补交易所）。
-var simulateCode = regexp.MustCompile(`^(SH|SZ)?[0-9]{6}$`)
+// simulateCode 接受沪深六位代码（带或不带 SH/SZ 前缀）和美股代码（如 $AAPL、$BRK.B）。
+var simulateCode = regexp.MustCompile(`^(?:(SH|SZ)?[0-9]{6}|\$[A-Z][A-Z0-9.\-]*)$`)
 
 // simulateRequest 是校验后的模拟参数。
 type simulateRequest struct {
-	code  string
-	order backtest.Order
-	end   string
-	opts  backtest.HoldOptions
+	code        string
+	order       backtest.Order
+	end         string
+	opts        backtest.HoldOptions
+	stampTaxSet bool
 }
 
 // key 是缓存键，包含影响结果的全部参数。
 func (r simulateRequest) key() string {
 	f := r.opts.Fees
-	return fmt.Sprintf("%s|%s|%s|%d|%g|%g|%t|%t|%s|%g|%g|%g|%g", r.code, r.order.Date, r.end, r.order.Shares, r.order.Cash, r.order.Price, r.order.AtOpen,
-		r.opts.Reinvest, r.opts.Tax, f.Commission, f.MinCommission, f.StampTax, f.Slippage)
+	return fmt.Sprintf("%s|%s|%s|%d|%g|%g|%t|%t|%s|%g|%g|%g|%g|%t", r.code, r.order.Date, r.end, r.order.Shares, r.order.Cash, r.order.Price, r.order.AtOpen,
+		r.opts.Reinvest, r.opts.Tax, f.Commission, f.MinCommission, f.StampTax, f.Slippage, r.stampTaxSet)
 }
 
 // simulateDate 接受 YYYY-MM-DD 和 YYYYMMDD，返回 YYYY-MM-DD；和 sec simulate 一致。
@@ -79,10 +80,13 @@ func parseSimulate(q url.Values) (simulateRequest, error) {
 	var req simulateRequest
 	req.code = strings.ToUpper(strings.TrimSpace(q.Get("code")))
 	if !simulateCode.MatchString(req.code) {
-		return req, errors.New("请提供沪深 A 股六位代码，如 SH600036 或 600036")
+		return req, errors.New("请提供沪深代码或美股代码，如 SH600036、SH510300 或 $AAPL")
 	}
-	if len(req.code) == 8 {
-		if err := holding.Supported(req.code); err != nil {
+	var kind holding.MarketKind
+	if len(req.code) != 6 {
+		var err error
+		kind, err = holding.Classify(req.code)
+		if err != nil {
 			return req, err
 		}
 	}
@@ -124,6 +128,7 @@ func parseSimulate(q url.Values) (simulateRequest, error) {
 	}
 	defaults := backtest.DefaultConfig()
 	req.opts.Fees = backtest.Config{Commission: defaults.Commission, MinCommission: defaults.MinCommission, StampTax: defaults.StampTax}
+	req.stampTaxSet = strings.TrimSpace(q.Get("stamp_tax")) != ""
 	for _, item := range []struct {
 		name, label string
 		target      *float64
@@ -136,6 +141,12 @@ func parseSimulate(q url.Values) (simulateRequest, error) {
 		if err := number(item.name, item.label, item.target, item.percent); err != nil {
 			return req, err
 		}
+	}
+	if !req.stampTaxSet && (kind == holding.MarketCNFund || kind == holding.MarketUSStock) {
+		req.opts.Fees.StampTax = 0
+	}
+	if kind == holding.MarketCNFund {
+		req.opts.Fees.StampTax = 0
 	}
 	switch at := q.Get("at"); at {
 	case "", "close":
@@ -154,10 +165,16 @@ func parseSimulate(q url.Values) (simulateRequest, error) {
 	if req.opts.Tax, _, err = backtest.ParseTax(q.Get("tax")); err != nil {
 		return req, err
 	}
+	if req.opts.Tax == backtest.TaxCN && (kind == holding.MarketCNFund || kind == holding.MarketUSStock) {
+		return req, errors.New("A 股差别化红利税（--tax cn）只适用于沪深 A 股个股，沪深基金和美股请使用 none 或固定税率（如 0.1）")
+	}
+	if kind == holding.MarketUSStock {
+		req.opts.Lot = 1
+	}
 	return req, backtest.ValidateHold(req.order, req.opts)
 }
 
-// loadSimulate 补全代码和名称后模拟。只有六位数字时必须搜到证券；带交易所时名称取不到也照常模拟。
+// loadSimulate 补全代码和名称后模拟。只有六位数字时必须搜到证券；带市场前缀时名称取不到也照常模拟。
 func loadSimulate(ctx context.Context, req simulateRequest) (*simulateResponse, error) {
 	exCode, name := req.code, ""
 	secs, err := resolveSecurity(ctx, req.code)
@@ -168,16 +185,47 @@ func loadSimulate(ctx context.Context, req simulateRequest) (*simulateResponse, 
 		if len(secs) == 0 || secs[0] == nil {
 			return nil, fmt.Errorf("未找到证券: %s", req.code)
 		}
-		exCode = strings.ToUpper(secs[0].ExCode)
+		picked := secs[0]
+		if sina.IsFundCode(picked.ExCode) {
+			found := false
+			for _, c := range secs[1:] {
+				if c != nil && c.Code == picked.Code && holding.Supported(c.ExCode) == nil {
+					picked = c
+					found = true
+					break
+				}
+			}
+			if !found {
+				if listed, ok := holding.ListedFundExCode(picked.ExCode); ok {
+					copied := *picked
+					copied.ExCode = listed
+					picked = &copied
+				}
+			}
+		}
+		exCode = strings.ToUpper(picked.ExCode)
+		name = picked.Name
+	} else {
+		if err == nil && len(secs) > 0 && secs[0] != nil && strings.EqualFold(secs[0].ExCode, exCode) {
+			name = secs[0].Name
+		} else if holding.IsCNFund(exCode) {
+			// 新浪搜索不索引 sh510300 这类带交易所前缀的基金代码，用 6 位数字补名称。
+			if named, err := resolveSecurity(ctx, exCode[2:]); err == nil && len(named) > 0 && named[0] != nil && named[0].Code == exCode[2:] {
+				name = named[0].Name
+			}
+		}
 	}
-	if err == nil && len(secs) > 0 && secs[0] != nil && strings.EqualFold(secs[0].ExCode, exCode) {
-		name = secs[0].Name
+	opts := req.opts
+	if kind, err := holding.Classify(exCode); err == nil {
+		if !req.stampTaxSet && kind != holding.MarketCNStock {
+			opts.Fees.StampTax = 0
+		}
 	}
-	result, err := simulateHolding(ctx, exCode, req.order, req.end, req.opts)
+	result, err := simulateHolding(ctx, exCode, req.order, req.end, opts)
 	if err != nil {
 		return nil, err
 	}
-	return &simulateResponse{ExCode: exCode, Name: name, Currency: "CNY", Result: result}, nil
+	return &simulateResponse{ExCode: exCode, Name: name, Currency: holding.Currency(exCode), Result: result}, nil
 }
 
 // handleSimulate 模拟某天买入一只沪深 A 股后一直持有的总资产变化，结果和 sec simulate --json 相同。

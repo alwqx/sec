@@ -78,6 +78,34 @@ func TestHoldSplit(t *testing.T) {
 	require.Equal(t, int64(400), r.Summary.FinalShares)
 	require.Equal(t, HoldSplit, r.Ledger[1].Type)
 	require.Equal(t, "1 股拆为 4 股", r.Ledger[1].Note)
+
+	// 同日既有分红又有拆股（来自差价复权因子）：先按拆股前股数派现，再拆股。
+	// 10 股 @ 100，同日每股派 2 再 1 拆 2，除权后收盘 49：现金 20 + 20 股 × 49 = 1000。
+	r, err = Hold(bars(100, 49), []Action{{ExDate: "2026-01-02", Cash: 2, Split: 2, Source: "factor"}}, Order{Date: "2026-01-01", Shares: 10}, HoldOptions{Lot: 1})
+	require.NoError(t, err)
+	require.Equal(t, 20.0, r.Summary.Dividends)
+	require.Equal(t, int64(20), r.Summary.FinalShares)
+	require.Equal(t, 1000.0, r.Summary.FinalEquity)
+	require.Equal(t, "每股派 2，1 股拆为 2 股", r.Ledger[1].Note)
+	require.Equal(t, "每股派 2，1 股拆为 2 股", r.Ledger[2].Note)
+	holdEquityIdentity(t, r)
+
+	// 合股 / 份额折算（Split < 1）：1000 份合为 500 份。
+	r, err = Hold(bars(1, 2), []Action{{ExDate: "2026-01-02", Split: 0.5, Source: "factor"}}, Order{Date: "2026-01-01", Shares: 1000}, HoldOptions{Lot: 100})
+	require.NoError(t, err)
+	require.Equal(t, int64(500), r.Summary.FinalShares)
+	require.Equal(t, int64(-500), r.Ledger[1].Shares)
+	require.Equal(t, "1 股合为 0.5 股", r.Ledger[1].Note)
+	require.Equal(t, int64(-500), r.Years[0].BonusShares)
+	holdEquityIdentity(t, r)
+
+	// 停牌期间跨越不同除权日：01-02 先 1 拆 2，01-03 每股派 1（按拆股后的 20 股计），01-05 复牌结算。
+	suspended := dated([]string{"2026-01-01", "2026-01-05"}, 100, 49)
+	r, err = Hold(suspended, []Action{{ExDate: "2026-01-02", Split: 2, Source: "factor"}, {ExDate: "2026-01-03", Cash: 1, Source: "factor"}}, Order{Date: "2026-01-01", Shares: 10}, HoldOptions{Lot: 1})
+	require.NoError(t, err)
+	require.Equal(t, int64(20), r.Summary.FinalShares)
+	require.Equal(t, 20.0, r.Summary.Dividends)
+	require.Equal(t, 1000.0, r.Summary.FinalEquity)
 }
 
 func TestHoldCashRemainder(t *testing.T) {

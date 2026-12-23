@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { simulate } from '../api'
 import { useResource } from '../hooks/useResource'
-import { buildSimulateQuery, emptyDraft, eventNote, eventTypes, feeFields, referenceSeries, simulateCode, taxText, type SimulateDraft, type TaxMode } from '../simulate'
+import { buildSimulateQuery, emptyDraft, eventNote, eventTypes, feeFields, isCNFundCode, referenceSeries, simulateCode, taxText, type SimulateDraft, type TaxMode } from '../simulate'
 import { actionEvent, tracker } from '../telemetry'
 import type { HoldPoint, HoldResult, SimulateResponse } from '../types'
 
@@ -17,7 +17,7 @@ const series = [
 ] as const
 
 // EquityChart 画总资产面积图，叠加累计分红线和等比复权对照线；悬停或左右方向键选择交易日。
-function EquityChart({ curve, reference, invested }: { curve: HoldPoint[]; reference: (number | null)[]; invested: number }) {
+function EquityChart({ curve, reference, invested, closeDigits = 2 }: { curve: HoldPoint[]; reference: (number | null)[]; invested: number; closeDigits?: number }) {
   const [node, setNode] = useState<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(640)
   const [selected, setSelected] = useState<number | null>(null)
@@ -60,7 +60,7 @@ function EquityChart({ curve, reference, invested }: { curve: HoldPoint[]; refer
     <div className="period-readout">
       <strong>{point.date}</strong>
       {shown.map(s => <span key={s.key}><b style={{ background: s.color }} />{s.label} {readout[s.key] == null ? '—' : money(readout[s.key]!)}</span>)}
-      <span>持股 {point.shares.toLocaleString('zh-CN')} · 现金 {money(point.cash)} · 收盘 {point.close.toFixed(2)}</span>
+      <span>持股 {point.shares.toLocaleString('zh-CN')} · 现金 {money(point.cash)} · 收盘 {point.close.toFixed(closeDigits)}</span>
     </div>
     <svg width={width} height={height} role="img" tabIndex={0} aria-label="总资产曲线，叠加累计分红和等比复权对照，左右方向键选择交易日" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setSelected(null)} onKeyDown={key}>
       {[0, .5, 1].map(t => { const value = low + (high + pad - low) * t; return <g key={t}><line className="chart-grid chart-grid--dashed" x1={left} x2={right} y1={y(value)} y2={y(value)} /><text x={left - 6} y={y(value) + 4} textAnchor="end">{Math.round(value).toLocaleString('zh-CN')}</text></g> })}
@@ -79,10 +79,20 @@ function EquityChart({ curve, reference, invested }: { curve: HoldPoint[]; refer
 function Summary({ data }: { data: SimulateResponse }) {
   const r = data.result, s = r.summary
   const taxed = s.tax_paid != null
+  const isUSD = data.currency === 'USD'
+  const moneyUnit = isUSD ? 'USD' : '元'
+  const isFund = isCNFundCode(data.ex_code)
+  const shareUnit = isFund ? '份' : '股'
+  const closeDigits = isFund ? 3 : 2
+  const sellFeeNote = isFund
+    ? `扣佣金 ${money(s.sell_fee)}，无印花税，只用于展示`
+    : isUSD && r.options.fees.stamp_tax === 0
+      ? `扣佣金 ${money(s.sell_fee)}，只用于展示`
+      : `扣佣金和印花税 ${money(s.sell_fee)}，只用于展示`
   const tiles: [string, string, string?][] = [
     ['总投入', money(s.invested)],
-    ['期末资产', money(s.final_equity), `现金 ${money(s.final_cash)} + 持股 ${s.final_shares.toLocaleString('zh-CN')} × ${s.final_close.toFixed(2)}`],
-    ['总收益', percent(s.total_return), `${signedMoney(s.final_equity - s.invested)} 元`],
+    ['期末资产', money(s.final_equity), `现金 ${money(s.final_cash)} + ${isFund ? '持仓' : '持股'} ${s.final_shares.toLocaleString('zh-CN')}${isFund ? ' 份' : ''} × ${s.final_close.toFixed(closeDigits)}`],
+    ['总收益', percent(s.total_return), `${signedMoney(s.final_equity - s.invested)} ${moneyUnit}`],
     ['年化收益', percent(s.annualized)],
     ['最大回撤', drawdown(s.max_drawdown), s.max_drawdown > 0 ? `${s.drawdown_start} 至 ${s.drawdown_end}` : undefined],
     [taxed ? '累计分红（税前）' : '累计现金分红', money(s.dividends), taxed ? `税后 ${money(s.dividends_after_tax ?? 0)}，红利税 ${money(s.tax_paid ?? 0)}` : undefined],
@@ -94,12 +104,12 @@ function Summary({ data }: { data: SimulateResponse }) {
       {tiles.map(([label, value, sub]) => <div key={label} className="metric-tile"><dt>{label}</dt><dd>{value}</dd>{sub && <dd className="simulate-tile-sub">{sub}</dd>}</div>)}
     </dl>
     <div className="table-scroll simulate-breakdown"><table className="data-table"><tbody>
-      <tr><th>买入</th><td className="num-col">{s.begin}，{s.initial_shares.toLocaleString('zh-CN')} 股，成交价 {s.buy_price.toFixed(3)}</td></tr>
+      <tr><th>买入</th><td className="num-col">{s.begin}，{s.initial_shares.toLocaleString('zh-CN')} {shareUnit}，成交价 {s.buy_price.toFixed(3)}</td></tr>
       <tr><th>持仓市值变化</th><td className="num-col">{signedMoney(s.price_gain)}</td></tr>
       <tr><th>费用</th><td className="num-col">{money(s.fees)}</td></tr>
       {r.options.reinvest && <tr><th>再投入金额</th><td className="num-col">{money(s.reinvested)}</td></tr>}
       <tr><th>成本股息率</th><td className="num-col">{s.yield_on_cost.toFixed(2)}%<small>近 12 个月分红 ÷ 总投入</small></td></tr>
-      <tr><th>期末卖出净额</th><td className="num-col">{money(s.liquidation_value)}<small>扣佣金和印花税 {money(s.sell_fee)}，只用于展示</small></td></tr>
+      <tr><th>期末卖出净额</th><td className="num-col">{money(s.liquidation_value)}<small>{sellFeeNote}</small></td></tr>
     </tbody></table></div>
     <p className="data-note">{taxed
       ? '总收益 = 累计分红（税前） + 持仓市值变化 − 费用 − 红利税；持仓市值变化 = 期末市值 − 买入成交额 − 再投入成交额。'
@@ -109,11 +119,11 @@ function Summary({ data }: { data: SimulateResponse }) {
   </>
 }
 
-function Years({ result }: { result: HoldResult }) {
+function Years({ result, closeDigits = 2 }: { result: HoldResult; closeDigits?: number }) {
   const taxed = result.summary.tax_paid != null
   return <div className="table-scroll"><table className="data-table">
     <thead><tr><th>年份</th><th className="num-col">年初资产</th><th className="num-col">年末资产</th><th className="num-col">年收益率</th><th className="num-col">当年分红</th>{taxed && <th className="num-col">红利税</th>}<th className="num-col">送转股数</th><th className="num-col">年末股数</th><th className="num-col">年末收盘</th></tr></thead>
-    <tbody>{result.years.map(y => <tr key={y.year}><td className="mono">{y.year}</td><td className="num-col">{money(y.begin_equity)}</td><td className="num-col">{money(y.end_equity)}</td><td className="num-col">{percent(y.return)}</td><td className="num-col">{money(y.dividends)}</td>{taxed && <td className="num-col">{y.tax == null ? '—' : money(y.tax)}</td>}<td className="num-col">{y.bonus_shares.toLocaleString('zh-CN')}</td><td className="num-col">{y.end_shares.toLocaleString('zh-CN')}</td><td className="num-col">{y.end_close.toFixed(2)}</td></tr>)}</tbody>
+    <tbody>{result.years.map(y => <tr key={y.year}><td className="mono">{y.year}</td><td className="num-col">{money(y.begin_equity)}</td><td className="num-col">{money(y.end_equity)}</td><td className="num-col">{percent(y.return)}</td><td className="num-col">{money(y.dividends)}</td>{taxed && <td className="num-col">{y.tax == null ? '—' : money(y.tax)}</td>}<td className="num-col">{y.bonus_shares.toLocaleString('zh-CN')}</td><td className="num-col">{y.end_shares.toLocaleString('zh-CN')}</td><td className="num-col">{y.end_close.toFixed(closeDigits)}</td></tr>)}</tbody>
   </table></div>
 }
 
@@ -138,15 +148,26 @@ function Result({ data }: { data: SimulateResponse }) {
   const r = data.result, s = r.summary
   const reference = useMemo(() => referenceSeries(r.curve, r.reference_curve), [r])
   const fees = r.options.fees
+  const isUSD = data.currency === 'USD'
+  const isFund = isCNFundCode(data.ex_code)
+  const closeDigits = isFund ? 3 : 2
+  const sourceDesc = isUSD || isFund ? '不复权日线 + 新浪差价复权因子反推事件' : '不复权日线 + 逐笔分红送转'
+  const currencyDesc = isUSD ? '美元（USD，不换算汇率）' : '人民币元'
+  const feeUnit = isUSD ? 'USD' : '元'
+  const stampDesc = isFund
+    ? '沪深基金卖出无印花税'
+    : isUSD && fees.stamp_tax === 0
+      ? '无印花税'
+      : `期末卖出另计印花税 ${Number((fees.stamp_tax * 100).toFixed(4))}%`
   return <>
     <section className="page-panel" aria-label="模拟结果">
       <div className="section-caption"><h2>{data.name || data.ex_code} <span className="mono">{data.ex_code}</span></h2><span>{s.begin} 买入，持有到 {s.end}</span></div>
-      <p className="data-note">口径：不复权日线 + 逐笔分红送转，{r.options.reinvest ? '现金分红当天按收盘价整手再投入' : '现金分红留作现金'}；{taxText(r)}；金额单位人民币元。成本：佣金 {Number((fees.commission * 100).toFixed(4))}%（最低 {fees.min_commission} 元），滑点 {Number((fees.slippage * 100).toFixed(4))}%；期末卖出另计印花税 {Number((fees.stamp_tax * 100).toFixed(4))}%。</p>
+      <p className="data-note">口径：{sourceDesc}，{r.options.reinvest ? '现金分红当天按收盘价整手再投入' : '现金分红留作现金'}；{taxText(r)}；金额单位{currencyDesc}。成本：佣金 {Number((fees.commission * 100).toFixed(4))}%（最低 {fees.min_commission} {feeUnit}），滑点 {Number((fees.slippage * 100).toFixed(4))}%；{stampDesc}。</p>
       {r.warnings.length > 0 && <div className="simulate-warnings">{r.warnings.map(w => <p key={w} className="warning-notice" role="note">{w}</p>)}</div>}
       <Summary data={data} />
-      {r.curve.length > 0 && <EquityChart curve={r.curve} reference={reference} invested={s.invested} />}
+      {r.curve.length > 0 && <EquityChart curve={r.curve} reference={reference} invested={s.invested} closeDigits={closeDigits} />}
     </section>
-    <section className="page-panel" aria-label="年度明细"><h2>年度明细</h2><Years result={r} /></section>
+    <section className="page-panel" aria-label="年度明细"><h2>年度明细</h2><Years result={r} closeDigits={closeDigits} /></section>
     <section className="page-panel" aria-label="事件流水"><h2>事件流水</h2><Ledger result={r} /></section>
   </>
 }
@@ -170,7 +191,7 @@ export default function Simulate({ initialCode }: { initialCode?: string }) {
   return <div className="simulate-page">
     <section className="page-panel" aria-label="模拟参数">
       <form className="simulate-form" onSubmit={submit}>
-        <label>代码<input aria-label="代码" placeholder="SH600036" value={draft.code} onChange={e => set('code', e.target.value)} /></label>
+        <label>代码<input aria-label="代码" placeholder="SH600036 / SH510300 / $AAPL" value={draft.code} onChange={e => set('code', e.target.value)} /></label>
         <label>买入日<input aria-label="买入日" type="date" value={draft.date} onChange={e => set('date', e.target.value)} /></label>
         <label>股数<input aria-label="股数" inputMode="numeric" placeholder="整手，如 1000" value={draft.shares} onChange={e => set('shares', e.target.value)} /></label>
         <label>投入现金<input aria-label="投入现金" inputMode="decimal" placeholder="元" value={draft.cash} onChange={e => set('cash', e.target.value)} /></label>
@@ -186,13 +207,15 @@ export default function Simulate({ initialCode }: { initialCode?: string }) {
         </details>
         <button type="submit" className="primary-button" disabled={resource.loading && query !== null}>开始模拟</button>
       </form>
-      <p className="data-note">股数和投入现金至少填一个：只填股数时投入 = 股数 × 成交价 + 费用；只填现金时按整手买到最多，零头留作现金；都填时买指定股数，剩余现金留作现金，总投入按现金计算。买入日不是交易日时顺延到下一个交易日；结束日留空为最新交易日。目前只支持沪深 A 股个股；代码建议带 SH/SZ 前缀，只填六位数字时按搜索的第一个结果补交易所（如 000001 可能匹配到上证指数）。结束日留空时结果最多缓存 10 分钟。</p>
+      <p className="data-note">股数和投入现金至少填一个：只填股数时投入 = 股数 × 成交价 + 费用；只填现金时按整手买到最多，零头留作现金；都填时买指定股数，剩余现金留作现金，总投入按现金计算。买入日不是交易日时顺延到下一个交易日；结束日留空为最新交易日。支持沪深 A 股个股、沪深 ETF/LOF（一手 100 份，卖出无印花税）和美股个股（一手 1 股，USD 计价，代码带 $ 前缀如 $AAPL）；沪深代码建议带 SH/SZ 前缀，只填六位数字时按搜索的第一个结果补交易所（如 000001 可能匹配到上证指数）。结束日留空时结果最多缓存 10 分钟。</p>
       {validation && <p className="error" role="alert">{validation}</p>}
     </section>
     {query && resource.loading && <div className="page-panel empty-state" role="status"><span className="loading-dot" />正在模拟…</div>}
     {query && !resource.loading && resource.error && <div className="page-panel empty-state"><p className="error" role="alert">{resource.error}</p>{resource.errorStatus !== 400 && <button type="button" onClick={resource.reload}>重新模拟</button>}</div>}
     {!query && <div className="page-panel empty-state">填写代码、买入日和股数（或投入现金）后开始模拟。</div>}
     {resource.data && !resource.loading && <Result data={resource.data} />}
-    <p className="data-note">模拟按公开的分红送转记录机械计算：送转零碎股向下取整，配股不认购也不修正，红利税按所选税制估算、实际以券商代扣为准；不构成投资建议。</p>
+    <p className="data-note">{resource.data && (resource.data.currency === 'USD' || isCNFundCode(resource.data.ex_code))
+      ? '模拟按新浪差价复权因子反推的事件机械计算：拆合股/份额折算零碎部分向下取整，同日拆股与分红按先分红后拆股处理，红利税按所选税制估算、实际以券商代扣为准；不构成投资建议。'
+      : '模拟按公开的分红送转记录或差价复权因子反推事件机械计算：送转与拆合股零碎部分向下取整，配股不认购也不修正，红利税按所选税制估算、实际以券商代扣为准；不构成投资建议。'}</p>
   </div>
 }

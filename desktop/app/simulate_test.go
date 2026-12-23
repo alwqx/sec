@@ -48,9 +48,12 @@ func TestSimulateParamErrors(t *testing.T) {
 		return nil, nil
 	})
 	for _, c := range []struct{ query, want string }{
-		{"date=2015-06-01&shares=100", "六位代码"},
-		{"code=HK00700&date=2015-06-01&shares=100", "六位代码"},
-		{"code=SH510300&date=2015-06-01&shares=100", "只支持沪深 A 股个股"},
+		{"date=2015-06-01&shares=100", "沪深代码或美股代码"},
+		{"code=HK00700&date=2015-06-01&shares=100", "沪深代码或美股代码"},
+		{"code=$.DJI&date=2015-06-01&shares=10", "沪深代码或美股代码"},
+		{"code=SH000001&date=2015-06-01&shares=100", "指数"},
+		{"code=SH510300&date=2015-06-01&shares=100&tax=cn", "只适用于沪深 A 股个股"},
+		{"code=$AAPL&date=2020-01-02&shares=10&tax=cn", "只适用于沪深 A 股个股"},
 		{"code=SH600036&shares=100", "请填写买入日"},
 		{"code=SH600036&date=2015/06/01&shares=100", "买入日须为 YYYY-MM-DD"},
 		{"code=SH600036&date=2015-06-01&shares=100&end=2015-05-01", "早于买入日"},
@@ -110,6 +113,28 @@ func TestSimulateParams(t *testing.T) {
 	require.Equal(t, backtest.TaxNone, got.opts.Tax)
 	defaults := backtest.DefaultConfig()
 	require.Equal(t, backtest.Config{Commission: defaults.Commission, MinCommission: defaults.MinCommission, StampTax: defaults.StampTax}, got.opts.Fees)
+
+	// 沪深 ETF：一手 100 份，卖出无印花税（即使传了 stamp_tax 也会归零）。
+	rr = macroRequest(t, "/api/v1/simulate?code=SH510300&date=2020-01-02&shares=1000&stamp_tax=0.05")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Equal(t, "SH510300", got.code)
+	require.Zero(t, got.opts.Fees.StampTax)
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &data))
+	require.Equal(t, "CNY", data.Currency)
+
+	// 美股：一手 1 股，--shares 10 合法，默认无印花税，币种 USD。
+	resolveSecurity = func(context.Context, string) ([]*sina.BasicSecurity, error) {
+		return []*sina.BasicSecurity{{ExCode: "$AAPL", Name: "苹果"}}, nil
+	}
+	rr = macroRequest(t, "/api/v1/simulate?code=$aapl&date=2020-01-02&shares=10")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Equal(t, "$AAPL", got.code)
+	require.Equal(t, int64(1), got.opts.Lot)
+	require.Zero(t, got.opts.Fees.StampTax)
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &data))
+	require.Equal(t, "$AAPL", data.ExCode)
+	require.Equal(t, "苹果", data.Name)
+	require.Equal(t, "USD", data.Currency)
 }
 
 func TestSimulateErrors(t *testing.T) {

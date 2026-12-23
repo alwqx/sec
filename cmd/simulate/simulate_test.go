@@ -124,8 +124,123 @@ func TestSimulateJSON(t *testing.T) {
 }
 
 func TestSimulateUnsupported(t *testing.T) {
+	for _, c := range []struct {
+		code, suggest, want string
+	}{
+		{"SH000001", `var suggestvalue="上证指数,11,000001,sh000001,上证指数,,上证指数,99,1,,,";`, "指数"},
+		{"$.DJI", `var suggestvalue="道琼斯,41,.dji,.dji,道琼斯,,道琼斯,99,1,,,";`, "指数"},
+		{"HK00700", `var suggestvalue="腾讯控股,31,00700,00700,腾讯控股,,腾讯控股,99,1,,,";`, "港股"},
+		{"OF005827", `var suggestvalue="易方达蓝筹精选混合,22,005827,of005827,易方达蓝筹精选混合,,易方达蓝筹精选混合,99,1,,,";`, "场外基金"},
+	} {
+		func() {
+			defer gock.Off()
+			gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Reply(200).BodyString(c.suggest)
+			_, err := execute(t, c.code, "--date", "2026-06-30", "--shares", "100")
+			require.ErrorContains(t, err, c.want, c.code)
+		}()
+	}
+}
+
+func TestSimulateETF(t *testing.T) {
 	defer gock.Off()
-	gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Reply(200).BodyString(`var suggestvalue="沪深300ETF,201,510300,sh510300,沪深300ETF,,沪深300ETF,99,1,,,";`)
-	_, err := execute(t, "510300", "--date", "2026-06-30", "--shares", "100")
-	require.ErrorContains(t, err, "只支持沪深 A 股个股")
+	// 新浪搜索对 510300 只返回 OF510300，对 SH510300 返回空；两种输入都能识别为 SH510300 并带出基金名称。
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/.*key=510300$").Persist().Reply(200).
+		BodyString(`var suggestvalue="沪深300ETF,22,510300,of510300,沪深300ETF,,沪深300ETF,99,1,,,";`)
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/.*key=SH510300$").Persist().Reply(200).
+		BodyString(`var suggestvalue="";`)
+	rawDays := `"2026-06-30,4.000,4.000,4.000,4.000,100,0,0,0,0,0.1","2026-07-01,3.900,3.900,3.900,3.900,100,0,0,0,0,0.1"`
+	qfqDays := `"2026-06-30,3.900,3.900,3.900,3.900,100,0,0,0,0,0.1","2026-07-01,3.900,3.900,3.900,3.900,100,0,0,0,0,0.1"`
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", "0").Persist().Reply(200).
+		BodyString(`{"data":{"code":"510300","market":1,"klines":[` + rawDays + `]}}`)
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", "1").Persist().Reply(200).
+		BodyString(`{"data":{"code":"510300","market":1,"klines":[` + qfqDays + `]}}`)
+	gock.New("https://finance.sina.com.cn").Get("/realstock/company/sh510300/qfq.js").Persist().Reply(200).
+		BodyString(`var sh510300qfq={"total":2,"data":[{"d":"2026-07-01","f":"1","s":"1","u":"0"},{"d":"1900-01-01","f":"1","s":"1","u":"0.1"}]}`)
+
+	for _, code := range []string{"510300", "SH510300"} {
+		out, err := execute(t, code, "--date", "2026-06-30", "--shares", "1000", "--end", "2026-07-01")
+		require.NoError(t, err, code)
+		for _, want := range []string{
+			"沪深300ETF SH510300",
+			"新浪差价复权因子反推事件",
+			"沪深基金卖出无印花税",
+			"1000 份，成交价 4.000",
+			"持仓 1000 份 × 收盘 3.900",
+			"扣佣金 5.00，无印花税",
+			"每股派 0.1（复权因子）",
+		} {
+			require.Contains(t, out, want, code)
+		}
+	}
+
+	outJSON, err := execute(t, "510300", "--date", "2026-06-30", "--shares", "1000", "--end", "2026-07-01", "--json")
+	require.NoError(t, err)
+	var data struct {
+		ExCode   string `json:"ex_code"`
+		Currency string `json:"currency"`
+		Result   struct {
+			Options struct {
+				Lot  int64 `json:"lot"`
+				Fees struct {
+					StampTax float64 `json:"stamp_tax"`
+				} `json:"fees"`
+			} `json:"options"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(outJSON), &data))
+	require.Equal(t, "SH510300", data.ExCode)
+	require.Equal(t, "CNY", data.Currency)
+	require.Equal(t, int64(100), data.Result.Options.Lot)
+	require.Zero(t, data.Result.Options.Fees.StampTax)
+}
+
+func TestSimulateUS(t *testing.T) {
+	defer gock.Off()
+	gock.New("https://suggest3.sinajs.cn").Get("/suggest/").Persist().Reply(200).
+		BodyString(`var suggestvalue="AAPL,41,aapl,aapl,苹果,,苹果,99,1,ESG,,,";`)
+	rawDays := `"2020-08-28,400,400,400,400,100,0,0,0,0,0.1","2020-08-31,100,100,100,100,100,0,0,0,0,0.1","2020-11-06,99.795,99.795,99.795,99.795,100,0,0,0,0,0.1"`
+	qfqDays := `"2020-08-28,99.795,99.795,99.795,99.795,100,0,0,0,0,0.1","2020-08-31,99.795,99.795,99.795,99.795,100,0,0,0,0,0.1","2020-11-06,99.795,99.795,99.795,99.795,100,0,0,0,0,0.1"`
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", "0").Persist().Reply(200).
+		BodyString(`{"data":{"code":"AAPL","market":105,"klines":[` + rawDays + `]}}`)
+	gock.New("https://push2his.eastmoney.com").Get(klinePath).MatchParam("fqt", "1").Persist().Reply(200).
+		BodyString(`{"data":{"code":"AAPL","market":105,"klines":[` + qfqDays + `]}}`)
+	gock.New("https://finance.sina.com.cn").Get("/us_stock/company/reinstatement/AAPL_qfq.js").Persist().Reply(200).
+		BodyString(`var AAPL_qfq={"total":3,"data":[{"d":"2020-11-06","f":"1","c":"0"},{"d":"2020-08-31","f":"1","c":"-0.205"},{"d":"1970-01-01","f":"0.25","c":"-0.205"}]}`)
+
+	// 美股一手 1 股，--shares 10 应当在联网前校验通过，且结果标明 USD。
+	out, err := execute(t, "AAPL", "--date", "2020-08-28", "--shares", "10", "--end", "2020-11-06", "--commission", "0", "--min-commission", "0")
+	require.NoError(t, err)
+	for _, want := range []string{
+		"苹果 $AAPL",
+		"美元（USD，不换算汇率）",
+		"无印花税",
+		"10 → 40",
+		"1 股拆为 4 股（复权因子）",
+		"每股派 0.205（复权因子）",
+		"USD）",
+	} {
+		require.Contains(t, out, want)
+	}
+
+	outJSON, err := execute(t, "AAPL", "--date", "2020-08-28", "--shares", "10", "--end", "2020-11-06", "--commission", "0", "--min-commission", "0", "--json")
+	require.NoError(t, err)
+	var data struct {
+		ExCode   string `json:"ex_code"`
+		Currency string `json:"currency"`
+		Result   struct {
+			Options struct {
+				Lot int64 `json:"lot"`
+			} `json:"options"`
+			Summary struct {
+				FinalShares int64   `json:"final_shares"`
+				Dividends   float64 `json:"dividends"`
+			} `json:"summary"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(outJSON), &data))
+	require.Equal(t, "$AAPL", data.ExCode)
+	require.Equal(t, "USD", data.Currency)
+	require.Equal(t, int64(1), data.Result.Options.Lot)
+	require.Equal(t, int64(40), data.Result.Summary.FinalShares)
+	require.InDelta(t, 8.2, data.Result.Summary.Dividends, 1e-6)
 }

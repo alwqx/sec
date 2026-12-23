@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/history"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 )
 
@@ -28,11 +30,32 @@ type Data struct {
 	Warnings  []string
 }
 
+// MarketKind 区分持有模拟支持的证券类型。
+type MarketKind int
+
+const (
+	MarketUnsupported MarketKind = iota
+	MarketCNStock                // 沪深 A 股个股
+	MarketCNFund                 // 沪深场内基金（ETF / LOF）
+	MarketUSStock                // 美股个股
+)
+
 // ratioTolerance 是核对除权比例时允许的相对误差。
 const ratioTolerance = 0.005
 
+// factorSplitEps / factorCashEps 是差价复权因子反推拆合股和现金分红时过滤浮点噪声的阈值。
+const (
+	factorSplitEps = 1e-6
+	factorCashEps  = 1e-6
+)
+
 // staleDays 是最后一根 K 线早于结束日超过多少天时提示停牌或退市。
 const staleDays = 30
+
+var (
+	cnDigits      = regexp.MustCompile(`^[0-9]{6}$`)
+	usStockSymbol = regexp.MustCompile(`^[A-Z][A-Z0-9.\-]*$`)
+)
 
 // 测试替换上游请求。
 var (
@@ -42,35 +65,144 @@ var (
 	getAdjustFactors = sina.QueryAdjustFactors
 )
 
-// Supported 判断能否做持有模拟：目前只支持沪深 A 股个股。
-func Supported(exCode string) error {
+// isCNFundCode 判断是否为沪深场内基金（ETF / LOF / 封基 / REITs）代码：
+// 上交所 50/51（排除 519 场外申购号段）/52/56/58 开头，深交所 15/16/18 开头。
+func isCNFundCode(code string) bool {
+	if len(code) != 8 || !cnDigits.MatchString(code[2:]) {
+		return false
+	}
+	switch code[:2] {
+	case "SH":
+		if strings.HasPrefix(code, "SH519") {
+			return false
+		}
+		for _, prefix := range []string{"SH50", "SH51", "SH52", "SH56", "SH58"} {
+			if strings.HasPrefix(code, prefix) {
+				return true
+			}
+		}
+	case "SZ":
+		for _, prefix := range []string{"SZ15", "SZ16", "SZ18"} {
+			if strings.HasPrefix(code, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Classify 判断 exCode 对应的市场类型：支持沪深 A 股个股、沪深 ETF/LOF 和美股个股；
+// 指数、港股、北交所和场外基金返回 MarketUnsupported 和中文原因。
+func Classify(exCode string) (MarketKind, error) {
 	code := strings.ToUpper(strings.TrimSpace(exCode))
-	if err := backtest.Supported(code); err != nil {
-		return fmt.Errorf("模拟投资目前只支持沪深 A 股个股，%s 不支持", exCode)
+	if sina.IsIndexCode(code) {
+		return MarketUnsupported, fmt.Errorf("模拟投资不支持指数 %s", exCode)
 	}
-	if !strings.HasPrefix(code, "SH") && !strings.HasPrefix(code, "SZ") {
-		return fmt.Errorf("模拟投资目前只支持沪深 A 股个股，北交所 %s 暂不支持", exCode)
+	if types.IsHCode(code) {
+		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，港股 %s 暂不支持", exCode)
 	}
-	return nil
+	if strings.HasPrefix(code, "BJ") {
+		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，北交所 %s 暂不支持", exCode)
+	}
+	if strings.HasPrefix(code, "OF") {
+		return MarketUnsupported, fmt.Errorf("模拟投资目前支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，场外基金 %s 不支持（场内 ETF/LOF 请使用 SH/SZ 代码，如 SH510300）", exCode)
+	}
+	if (strings.HasPrefix(code, "SH") || strings.HasPrefix(code, "SZ")) && len(code) == 8 && cnDigits.MatchString(code[2:]) {
+		if backtest.Supported(code) == nil {
+			return MarketCNStock, nil
+		}
+		if isCNFundCode(code) {
+			return MarketCNFund, nil
+		}
+	}
+	if types.IsMCode(code) && usStockSymbol.MatchString(code[1:]) {
+		return MarketUSStock, nil
+	}
+	return MarketUnsupported, fmt.Errorf("模拟投资目前只支持沪深 A 股个股、沪深 ETF/LOF 和美股个股，%s 不支持", exCode)
+}
+
+// Supported 判断能否做持有模拟：支持沪深 A 股个股、沪深 ETF/LOF 和美股个股。
+func Supported(exCode string) error {
+	_, err := Classify(exCode)
+	return err
+}
+
+// Currency 返回证券的计价币种：美股为 USD，沪深证券为 CNY。
+func Currency(exCode string) string {
+	if kind, _ := Classify(exCode); kind == MarketUSStock {
+		return "USD"
+	}
+	return "CNY"
+}
+
+// Lot 返回证券的一手股数（份数）：美股 1 股，沪深 A 股和沪深基金 100 股/份。
+func Lot(exCode string) int64 {
+	if kind, _ := Classify(exCode); kind == MarketUSStock {
+		return 1
+	}
+	return 100
+}
+
+// IsCNFund 报告 exCode 是否为沪深场内基金（ETF / LOF）。
+func IsCNFund(exCode string) bool {
+	kind, _ := Classify(exCode)
+	return kind == MarketCNFund
+}
+
+// ListedFundExCode 把新浪搜索返回的场内基金别名（如 OF510300、OF159915、OF161725）
+// 转成带交易所前缀的代码（SH510300、SZ159915、SZ161725）。场外基金（如 OF005827）返回空和 false。
+func ListedFundExCode(exCode string) (string, bool) {
+	code := strings.ToUpper(strings.TrimSpace(exCode))
+	if !strings.HasPrefix(code, "OF") || len(code) != 8 || !cnDigits.MatchString(code[2:]) {
+		return "", false
+	}
+	digits := code[2:]
+	if isCNFundCode("SH" + digits) {
+		return "SH" + digits, true
+	}
+	if isCNFundCode("SZ" + digits) {
+		return "SZ" + digits, true
+	}
+	return "", false
+}
+
+// IsUSStock 报告 exCode 是否为美股个股。
+func IsUSStock(exCode string) bool {
+	kind, _ := Classify(exCode)
+	return kind == MarketUSStock
 }
 
 func quoteReq(exCode, begin, end string, fqt eastmoney.FuQuanType) *eastmoney.GetQuoteHistoryReq {
-	req := &eastmoney.GetQuoteHistoryReq{Code: exCode[2:], MarketCode: int(eastmoney.MarketTypeSzSe), FQT: fqt, Freq: eastmoney.FreqDay, Begin: compact(begin), End: compact(end)}
-	if strings.HasPrefix(exCode, "SH") {
-		req.MarketCode = int(eastmoney.MarketTypeSse)
+	req := &eastmoney.GetQuoteHistoryReq{FQT: fqt, Freq: eastmoney.FreqDay, Begin: compact(begin), End: compact(end)}
+	switch {
+	case strings.HasPrefix(exCode, "SH"):
+		req.Code, req.MarketCode = exCode[2:], int(eastmoney.MarketTypeSse)
+	case strings.HasPrefix(exCode, "SZ"):
+		req.Code, req.MarketCode = exCode[2:], int(eastmoney.MarketTypeSzSe)
+	case strings.HasPrefix(exCode, "$"):
+		req.Code, req.MarketCode = exCode[1:], int(eastmoney.MarketTypeNasdaq)
 	}
 	return req
 }
 
 func compact(date string) string { return strings.ReplaceAll(date, "-", "") }
 
-// Load 并发读取 begin 到 end（YYYY-MM-DD，含）的数据。不复权日线和东方财富分红送转是必需的，取不到时报错；
-// 新浪分红、新浪复权因子和等比复权对照取不到时只写 Warning。
+// Load 并发读取 begin 到 end（YYYY-MM-DD，含）的数据。
+// 沪深 A 股个股用东方财富 + 新浪分红送转并用等比因子核对；
+// 沪深 ETF/LOF 和美股用新浪差价复权因子反推分红与拆合股（份额折算），并用东方财富前复权逐段核对。
 func Load(ctx context.Context, exCode, begin, end string) (*Data, error) {
 	exCode = strings.ToUpper(strings.TrimSpace(exCode))
-	if err := Supported(exCode); err != nil {
+	kind, err := Classify(exCode)
+	if err != nil {
 		return nil, err
 	}
+	if kind == MarketCNStock {
+		return loadCNStock(ctx, exCode, begin, end)
+	}
+	return loadFactorMarket(ctx, exCode, begin, end)
+}
+
+func loadCNStock(ctx context.Context, exCode, begin, end string) (*Data, error) {
 	var (
 		bars, reference                     *history.Result
 		plans                               []*eastmoney.DividendPlan
@@ -140,6 +272,93 @@ func Load(ctx context.Context, exCode, begin, end string) (*Data, error) {
 	} else {
 		data.Warnings = append(data.Warnings, CheckActions(data.Bars, actions, segments)...)
 	}
+	appendCommonWarningsAndRef(data, end, reference, refErr)
+	return data, nil
+}
+
+// loadFactorMarket 读取沪深 ETF/LOF 或美股的数据：不复权日线和新浪差价复权因子是必需的；
+// 东方财富前复权（核对用）和等比复权对照取不到时只写 Warning。
+func loadFactorMarket(ctx context.Context, exCode, begin, end string) (*Data, error) {
+	var (
+		bars, qfq, reference     *history.Result
+		segments                 []sina.AdjustSegment
+		barsErr, factErr, qfqErr error
+		refErr                   error
+	)
+	ff := utils.NewFailFast(ctx)
+	ff.Required("history.Get", &barsErr, func(ctx context.Context) error {
+		var err error
+		bars, err = getHistory(ctx, quoteReq(exCode, begin, end, eastmoney.QuoteFQTDefault))
+		return err
+	})
+	ff.Required("sina.QueryAdjustFactors", &factErr, func(ctx context.Context) error {
+		var err error
+		segments, err = getAdjustFactors(ctx, exCode)
+		return err
+	})
+	ff.Optional("history.Get qfq", &qfqErr, func(ctx context.Context) error {
+		var err error
+		qfq, err = getHistory(ctx, quoteReq(exCode, begin, end, eastmoney.QuoteFQTFront))
+		return err
+	})
+	ff.Optional("history.Get ratio", &refErr, func(ctx context.Context) error {
+		var err error
+		reference, err = getHistory(ctx, quoteReq(exCode, begin, end, eastmoney.QuoteFQTRatio))
+		return err
+	})
+	ff.Wait()
+	if barsErr != nil {
+		return nil, fmt.Errorf("查询不复权日线失败: %w", barsErr)
+	}
+	if factErr != nil {
+		return nil, fmt.Errorf("查询新浪复权因子失败: %w", factErr)
+	}
+	data := &Data{ExCode: exCode, Warnings: []string{}}
+	if bars.Note != "" {
+		data.Warnings = append(data.Warnings, bars.Note)
+	}
+	rawQuotes := make([]*eastmoney.Quote, 0, len(bars.Quotes))
+	for _, quote := range bars.Quotes {
+		if quote == nil {
+			continue
+		}
+		date := quote.Date.Format(time.DateOnly)
+		if date >= begin && date <= end {
+			rawQuotes = append(rawQuotes, quote)
+			data.Bars = append(data.Bars, backtest.Bar{Date: date, Open: quote.Open, Close: quote.Close, Volume: quote.Volume})
+		}
+	}
+	if len(data.Bars) == 0 {
+		return nil, fmt.Errorf("%s 至 %s 没有交易日", begin, end)
+	}
+	if len(segments) > 0 {
+		switch {
+		case bars.Note != "":
+			data.Warnings = append(data.Warnings, "东方财富行情暂不可用，未用东方财富前复权核对新浪复权因子")
+		case qfqErr != nil:
+			data.Warnings = append(data.Warnings, fmt.Sprintf("东方财富前复权日线取不到，未核对新浪复权因子: %v", qfqErr))
+		case qfq == nil || len(qfq.Quotes) == 0:
+			data.Warnings = append(data.Warnings, "东方财富前复权日线为空，未核对新浪复权因子")
+		default:
+			kept, mismatches, err := history.CheckAdjustSegments(segments, rawQuotes, qfq.Quotes)
+			if err != nil {
+				data.Warnings = append(data.Warnings, fmt.Sprintf("新浪复权因子核对失败（%v），反推的事件未经东方财富前复权核对", err))
+			} else {
+				segments = kept
+				for _, m := range mismatches {
+					data.Warnings = append(data.Warnings, fmt.Sprintf("%s 起的新浪复权因子与东方财富前复权对不上，反推的分红或拆股事件可能有误差", m.Date))
+				}
+			}
+		}
+	}
+	actions, warnings := actionsFromFactors(segments, begin, data.Bars[0].Date, end)
+	data.Actions = actions
+	data.Warnings = append(data.Warnings, warnings...)
+	appendCommonWarningsAndRef(data, end, reference, refErr)
+	return data, nil
+}
+
+func appendCommonWarningsAndRef(data *Data, end string, reference *history.Result, refErr error) {
 	if last := data.Bars[len(data.Bars)-1].Date; daysBetween(last, end) > staleDays {
 		data.Warnings = append(data.Warnings, fmt.Sprintf("最后一个交易日是 %s，比结束日 %s 早 %d 天以上，可能长期停牌或已退市，之后的资产按 %s 收盘价计算", last, end, staleDays, last))
 	}
@@ -153,7 +372,62 @@ func Load(ctx context.Context, exCode, begin, end string) (*Data, error) {
 			}
 		}
 	}
-	return data, nil
+}
+
+func roundFloat(value float64, digits int) float64 {
+	scale := math.Pow10(digits)
+	v := math.Round(value*scale) / scale
+	if v == 0 {
+		return 0
+	}
+	return v
+}
+
+// ActionsFromFactors 从新浪差价复权因子（前复权价 = 不复权价 × Scale + Offset）反推 [begin, end] 区间内的权益事件。
+// 相邻两段（旧段 f_prev, c_prev，新段 f_new, c_new）：
+//   - 拆合股（份额折算）比例 R = f_new / f_prev，R ≠ 1 时生成 Split。
+//   - 每股现金分红 D = (c_new − c_prev) / f_prev，D > 0 时生成 Cash。
+//   - 同一天既有拆股又有分红时，按先分红后拆股处理（D 按拆股前股数计，随后按 R 拆合股）。
+func ActionsFromFactors(segments []sina.AdjustSegment, begin, end string) ([]backtest.Action, []string) {
+	return actionsFromFactors(segments, begin, begin, end)
+}
+
+// actionsFromFactors 仅对晚于 firstBar 的段发出负偏移告警，避免以除权日当天（或紧邻其前的非交易日）作为买入日时，
+// 前一段多出的基准日记录（如 510500 的 2022-08-26）因不在核对窗口内而对不会被结算的买入日产生假告警。
+func actionsFromFactors(segments []sina.AdjustSegment, begin, firstBar, end string) ([]backtest.Action, []string) {
+	actions := []backtest.Action{}
+	warnings := []string{}
+	for k := 1; k < len(segments); k++ {
+		prev, curr := segments[k-1], segments[k]
+		if curr.Date < begin || curr.Date > end {
+			continue
+		}
+		if prev.Scale <= 0 || curr.Scale <= 0 {
+			if curr.Date > firstBar {
+				warnings = append(warnings, fmt.Sprintf("%s 的复权因子比例无效，已跳过", curr.Date))
+			}
+			continue
+		}
+		r := roundFloat(curr.Scale/prev.Scale, 8)
+		d := roundFloat((curr.Offset-prev.Offset)/prev.Scale, 8)
+		hasSplit := math.Abs(r-1) > factorSplitEps
+		hasCash := d > factorCashEps
+		if d < -factorCashEps && curr.Date > firstBar {
+			warnings = append(warnings, fmt.Sprintf("%s 复权因子偏移异常（反推每股现金 %.4f 为负），已忽略现金分红", curr.Date, d))
+		}
+		if !hasSplit && !hasCash {
+			continue
+		}
+		action := backtest.Action{ExDate: curr.Date, Source: "factor"}
+		if hasCash {
+			action.Cash = d
+		}
+		if hasSplit {
+			action.Split = r
+		}
+		actions = append(actions, action)
+	}
+	return actions, warnings
 }
 
 func daysBetween(from, to string) int {
@@ -383,8 +657,19 @@ func (e *LoadError) Unwrap() error { return e.Err }
 // Simulate 读取数据并模拟，附上等比复权对照和数据核对的提示。end 为空时取上海时区今天。
 // 读取数据失败时返回 *LoadError。
 func Simulate(ctx context.Context, exCode string, order backtest.Order, end string, opts backtest.HoldOptions) (*backtest.HoldResult, error) {
-	if err := Supported(exCode); err != nil {
+	kind, err := Classify(exCode)
+	if err != nil {
 		return nil, err
+	}
+	if opts.Lot == 0 {
+		opts.Lot = Lot(exCode)
+	}
+	if kind == MarketCNFund {
+		// 沪深基金卖出免征印花税。
+		opts.Fees.StampTax = 0
+	}
+	if tax, _, err := backtest.ParseTax(opts.Tax); err == nil && tax == backtest.TaxCN && kind != MarketCNStock {
+		return nil, errors.New("A 股差别化红利税（--tax cn）只适用于沪深 A 股个股，沪深基金和美股请使用 none 或固定税率（如 0.1）")
 	}
 	if err := backtest.ValidateHold(order, opts); err != nil {
 		return nil, err

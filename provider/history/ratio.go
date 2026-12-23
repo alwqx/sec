@@ -178,11 +178,12 @@ func segmentIndex(quotes []*eastmoney.Quote, segments []sina.AdjustSegment) ([]i
 	return index, nil
 }
 
-// checkSegments 逐根核对每段换算出的开高低收和东方财富前复权。对不上的段如果和前一段一致，是多出来的记录
-// （如南方中证 500ETF 份额折算基准日 2022-08-26 的一段），去掉；否则报错。区间里没有 K 线的段无从核对，原样保留。
+// CheckAdjustSegments 用东方财富前复权逐根核对每段复权因子的开高低收。对不上的段如果和前一段一致，
+// 视为新浪多出来的记录（如南方中证 500ETF 份额折算基准日 2022-08-26 的一段），从 kept 中去掉；
+// 否则保留在 kept 中并记入 mismatches，由调用方决定报错还是写 Warning。区间里没有 K 线的段无从核对，原样保留。
 // 最后一根只核对开盘价：交易时段里最高、最低和收盘还在变，不复权和前复权是先后两次请求，价格可能已经不同；
 // 开盘价开盘后不再变，最后一根是除权日时仍能核对最新一段。
-func checkSegments(segments []sina.AdjustSegment, raw, qfq []*eastmoney.Quote) ([]sina.AdjustSegment, error) {
+func CheckAdjustSegments(segments []sina.AdjustSegment, raw, qfq []*eastmoney.Quote) (kept, mismatches []sina.AdjustSegment, err error) {
 	var last time.Time
 	if len(raw) > 0 {
 		last = raw[len(raw)-1].Date
@@ -193,7 +194,7 @@ func checkSegments(segments []sina.AdjustSegment, raw, qfq []*eastmoney.Quote) (
 	}
 	index, err := segmentIndex(raw, segments)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	bars := make([][]*eastmoney.Quote, len(segments))
 	for i, quote := range raw {
@@ -217,7 +218,7 @@ func checkSegments(segments []sina.AdjustSegment, raw, qfq []*eastmoney.Quote) (
 		}
 		return true
 	}
-	kept := make([]sina.AdjustSegment, 0, len(segments))
+	kept = make([]sina.AdjustSegment, 0, len(segments))
 	for j, segment := range segments {
 		if matches(segment, bars[j]) {
 			kept = append(kept, segment)
@@ -226,7 +227,20 @@ func checkSegments(segments []sina.AdjustSegment, raw, qfq []*eastmoney.Quote) (
 		if len(kept) > 0 && matches(kept[len(kept)-1], bars[j]) {
 			continue
 		}
-		return nil, fmt.Errorf("%w: %s 起的一段", ErrAdjustMismatch, segment.Date)
+		mismatches = append(mismatches, segment)
+		kept = append(kept, segment)
+	}
+	return kept, mismatches, nil
+}
+
+// checkSegments 是等比前复权用的严格核对：任意一段对不上（且不是多出来的记录）就返回 ErrAdjustMismatch。
+func checkSegments(segments []sina.AdjustSegment, raw, qfq []*eastmoney.Quote) ([]sina.AdjustSegment, error) {
+	kept, mismatches, err := CheckAdjustSegments(segments, raw, qfq)
+	if err != nil {
+		return nil, err
+	}
+	if len(mismatches) > 0 {
+		return nil, fmt.Errorf("%w: %s 起的一段", ErrAdjustMismatch, mismatches[0].Date)
 	}
 	return kept, nil
 }

@@ -262,6 +262,33 @@ func TestCheckSegmentsTolerance(t *testing.T) {
 	require.ErrorIs(t, err, ErrAdjustMismatch, "最新一段的因子不对，开盘价对不上")
 }
 
+func TestCheckAdjustSegments(t *testing.T) {
+	parse := func(date string) time.Time { parsed, _ := time.Parse(time.DateOnly, date); return parsed }
+	raw := []*eastmoney.Quote{
+		{Date: parse("2026-06-29"), Open: 10, High: 10, Low: 10, Close: 10},
+		{Date: parse("2026-06-30"), Open: 10, High: 10, Low: 10, Close: 10},
+		{Date: parse("2026-07-01"), Open: 9, High: 9, Low: 9, Close: 9},
+		{Date: parse("2026-07-02"), Open: 9, High: 9, Low: 9, Close: 9},
+	}
+	qfq := []*eastmoney.Quote{
+		{Date: parse("2026-06-29"), Open: 9, High: 9, Low: 9, Close: 9},
+		{Date: parse("2026-06-30"), Open: 9, High: 9, Low: 9, Close: 9},
+		{Date: parse("2026-07-01"), Open: 8.5, High: 8.5, Low: 8.5, Close: 8.5}, // 和新浪 07-01 的 Offset=0 对不上
+		{Date: parse("2026-07-02"), Open: 9, High: 9, Low: 9, Close: 9},
+	}
+	// 06-30 是多出来的段（实际仍符合前一段 1900-01-01），会被去掉；07-01 既不符合自己也不符合前一段，记入 mismatches 并保留。
+	segments := []sina.AdjustSegment{
+		{Date: "1900-01-01", Scale: 1, Offset: -1},
+		{Date: "2026-06-30", Scale: 1, Offset: 0},
+		{Date: "2026-07-01", Scale: 1, Offset: 0},
+		{Date: "2026-07-02", Scale: 1, Offset: 0},
+	}
+	kept, mismatches, err := CheckAdjustSegments(segments, raw, qfq)
+	require.NoError(t, err)
+	require.Equal(t, []sina.AdjustSegment{segments[0], segments[2], segments[3]}, kept)
+	require.Equal(t, []sina.AdjustSegment{segments[2]}, mismatches)
+}
+
 // 只按比例调整的因子，日线只取到结束日期：结束日期之后的除权比例是两段 Scale 之比。
 func TestRatioEndsBeforeLaterExDate(t *testing.T) {
 	defer gock.Off()
