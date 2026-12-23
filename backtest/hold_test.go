@@ -213,7 +213,8 @@ func TestValidateHold(t *testing.T) {
 		"不是整手":    {Order{Date: "2026-01-01", Shares: 150}, free(), "100 股的整数倍"},
 		"日期无效":    {Order{Date: "20260101", Shares: 100}, free(), "YYYY-MM-DD"},
 		"负数":      {Order{Date: "2026-01-01", Shares: 100, Price: -1}, free(), "不能为负数"},
-		"税制":      {ok, HoldOptions{Tax: "cn"}, "只支持 none"},
+		"税制":      {ok, HoldOptions{Tax: "hk"}, "none、cn"},
+		"税率过大":    {ok, HoldOptions{Tax: "1"}, "0 到 1 之间"},
 		"费率":      {ok, HoldOptions{Fees: Config{Commission: 0.5}}, "佣金费率"},
 	} {
 		require.ErrorContains(t, ValidateHold(c.order, c.opts), c.want, name)

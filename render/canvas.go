@@ -129,6 +129,12 @@ func (c *canvas) writeTo(w io.Writer) {
 	}
 }
 
+// TerminalWidth 返回 w 对应终端的列数，规则同 detectWidth：TTY 实际宽度 > $COLUMNS > 默认 100。
+// 调用方可以在宽度不够时不画图，改为输出提示。
+func TerminalWidth(w io.Writer) int {
+	return detectWidth(w, 0)
+}
+
 // detectWidth determines the target terminal width in columns.
 // Priority: explicit cfgWidth > live TTY size on w > $COLUMNS > default 100.
 func detectWidth(w io.Writer, cfgWidth int) int {

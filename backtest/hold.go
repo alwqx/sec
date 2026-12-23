@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -35,7 +36,7 @@ type Order struct {
 type HoldOptions struct {
 	Fees     Config `json:"fees"`
 	Reinvest bool   `json:"reinvest"` // 现金分红到账当天按收盘价整手再买入
-	Tax      string `json:"tax"`      // 红利税，目前只支持 none（税前）
+	Tax      string `json:"tax"`      // 红利税：none（税前）、cn（A 股差别化红利税）或固定税率如 0.1
 	Lot      int64  `json:"lot"`      // 一手的股数，0 表示 100
 }
 
@@ -50,16 +51,17 @@ const (
 
 // HoldEvent 是一笔流水。
 type HoldEvent struct {
-	Date        string  `json:"date"`
-	Type        string  `json:"type"`         // buy / dividend / bonus / split / reinvest
-	Shares      int64   `json:"shares"`       // 股数变化
-	SharesAfter int64   `json:"shares_after"` // 这笔之后的持股数
-	Price       float64 `json:"price"`        // 成交价，分红、送转为 0
-	Amount      float64 `json:"amount"`       // 买入、再投入是成交额，分红是入账金额
-	Fee         float64 `json:"fee"`
-	CashAfter   float64 `json:"cash_after"` // 这笔之后的现金
-	Note        string  `json:"note"`
-	Source      string  `json:"source"`
+	Date        string   `json:"date"`
+	Type        string   `json:"type"`         // buy / dividend / bonus / split / reinvest
+	Shares      int64    `json:"shares"`       // 股数变化
+	SharesAfter int64    `json:"shares_after"` // 这笔之后的持股数
+	Price       float64  `json:"price"`        // 成交价，分红、送转为 0
+	Amount      float64  `json:"amount"`       // 买入、再投入是成交额，分红是税前金额
+	Fee         float64  `json:"fee"`
+	Tax         *float64 `json:"tax,omitempty"` // 红利税：扣税时分红和送转流水都有（免税为 0），其他流水和税前口径没有
+	CashAfter   float64  `json:"cash_after"`    // 这笔之后的现金，已扣红利税
+	Note        string   `json:"note"`
+	Source      string   `json:"source"`
 }
 
 // HoldPoint 是一个交易日收盘时的资产。
@@ -74,17 +76,18 @@ type HoldPoint struct {
 
 // HoldYear 是一个自然年的汇总。第一年的年初资产是投入金额。
 type HoldYear struct {
-	Year        string  `json:"year"`
-	BeginEquity float64 `json:"begin_equity"`
-	EndEquity   float64 `json:"end_equity"`
-	Return      float64 `json:"return"` // 单位 %
-	Dividends   float64 `json:"dividends"`
-	BonusShares int64   `json:"bonus_shares"` // 送转、拆合股带来的股数变化，不含再投入买入的股数
-	EndShares   int64   `json:"end_shares"`
-	EndClose    float64 `json:"end_close"`
+	Year        string   `json:"year"`
+	BeginEquity float64  `json:"begin_equity"`
+	EndEquity   float64  `json:"end_equity"`
+	Return      float64  `json:"return"` // 单位 %
+	Dividends   float64  `json:"dividends"`
+	BonusShares int64    `json:"bonus_shares"` // 送转、拆合股带来的股数变化，不含再投入买入的股数
+	EndShares   int64    `json:"end_shares"`
+	EndClose    float64  `json:"end_close"`
+	Tax         *float64 `json:"tax,omitempty"` // 当年分红和送股的红利税，扣税时总有（免税为 0），税前口径没有
 }
 
-// HoldSummary 是持有模拟的汇总。总收益 = Dividends + PriceGain − Fees。
+// HoldSummary 是持有模拟的汇总。总收益 = Dividends + PriceGain − Fees − TaxPaid。
 type HoldSummary struct {
 	Performance
 	Begin            string  `json:"begin"` // 实际买入日
@@ -103,6 +106,10 @@ type HoldSummary struct {
 	SellFee          float64 `json:"sell_fee"`          // 期末一次性卖出的佣金和印花税
 	LiquidationValue float64 `json:"liquidation_value"` // 期末一次性卖出后的现金，只用于展示
 	Tax              string  `json:"tax"`
+	// 下面三项只在扣红利税（Tax 不是 none）时输出。
+	DividendsAfterTax *float64 `json:"dividends_after_tax,omitempty"` // 累计现金分红（税后）= Dividends − 现金分红的税
+	TaxPaid           *float64 `json:"tax_paid,omitempty"`            // 总税额，包括送股按面值计的税
+	TaxNote           string   `json:"tax_note,omitempty"`            // 税制说明
 }
 
 // HoldResult 是一次持有模拟的结果。Reference 由调用方按等比前复权价格计算，引擎不填写。
@@ -117,8 +124,151 @@ type HoldResult struct {
 	Warnings  []string     `json:"warnings"`
 }
 
-// TaxNone 是税前口径。
-const TaxNone = "none"
+// 红利税制。固定税率用小数表示，如 0.1。
+const (
+	TaxNone = "none" // 税前，不扣税
+	TaxCN   = "cn"   // A 股差别化红利税
+)
+
+// ParseTax 解析红利税制，返回规范写法和固定税率：none / cn 的税率为 0，空字符串按 none 处理。
+func ParseTax(text string) (string, float64, error) {
+	text = strings.ToLower(strings.TrimSpace(text))
+	switch text {
+	case "", TaxNone:
+		return TaxNone, 0, nil
+	case TaxCN:
+		return TaxCN, 0, nil
+	}
+	rate, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsNaN(rate) || math.Signbit(rate) || rate >= 1 {
+		return "", 0, fmt.Errorf("红利税只能是 none、cn 或 0 到 1 之间的固定税率（如 0.1 表示 10%%）: %q", text)
+	}
+	return strconv.FormatFloat(rate, 'f', -1, 64), rate, nil
+}
+
+// taxRule 计算一笔分红的税率：cn 按买入批次到卖出日的持有期分档，固定税率只对现金分红扣税。
+type taxRule struct {
+	kind string  // none / cn / fixed
+	rate float64 // 固定税率
+	sell string  // cn 按这一天卖出计算持有期
+}
+
+// addMonths 加 n 个月，月末不够时取当月最后一天（如 1 月 31 日加 1 个月是 2 月 28 日或 29 日）。
+func addMonths(t time.Time, n int) time.Time {
+	first := time.Date(t.Year(), t.Month()+time.Month(n), 1, 0, 0, 0, 0, time.UTC)
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(t.Day(), last)-1)
+}
+
+// cnRate 返回 A 股差别化红利税率。持股期限从取得日算到卖出日的前一天：
+// 卖出日不晚于取得日加 1 个月是 1 个月以内（含 1 个月），20%；不晚于加 1 年是 1 个月到 1 年（含 1 年），10%；之后免税。
+// 如 2025-03-10 买入，2026-03-10 卖出持有正好 1 年，10%；2026-03-11 卖出超过 1 年，免税。
+func cnRate(acquired, sell string) float64 {
+	from, err1 := time.Parse(time.DateOnly, acquired)
+	to, err2 := time.Parse(time.DateOnly, sell)
+	if err1 != nil || err2 != nil {
+		return 0.2
+	}
+	switch {
+	case !to.After(addMonths(from, 1)):
+		return 0.2
+	case !to.After(addMonths(from, 12)):
+		return 0.1
+	}
+	return 0
+}
+
+// cnBracket 是税率对应的持有期文字。
+func cnBracket(rate float64) string {
+	switch rate {
+	case 0.2:
+		return "持有 1 个月以内 20%"
+	case 0.1:
+		return "持有 1 个月到 1 年 10%"
+	}
+	return "持有超过 1 年免税"
+}
+
+// taxLot 是一批取得日相同的股份：买入、再投入各是一批，送转、拆合股得到的股份并入原来的批次。
+type taxLot struct {
+	date   string
+	shares int64
+}
+
+// scaleLots 把送转、拆合股后的总股数分到各批次：每批按比例向下取整，取整剩下的股数按先进先出并入最早的一批。
+func scaleLots(lots []taxLot, ratio float64, total int64) {
+	sum := int64(0)
+	for i := range lots {
+		lots[i].shares = floorShares(float64(lots[i].shares) * ratio)
+		sum += lots[i].shares
+	}
+	if len(lots) > 0 {
+		lots[0].shares += total - sum
+	}
+}
+
+// taxOn 计算每股 perShare 元应税金额在各批次上的税额，没有扣税时返回 0。
+// 第二个返回值是 cn 的说明，如「红利税：持有 1 个月到 1 年 10%」；有几批时按税率档位合并列出。
+func (r taxRule) taxOn(lots []taxLot, perShare float64) (float64, string) {
+	switch r.kind {
+	case "fixed":
+		total := int64(0)
+		for _, l := range lots {
+			total += l.shares
+		}
+		return round(float64(total) * perShare * r.rate), ""
+	case TaxCN:
+		// 按税率档位合并批次，持有多年、多次再投入时说明也不会太长。
+		type group struct {
+			lots, shares int64
+			first, last  string
+		}
+		tax := 0.0
+		groups := map[float64]*group{}
+		for _, l := range lots {
+			if l.shares <= 0 {
+				continue
+			}
+			rate := cnRate(l.date, r.sell)
+			tax += float64(l.shares) * perShare * rate
+			g := groups[rate]
+			if g == nil {
+				g = &group{first: l.date}
+				groups[rate] = g
+			}
+			g.lots++
+			g.shares += l.shares
+			g.last = l.date
+		}
+		parts := []string{}
+		for _, rate := range []float64{0, 0.1, 0.2} {
+			g := groups[rate]
+			switch {
+			case g == nil:
+			case len(groups) == 1 && g.lots == 1:
+				// 只有一批时只写持有期。
+				parts = append(parts, cnBracket(rate))
+			case g.lots == 1:
+				parts = append(parts, fmt.Sprintf("%s 取得的 %d 股%s", g.first, g.shares, cnBracket(rate)))
+			default:
+				parts = append(parts, fmt.Sprintf("%s 至 %s 取得的 %d 批共 %d 股%s", g.first, g.last, g.lots, g.shares, cnBracket(rate)))
+			}
+		}
+		return round(tax), "红利税：" + strings.Join(parts, "，")
+	}
+	return 0, ""
+}
+
+// taxNote 是税制的文字说明，税前口径返回空字符串。
+func taxNote(tax string, rate float64, sell string) string {
+	switch tax {
+	case TaxNone:
+		return ""
+	case TaxCN:
+		return fmt.Sprintf("A 股差别化红利税：按 %s 全部卖出计算每批股份的持有期（再投入买入的股份从再投入日算，送转股份随原股份），持有超过 1 年免税，1 个月到 1 年 10%%，1 个月以内 20%%；送股按面值 1 元计税，转增不计税；税额在分红入账时从现金里扣", sell)
+	}
+	return fmt.Sprintf("固定税率 %s%%：每笔现金分红入账时扣税，送转不计税", trimFloat(rate*100))
+}
 
 // ValidateHold 检查买入和参数，不需要行情，命令行可以在联网之前报错。
 func ValidateHold(order Order, opts HoldOptions) error {
@@ -127,8 +277,8 @@ func ValidateHold(order Order, opts HoldOptions) error {
 	if err := fees.Validate(); err != nil {
 		return err
 	}
-	if opts.Tax != "" && opts.Tax != TaxNone {
-		return fmt.Errorf("红利税目前只支持 none（税前），不支持 %q", opts.Tax)
+	if _, _, err := ParseTax(opts.Tax); err != nil {
+		return err
 	}
 	size := opts.Lot
 	if size == 0 {
@@ -198,9 +348,8 @@ func Hold(bars []Bar, actions []Action, order Order, opts HoldOptions) (*HoldRes
 	if opts.Lot == 0 {
 		opts.Lot = lot
 	}
-	if opts.Tax == "" {
-		opts.Tax = TaxNone
-	}
+	tax, taxRate, _ := ParseTax(opts.Tax)
+	opts.Tax = tax
 	if len(bars) == 0 {
 		return nil, ErrNoBars
 	}
@@ -258,35 +407,72 @@ func Hold(bars []Bar, actions []Action, order Order, opts HoldOptions) (*HoldRes
 			note += fmt.Sprintf("，期间 %s 的除权除息不计入", strings.Join(skipped, "、"))
 		}
 	}
-	result.Ledger = append(result.Ledger, HoldEvent{first.Date, HoldBuy, shares, shares, round(price*1000) / 1000, round(amount), buyFee, round(cash), note, ""})
+	result.Ledger = append(result.Ledger, HoldEvent{first.Date, HoldBuy, shares, shares, round(price*1000) / 1000, round(amount), buyFee, nil, round(cash), note, ""})
+	rule := taxRule{kind: tax, rate: taxRate, sell: bars[len(bars)-1].Date}
+	if tax != TaxNone && tax != TaxCN {
+		rule.kind = "fixed"
+	}
+	lots := []taxLot{{first.Date, shares}}
+	taxed := tax != TaxNone
+	// taxOf 是流水里的税额：扣税时分红和送转都写（免税为 0），税前口径不写。
+	taxOf := func(v float64) *float64 {
+		if !taxed {
+			return nil
+		}
+		return &v
+	}
 
 	next := sort.Search(len(sorted), func(k int) bool { return sorted[k].ExDate > first.Date })
-	fees, dividends, reinvested := buyFee, 0.0, 0.0
+	fees, dividends, reinvested, taxCash, taxPaid := buyFee, 0.0, 0.0, 0.0, 0.0
 	pool, pending := 0.0, false // 等待再投入的分红现金
+	// syncPool 让待再投入的金额不超过账上现金：送股税把现金扣成负数后，后面的分红先补上欠的税，余下的再投入。
+	// 税前口径下现金总是不少于 pool（买入剩下的零头 + pool），不受影响。
+	syncPool := func() { pool = math.Min(pool, math.Max(0, cash)) }
 	lastClose := first.Close
 	for i := start; i < len(bars); i++ {
 		bar := bars[i]
 		if i > start {
 			// 同一天的现金分红都按除权前的股数计算，再依次送转、拆合股。
 			base := shares
+			baseLots := append([]taxLot(nil), lots...)
 			for ; next < len(sorted) && sorted[next].ExDate <= bar.Date; next++ {
 				a := sorted[next]
 				if a.Cash > 0 && base > 0 {
 					value := round(float64(base) * a.Cash)
-					cash += value
+					t, why := rule.taxOn(baseLots, a.Cash)
+					cash += value - t
 					dividends += value
-					pool += value
+					taxCash += t
+					taxPaid += t
+					pool += value - t
+					syncPool()
 					pending = opts.Reinvest
-					result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldDividend, 0, shares, 0, value, 0, round(cash), dividendNote(a, bar.Date), a.Source})
+					result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldDividend, 0, shares, 0, value, 0, taxOf(t), round(cash), joinNote(dividendNote(a, bar.Date), why), a.Source})
 				}
 				if ratio := a.Bonus + a.Transfer; ratio > 0 && shares > 0 {
 					after := floorShares(float64(shares) * (1 + ratio))
-					result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldBonus, after - shares, after, 0, 0, 0, round(cash), dividendNote(a, bar.Date), a.Source})
+					t, why := 0.0, ""
+					if a.Bonus > 0 && rule.kind == TaxCN {
+						// 送股按面值 1 元计税，转增不计税。用 lots 而不是 baseLots：送股按当时的持股计算，
+						// 同一天前面的送转、拆合股已经改变了股数（现金分红按除权前的持股，所以用 baseLots）。
+						t, why = rule.taxOn(lots, a.Bonus)
+						why = strings.Replace(why, "红利税：", "送股按面值 1 元计税：", 1)
+						cash -= t
+						taxPaid += t
+						pool = math.Max(0, pool-t)
+						syncPool()
+						if t > 0 && cash < -1e-9 {
+							result.Warnings = append(result.Warnings, fmt.Sprintf("%s 送股税 %.2f 元超过账上现金，现金记为 %.2f 元，相当于需要另行补缴（实际在卖出时从卖出款中扣）", bar.Date, t, round(cash)))
+						}
+					}
+					result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldBonus, after - shares, after, 0, 0, 0, taxOf(t), round(cash), joinNote(dividendNote(a, bar.Date), why), a.Source})
+					scaleLots(lots, 1+ratio, after)
 					shares = after
 				}
 				if a.Split > 0 && a.Split != 1 && shares > 0 {
 					after := floorShares(float64(shares) * a.Split)
-					result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldSplit, after - shares, after, 0, 0, 0, round(cash), dividendNote(a, bar.Date), a.Source})
+					result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldSplit, after - shares, after, 0, 0, 0, nil, round(cash), dividendNote(a, bar.Date), a.Source})
+					scaleLots(lots, a.Split, after)
 					shares = after
 				}
 			}
@@ -301,7 +487,8 @@ func Hold(bars []Bar, actions []Action, order Order, opts HoldOptions) (*HoldRes
 				fees += f
 				reinvested += value
 				shares += n
-				result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldReinvest, n, shares, round(buyPrice*1000) / 1000, round(value), f, round(cash), "", ""})
+				lots = append(lots, taxLot{bar.Date, n})
+				result.Ledger = append(result.Ledger, HoldEvent{bar.Date, HoldReinvest, n, shares, round(buyPrice*1000) / 1000, round(value), f, nil, round(cash), "", ""})
 			}
 			pending = false
 		}
@@ -322,6 +509,11 @@ func Hold(bars []Bar, actions []Action, order Order, opts HoldOptions) (*HoldRes
 		InitialShares: order.Shares, FinalShares: shares, FinalClose: lastClose, FinalCash: round(cash),
 		Dividends: round(dividends), Reinvested: round(reinvested), Fees: round(fees), Tax: opts.Tax,
 	}
+	if tax != TaxNone {
+		after, paid := round(dividends-taxCash), round(taxPaid)
+		s.DividendsAfterTax, s.TaxPaid = &after, &paid
+		s.TaxNote = taxNote(tax, taxRate, last.Date)
+	}
 	if s.InitialShares == 0 {
 		s.InitialShares = result.Ledger[0].Shares
 	}
@@ -341,8 +533,16 @@ func Hold(bars []Bar, actions []Action, order Order, opts HoldOptions) (*HoldRes
 	}
 	s.LiquidationValue = round(cash + sellAmount - s.SellFee)
 	result.Summary = s
-	result.Years = holdYears(result.Curve, result.Ledger, invested)
+	result.Years = holdYears(result.Curve, result.Ledger, invested, taxed)
 	return result, nil
+}
+
+// joinNote 把税的说明接在事件说明后面。
+func joinNote(note, extra string) string {
+	if extra == "" {
+		return note
+	}
+	return note + "；" + extra
 }
 
 func dividendNote(a Action, settled string) string {
@@ -363,7 +563,7 @@ func yearBefore(date string) string {
 }
 
 // holdYears 按自然年汇总：年初资产是上一年最后一个交易日的资产，第一年是投入金额。
-func holdYears(curve []HoldPoint, ledger []HoldEvent, invested float64) []HoldYear {
+func holdYears(curve []HoldPoint, ledger []HoldEvent, invested float64, taxed bool) []HoldYear {
 	years := []HoldYear{}
 	begin := invested
 	for i, p := range curve {
@@ -374,6 +574,7 @@ func holdYears(curve []HoldPoint, ledger []HoldEvent, invested float64) []HoldYe
 		if begin > 0 {
 			year.Return = (p.Equity/begin - 1) * 100
 		}
+		tax := 0.0
 		for _, e := range ledger {
 			if e.Date[:4] != year.Year {
 				continue
@@ -384,8 +585,15 @@ func holdYears(curve []HoldPoint, ledger []HoldEvent, invested float64) []HoldYe
 			case HoldBonus, HoldSplit:
 				year.BonusShares += e.Shares
 			}
+			if e.Tax != nil {
+				tax += *e.Tax
+			}
 		}
 		year.Dividends = round(year.Dividends)
+		if taxed {
+			tax = round(tax)
+			year.Tax = &tax
+		}
 		years = append(years, year)
 		begin = p.Equity
 	}
