@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13g" xmlns:com="http://www.sec.gov/edgar/common">
+  <headerData>
+    <submissionType>SCHEDULE 13G</submissionType>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <cik>0001947975</cik>
+          <ccc>XXXXXXXX</ccc>
+        </filerCredentials>
+      </filer>
+      <liveTestFlag>LIVE</liveTestFlag>
+
+
+
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <securitiesClassTitle>Common Stock, par value $0.0001 per share</securitiesClassTitle>
+      <eventDateRequiresFilingThisStatement>05/29/2025</eventDateRequiresFilingThisStatement>
+      <issuerInfo>
+        <issuerCik>0001847986</issuerCik>
+        <issuerName>Dragonfly Energy Holdings Corp.</issuerName>
+        <issuerCusip>26145B304</issuerCusip>
+        <issuerPrincipalExecutiveOfficeAddress>
+          <com:street1>12915 Old Virginia Road</com:street1>
+          <com:city>Reno</com:city>
+          <com:stateOrCountry>NV</com:stateOrCountry>
+          <com:zipCode>89521</com:zipCode>
+        </issuerPrincipalExecutiveOfficeAddress>
+      </issuerInfo>
+      <designateRulesPursuantThisScheduleFiled>
+        <designateRulePursuantThisScheduleFiled>Rule 13d-1(c)</designateRulePursuantThisScheduleFiled>
+      </designateRulesPursuantThisScheduleFiled>
+    </coverPageHeader>
+    <coverPageHeaderReportingPersonDetails>
+
+      <reportingPersonName>ATW Master Fund V L.P.</reportingPersonName>
+      <memberGroup>b</memberGroup>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>1158160</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>1158160</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>1158160</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>9.9</classPercent>
+      <typeOfReportingPerson>PN</typeOfReportingPerson>
+      <comments>Please see note in Item 4(a).</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>JAK Opportunities XVII LLC</reportingPersonName>
+      <memberGroup>b</memberGroup>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>1158160</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>1158160</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>1158160</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>9.9</classPercent>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+      <comments>Please see note in Item 4(a).</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+
+      <reportingPersonName>ATW Partners Opportunities Management, LLC</reportingPersonName>
+      <memberGroup>b</memberGroup>
+      <citizenshipOrOrganization>DE</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>1158160</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>1158160</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>1158160</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>9.9</classPercent>
+      <typeOfReportingPerson>IA</typeOfReportingPerson>
+      <typeOfReportingPerson>OO</typeOfReportingPerson>
+      <comments>Please see note in Item 4(a).</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+
+      <reportingPersonName>Kerry Propper</reportingPersonName>
+      <memberGroup>b</memberGroup>
+      <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>12223</soleVotingPower>
+        <sharedVotingPower>1158160</sharedVotingPower>
+        <soleDispositivePower>12223</soleDispositivePower>
+        <sharedDispositivePower>1158160</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>1170383</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>9.9</classPercent>
+      <typeOfReportingPerson>HC</typeOfReportingPerson>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+      <comments>Please see note in Item 4(a).</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <coverPageHeaderReportingPersonDetails>
+      <reportingPersonName>Antonio Ruiz-Gimenez</reportingPersonName>
+      <memberGroup>b</memberGroup>
+      <citizenshipOrOrganization>U3</citizenshipOrOrganization>
+      <reportingPersonBeneficiallyOwnedNumberOfShares>
+        <soleVotingPower>0</soleVotingPower>
+        <sharedVotingPower>1158160</sharedVotingPower>
+        <soleDispositivePower>0</soleDispositivePower>
+        <sharedDispositivePower>1158160</sharedDispositivePower>
+      </reportingPersonBeneficiallyOwnedNumberOfShares>
+      <reportingPersonBeneficiallyOwnedAggregateNumberOfShares>1158160</reportingPersonBeneficiallyOwnedAggregateNumberOfShares>
+      <aggregateAmountExcludesCertainSharesFlag>N</aggregateAmountExcludesCertainSharesFlag>
+      <classPercent>9.9</classPercent>
+      <typeOfReportingPerson>HC</typeOfReportingPerson>
+      <typeOfReportingPerson>IN</typeOfReportingPerson>
+      <comments>Please see note in Item 4(a).</comments>
+    </coverPageHeaderReportingPersonDetails>
+    <items>
+      <item1>
+        <issuerName>Dragonfly Energy Holdings Corp.</issuerName>
+        <issuerPrincipalExecutiveOfficeAddress>12915 Old Virginia Road
+Reno, NV 89521</issuerPrincipalExecutiveOfficeAddress>
+      </item1>
+      <item2>
+        <filingPersonName>ATW Master Fund V L.P.*
+JAK Opportunities XVII LLC*
+ATW Partners Opportunities Management, LLC*
+Kerry Propper*
+Antonio Ruiz-Gimenez*</filingPersonName>
+        <principalBusinessOfficeOrResidenceAddress>1 Pennsylvania Plaza, Suite 4810
+New York, New York 10119</principalBusinessOfficeOrResidenceAddress>
+        <citizenship>ATW Master Fund V L.P. - Delaware
+JAK Opportunities XVII LLC - Delaware
+ATW Partners Opportunities Management, LLC - Delaware
+Kerry Propper - United States
+Antonio Ruiz-Gimenez - Spain</citizenship>
+      </item2>
+      <item3>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item3>
+      <item4>
+        <amountBeneficiallyOwned>ATW Master Fund V L.P. - 1,158,160*
+JAK Opportunities XVII LLC - 1,158,160*
+ATW Partners Opportunities Management, LLC - 1,158,160*
+Kerry Propper - 1,170,383*
+Antonio Ruiz-Gimenez - 1,158,160*
+
+*The common stock (the "Shares") of Dragonfly Energy Holdings Corp (the "Issuer") reported herein represents Shares held directly by JAK Opportunities XVII LLC (the "Holding Company"); Shares held directly by Kerry Propper; and the approximate amount of Shares the Holding Company can acquire through the exercise of warrants and preferred shares. The Holding Company is wholly owned by the private fund, ATW Master Fund V L.P. (the "Fund"). ATW Partners Opportunities Management, LLC serves as the investment manager to the Fund (the "Adviser"). Antonio Ruiz-Gimenez and Kerry Propper are the control persons of the Adviser (the "Control Persons", and collectively with the Holding Company, Fund, and Adviser, the "Reporting Persons"). By virtue of these relationships, the Reporting Persons may be deemed to have shared voting and dispositive power with respect to the Shares owned directly by the Holding Company.
+
+As of the date which required this filing, the Holding Company held (i) 607,436 Shares; (ii) certain warrants; and (iii) certain preferred shares, each (ii) and (iii) can ultimately be exercisable into Shares. Further, each of (i) - (iii) are subject to a blocker which prevents the Holding Company from exercising its warrants and preferred shares to purchase Shares or otherwise convert such instruments into Shares to the extent that, upon such exercise, the Holding Company, together with its affiliates would beneficially own in excess of 9.99% of the Shares outstanding as a result of such exercise or conversion (the "Blocker").
+
+As such, the percent of class reported herein is giving effect to the Blocker and is based upon a statement in the Issuers Form 10-Q filed on May 16, 2025 that there were 9,363,145  Shares outstanding as of May 12, 2025 plus the approximate total number of Shares that the Reporting Persons have acquired and/or can acquire upon the exercise of warrants and/or preferred shares subject to the Blocker in accordance with Rule 13d-3(d)(1)(i) under the Act.
+
+This report shall not be deemed an admission that the Reporting Persons are beneficial owners of the Shares for purposes of Section 13 of the Securities Exchange Act of 1934, as amended, or for any other purpose. Each of the Reporting Persons disclaims beneficial ownership of the Shares reported herein except to the extent of the Reporting Persons pecuniary interest, if any, therein.</amountBeneficiallyOwned>
+        <classPercent>ATW Master Fund V L.P. - 9.9%
+JAK Opportunities XVII LLC - 9.9%
+ATW Partners Opportunities Management, LLC - 9.9%
+Kerry Propper - 9.9%
+Antonio Ruiz-Gimenez - 9.9%</classPercent>
+        <numberOfSharesPersonHas>
+          <solePowerOrDirectToVote>ATW Master Fund V L.P. - 0*
+JAK Opportunities XVII LLC - 0*
+ATW Partners Opportunities Management, LLC - 0*
+Kerry Propper - 12,223*
+Antonio Ruiz-Gimenez - 0*</solePowerOrDirectToVote>
+          <sharedPowerOrDirectToVote>ATW Master Fund V L.P. - 1,158,160*
+JAK Opportunities XVII LLC - 1,158,160*
+ATW Partners Opportunities Management, LLC - 1,158,160*
+Kerry Propper - 1,158,160*
+Antonio Ruiz-Gimenez - 1,158,160*</sharedPowerOrDirectToVote>
+          <solePowerOrDirectToDispose>ATW Master Fund V L.P. - 0*
+JAK Opportunities XVII LLC - 0*
+ATW Partners Opportunities Management, LLC - 0*
+Kerry Propper - 12,223*
+Antonio Ruiz-Gimenez - 0*</solePowerOrDirectToDispose>
+          <sharedPowerOrDirectToDispose>ATW Master Fund V L.P. - 1,158,160*
+JAK Opportunities XVII LLC - 1,158,160*
+ATW Partners Opportunities Management, LLC - 1,158,160*
+Kerry Propper - 1,158,160*
+Antonio Ruiz-Gimenez - 1,158,160*</sharedPowerOrDirectToDispose>
+        </numberOfSharesPersonHas>
+      </item4>
+      <item5>
+        <notApplicableFlag>Y</notApplicableFlag>
+        <classOwnership5PercentOrLess>N</classOwnership5PercentOrLess>
+      </item5>
+      <item6>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item6>
+      <item7>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item7>
+      <item8>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item8>
+      <item9>
+        <notApplicableFlag>Y</notApplicableFlag>
+      </item9>
+      <item10>
+        <notApplicableFlag>N</notApplicableFlag>
+        <certifications>By signing below I certify that, to the best of my knowledge and belief, the securities referred to above were not acquired and are not held for the purpose of or with the effect of changing or influencing the control of the issuer of the securities and were not acquired and are not held in connection with or as a participant in any transaction having that purpose or effect, other than activities solely in connection with a nomination under ?? 240.14a-11.</certifications>
+      </item10>
+    </items>
+    <exhibitInfo>Exhibit I - JOINT FILING STATEMENT</exhibitInfo>
+    <signatureInformation>
+      <reportingPersonName>ATW Master Fund V L.P.</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Kerry Propper</signature>
+        <title>Kerry Propper, a Managing Member of the General Partner</title>
+        <date>06/05/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>JAK Opportunities XVII LLC</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Kerry Propper</signature>
+        <title>Kerry Propper, a Managing Member of its Manager</title>
+        <date>06/05/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>ATW Partners Opportunities Management, LLC</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Kerry Propper</signature>
+        <title>Kerry Propper, a Managing Member</title>
+        <date>06/05/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>Kerry Propper</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Kerry Propper</signature>
+        <title>Individually</title>
+        <date>06/05/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+    <signatureInformation>
+      <reportingPersonName>Antonio Ruiz-Gimenez</reportingPersonName>
+      <signatureDetails>
+        <signature>/s/ Antonio Ruiz-Gimenez</signature>
+        <title>Individually</title>
+        <date>06/05/2025</date>
+      </signatureDetails>
+    </signatureInformation>
+  </formData>
+
+</edgarSubmission>

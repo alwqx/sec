@@ -1,6 +1,9 @@
 package edgar
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // formNames 是常见申报类型的中文名称。
 var formNames = map[string]string{
@@ -8,8 +11,38 @@ var formNames = map[string]string{
 	"DEF 14A": "股东大会委托书", "DEFA14A": "委托书补充材料", "PRE 14A": "委托书初稿", "S-1": "招股书", "F-1": "外国公司招股书",
 	"S-3": "简式注册书", "S-8": "员工持股计划注册书", "424B2": "招股书补充", "424B3": "招股书补充", "424B4": "招股书定稿", "424B5": "招股书补充",
 	"FWP": "自由撰写招股说明书", "3": "内部人初始持股", "4": "内部人交易", "5": "内部人年度持股", "144": "拟出售限售股",
-	"SC 13G": "大股东持股（被动）", "SC 13D": "大股东持股（主动）", "13F-HR": "机构持仓", "11-K": "员工福利计划年报", "SD": "冲突矿产报告",
+	"SC 13G": "大股东持股（被动）", "SC 13D": "大股东持股（主动）",
+	"SCHEDULE 13G": "大股东持股（被动）", "SCHEDULE 13D": "大股东持股（主动）", "13F-HR": "机构持仓", "11-K": "员工福利计划年报", "SD": "冲突矿产报告",
 	"10-KT": "过渡期年报", "NT 10-K": "年报延期通知", "NT 10-Q": "季报延期通知",
+}
+
+// formAliasGroups 是同一种申报的新旧类型名：2024-12-18 起 SC 13D / SC 13G 改为 XML 结构化的 SCHEDULE 13D / SCHEDULE 13G。
+var formAliasGroups = [][]string{
+	{"SC 13D", "SCHEDULE 13D"},
+	{"SC 13G", "SCHEDULE 13G"},
+}
+
+// FormAliases 返回与 form 等价的全部申报类型（大写，含 form 自身，排在第一个），保留修订版后缀：
+// FormAliases("sc 13d/a") 返回 [SC 13D/A SCHEDULE 13D/A]。没有别名时只返回大写的 form。
+func FormAliases(form string) []string {
+	form = strings.ToUpper(strings.TrimSpace(form))
+	base, amended := strings.CutSuffix(form, "/A")
+	result := []string{form}
+	for _, group := range formAliasGroups {
+		if !slices.Contains(group, base) {
+			continue
+		}
+		for _, alias := range group {
+			if alias == base {
+				continue
+			}
+			if amended {
+				alias += "/A"
+			}
+			result = append(result, alias)
+		}
+	}
+	return result
 }
 
 // itemNames 是 8-K 常见事项的中文名称，编号见 https://www.sec.gov/answers/form8k.htm。

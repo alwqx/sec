@@ -53,13 +53,19 @@ func (c *Client) SearchFilings(ctx context.Context, cik int, q FilingQuery) (*Fi
 		return nil, fmt.Errorf("全文检索需要指定申报类型")
 	}
 	// 全文检索按基础类型匹配，结果已包含修订版（10-K 也返回 10-K/A）；同时传 10-K 和 10-K/A 反而只返回修订版。
+	// 新旧类型名一起检索（SC 13D 也查 SCHEDULE 13D，见 FormAliases），展开后再按上面的规则去掉多余的修订版。
+	expanded := []string{}
 	requested := map[string]bool{}
 	for _, form := range q.Forms {
-		requested[strings.ToUpper(form)] = true
+		for _, alias := range FormAliases(form) {
+			if !requested[alias] {
+				requested[alias] = true
+				expanded = append(expanded, alias)
+			}
+		}
 	}
 	all := []string{}
-	for _, form := range q.Forms {
-		form = strings.ToUpper(form)
+	for _, form := range expanded {
 		if base, amended := strings.CutSuffix(form, "/A"); !amended || !requested[base] {
 			all = append(all, form)
 		}
