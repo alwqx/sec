@@ -28,18 +28,19 @@ func NewSimulateCLI() *cobra.Command {
 		Short: "Simulate buying a security on a date and holding it, with dividends and splits",
 		Long: `模拟投资：在 --date 买入 --shares 股（份）或投入 --cash，一直持有到 --end，
 按不复权日线和逐笔权益事件记账，输出总资产、年度明细和事件流水。
-支持沪深 A 股个股、沪深 ETF / LOF 和美股个股（美股以 USD 计价，不换算汇率）。`,
+支持沪深 A 股个股、沪深 ETF / LOF、美股个股和港股（美股以 USD、港股以 HKD 计价，不换算汇率）。`,
 		Example: `  sec simulate SH600036 --date 2015-06-01 --shares 1000
   sec simulate 600036 --date 2015-06-01 --cash 20000 --reinvest --json
   sec simulate SH510300 --date 2020-01-02 --shares 1000 --reinvest
-  sec simulate AAPL --date 2020-01-02 --shares 10 --reinvest`,
+  sec simulate AAPL --date 2020-01-02 --shares 10 --reinvest
+  sec simulate HK00700 --date 2021-01-04 --shares 100 --reinvest`,
 		Args: cobra.ExactArgs(1),
 		RunE: run,
 	}
 	defaults := backtest.DefaultConfig()
 	flags := cmd.Flags()
 	flags.String("date", "", "Buy date YYYY-MM-DD; rolls forward to the next trading day (required)")
-	flags.Int64("shares", 0, "Shares to buy (multiple of 100 for CN stocks/ETFs/LOFs, multiple of 1 for US stocks)")
+	flags.Int64("shares", 0, "Shares to buy (multiple of 100 for CN stocks/ETFs/LOFs, 1 for US stocks, the board lot for HK stocks)")
 	flags.Float64("cash", 0, "Cash to invest; with --shares it is the total investment and the rest stays as cash")
 	flags.Float64("price", 0, "Actual fill price, default the close (or open with --at open) plus slippage")
 	flags.String("at", "close", "Fill at the close or open of the buy date when --price is not given: close, open")
@@ -47,7 +48,7 @@ func NewSimulateCLI() *cobra.Command {
 	flags.Bool("reinvest", false, "Reinvest cash dividends at the close of the payment day in whole lots")
 	flags.Float64("commission", defaults.Commission*100, "Commission rate %, charged on buys and reinvestment")
 	flags.Float64("min-commission", defaults.MinCommission, "Minimum commission per trade")
-	flags.Float64("stamp-tax", defaults.StampTax*100, "Stamp tax rate % on the final sell (display only; 0 for CN funds, default 0 for US stocks)")
+	flags.Float64("stamp-tax", defaults.StampTax*100, "Stamp tax rate % on the final sell (display only; 0 for CN funds, default 0 for US stocks and 0.1 for HK stocks)")
 	flags.Float64("slippage", 0, "Slippage %, added to buys and taken from the final sell")
 	flags.String("tax", backtest.TaxNone, "Dividend tax: none (pre-tax), cn (A-share holding-period tax, assuming a sell on the end date) or a fixed rate such as 0.1")
 	flags.Bool("json", false, "Output JSON, including the daily curve")
@@ -73,27 +74,6 @@ func inferredLot(code string) int64 {
 		return 100
 	}
 	return 1
-}
-
-// pickSecurity 从搜索结果选出证券：新浪搜索把沪深 ETF / LOF 也返回为 OF 开头（如 OF510300），
-// 若同代码存在 SH/SZ 条目则优先使用；若用户未显式输入 OF 且属于沪深场内基金号段，则映射为 SH/SZ 代码。
-func pickSecurity(rawArg string, secs []*sina.BasicSecurity) *sina.BasicSecurity {
-	sec := secs[0]
-	if sina.IsFundCode(sec.ExCode) {
-		for _, candidate := range secs[1:] {
-			if candidate != nil && candidate.Code == sec.Code && holding.Supported(candidate.ExCode) == nil {
-				return candidate
-			}
-		}
-		if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rawArg)), "OF") {
-			if listed, ok := holding.ListedFundExCode(sec.ExCode); ok {
-				copied := *sec
-				copied.ExCode = listed
-				return &copied
-			}
-		}
-	}
-	return sec
 }
 
 // options 读取并检查参数。费率以 % 为单位，和 sec strategy 一致。
@@ -162,7 +142,7 @@ func run(cmd *cobra.Command, args []string) error {
 	var sec *sina.BasicSecurity
 	switch {
 	case len(secs) > 0:
-		sec = pickSecurity(args[0], secs)
+		sec = holding.PickSecurity(args[0], secs)
 	case holding.IsCNFund(rawCode):
 		// 新浪搜索不索引 sh510300/sz159915 这类带交易所前缀的场内基金代码，改用 6 位数字补名称。
 		sec = &sina.BasicSecurity{Code: rawCode[2:], ExCode: rawCode, SecurityType: types.SecurityTypeFund}
@@ -179,8 +159,8 @@ func run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !cmd.Flags().Changed("stamp-tax") && kind != holding.MarketCNStock {
-		opts.Fees.StampTax = 0
+	if !cmd.Flags().Changed("stamp-tax") {
+		opts.Fees.StampTax = holding.DefaultStampTax(kind)
 	}
 	result, err := holding.Simulate(cmd.Context(), sec.ExCode, order, end, opts)
 	if err != nil {
@@ -231,12 +211,19 @@ func printResult(out io.Writer, exCode, name string, r *backtest.HoldResult, cha
 	kind, _ := holding.Classify(exCode)
 	currency := holding.Currency(exCode)
 	sourceDesc := "不复权日线 + 逐笔分红送转"
-	if kind != holding.MarketCNStock {
+	switch kind {
+	case holding.MarketCNStock:
+	case holding.MarketHKStock:
+		sourceDesc = "不复权日线 + 东方财富港股分红派息（折合港币），新浪复权因子核对送股和拆合股"
+	default:
 		sourceDesc = "不复权日线 + 新浪差价复权因子反推事件"
 	}
 	currencyDesc, moneyUnit := "人民币元", "元"
-	if currency == "USD" {
+	switch currency {
+	case "USD":
 		currencyDesc, moneyUnit = "美元（USD，不换算汇率）", "USD"
+	case "HKD":
+		currencyDesc, moneyUnit = "港币（HKD，不换算汇率）", "HKD"
 	}
 	shareUnit, closeFmt := "股", "%.2f"
 	if kind == holding.MarketCNFund {
@@ -376,9 +363,12 @@ func printResult(out io.Writer, exCode, name string, r *backtest.HoldResult, cha
 	if taxed {
 		taxText = "红利税按所选税制估算，实际以券商代扣为准"
 	}
-	if kind == holding.MarketCNStock {
+	switch kind {
+	case holding.MarketCNStock:
 		fmt.Fprintf(out, "\n模拟按公开的分红送转记录机械计算：送转零碎股向下取整，配股不认购也不修正，%s；不构成投资建议。\n", taxText)
-	} else {
+	case holding.MarketHKStock:
+		fmt.Fprintf(out, "\n模拟按东方财富港股分红派息机械计算：派息按折合港币计入，以股代息按现金计算，实物分派和红利认股权证不计入，供股不认购也不修正，送股和拆合股零碎股向下取整，买入和再投入的印花税及交易征费没有计入，%s；不构成投资建议。\n", taxText)
+	default:
 		fmt.Fprintf(out, "\n模拟按新浪差价复权因子反推的事件机械计算：拆合股/份额折算零碎部分向下取整，同日拆股与分红按先分红后拆股处理，%s；不构成投资建议。\n", taxText)
 	}
 }

@@ -42,9 +42,17 @@ func TestSupported(t *testing.T) {
 		require.Equal(t, int64(1), Lot(code), code)
 		require.True(t, IsUSStock(code), code)
 	}
-	// 不支持：北交所、港股、指数、场外基金、转债、B 股
+	// 港股：每手股数不固定，Lot 返回 0 由 Simulate 读取。
+	for _, code := range []string{"HK00700", "hk09988", "HK02800"} {
+		kind, err := Classify(code)
+		require.NoError(t, err, code)
+		require.Equal(t, MarketHKStock, kind, code)
+		require.Equal(t, "HKD", Currency(code), code)
+		require.Equal(t, int64(0), Lot(code), code)
+	}
+	// 不支持：北交所、港股非数字代码、指数、场外基金、转债、B 股
 	require.ErrorContains(t, Supported("BJ830799"), "北交所")
-	require.ErrorContains(t, Supported("HK00700"), "港股")
+	require.ErrorContains(t, Supported("HK700"), "港股")
 	require.ErrorContains(t, Supported("SH000001"), "指数")
 	require.ErrorContains(t, Supported("SZ399001"), "指数")
 	require.ErrorContains(t, Supported("$.DJI"), "指数")
@@ -276,8 +284,6 @@ func TestSimulate(t *testing.T) {
 
 	_, err = Simulate(context.Background(), "SH600036", backtest.Order{Date: "2026-06-30", Shares: 1000}, "2026-06-01", backtest.HoldOptions{})
 	require.ErrorContains(t, err, "早于买入日")
-	_, err = Simulate(context.Background(), "HK00700", backtest.Order{Date: "2026-06-30", Shares: 1000}, "", backtest.HoldOptions{})
-	require.ErrorContains(t, err, "港股")
 	_, err = Simulate(context.Background(), "SH000001", backtest.Order{Date: "2026-06-30", Shares: 1000}, "", backtest.HoldOptions{})
 	require.ErrorContains(t, err, "指数")
 	_, err = Simulate(context.Background(), "$.DJI", backtest.Order{Date: "2026-06-30", Shares: 10}, "", backtest.HoldOptions{})

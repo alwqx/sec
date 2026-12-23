@@ -189,6 +189,7 @@ var hq_str_hk00700_i="EQTY,MAIN,542.266,345.980,2.9127,0,0,9189794319,0,91897943
 		require.Equal(t, "51", part.Category)
 		require.Equal(t, "EQTY", part.HKType)
 		require.Equal(t, "HKD", part.Currency)
+		require.EqualValues(t, 100, part.LotSize)
 	})
 
 	t.Run("代码不存在返回ErrNotFound", func(t *testing.T) {

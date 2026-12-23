@@ -375,6 +375,7 @@ var (
 		"get_valuation":             true,
 		"list_filings":              true,
 		"search_security":           true,
+		"simulate_holding":          true,
 	}
 
 	// allowedAPIRoutes 是 desktop/app/server.go 已注册的所有 /api/v1/* 路由模板显式白名单。

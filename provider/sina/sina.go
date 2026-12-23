@@ -405,6 +405,28 @@ func Info(ctx context.Context, exCode string) (*SecurityQuote, *sinaPartProfile,
 	return parseInfo(exCode, body)
 }
 
+// ErrNoLotSize 表示新浪行情里没有港股的每手股数。
+var ErrNoLotSize = errors.New("新浪行情里没有每手股数")
+
+// QueryHKLotSize 查询港股的每手股数和交易币种（HKD、CNY、USD，读不到时为空），exCode 形如 HK00700，读自新浪行情 _i 扩展字段。
+// 每手股数读不到时返回 ErrNoLotSize，交易币种照常返回。
+func QueryHKLotSize(ctx context.Context, exCode string) (int64, string, error) {
+	if !types.IsHCode(exCode) {
+		return 0, "", fmt.Errorf("不是港股代码: %s", exCode)
+	}
+	_, profile, err := Info(ctx, exCode)
+	if err != nil {
+		return 0, "", err
+	}
+	if profile == nil {
+		return 0, "", fmt.Errorf("%w: %s", ErrNoLotSize, exCode)
+	}
+	if profile.LotSize <= 0 {
+		return 0, profile.Currency, fmt.Errorf("%w: %s", ErrNoLotSize, exCode)
+	}
+	return profile.LotSize, profile.Currency, nil
+}
+
 // parseInfo 解析 Info 接口返回的双行响应，分别得到行情与股本等扩展信息。
 // A 股：
 // var hq_str_sh688047="龙芯中科,106.000,99.680,119.620,119.620,104.500,119.620,0.000,8256723,938310086.000,25600,119.620,7255,119.610,3033,119.600,1767,119.570,6300,119.550,0,0.000,0,0.000,0,0.000,0,0.000,0,0.000,2024-09-30,15:00:01,00,";
@@ -538,6 +560,7 @@ type sinaPartProfile struct {
 	BShare   bool    // 是否 B 股
 	HKType   string  // 港股证券类型：EQTY 股本证券，TRST 交易所买卖基金、房地产投资信托等，WRNT 权证
 	Currency string  // 港股交易币种：HKD、CNY、USD
+	LotSize  int64   // 港股每手股数，读不到时为 0
 }
 
 func parseInfoPartProfile(exCode, line string) (*sinaPartProfile, error) {
@@ -621,6 +644,10 @@ func parseInfoPartProfileOfHstock(line string) (*sinaPartProfile, error) {
 	}
 	partProfile.Category = strings.TrimSpace(items[32])
 	partProfile.HKType = items[0]
+	// 18 是每手股数，格式不对时留 0，由调用方决定怎么处理。
+	if lot, err := strconv.ParseInt(strings.TrimSpace(items[18]), 10, 64); err == nil && lot > 0 {
+		partProfile.LotSize = lot
+	}
 	if len(items) > 33 {
 		partProfile.Currency = items[33]
 	}

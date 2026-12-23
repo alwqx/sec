@@ -21,6 +21,8 @@ type Action struct {
 	Transfer float64 `json:"transfer"` // 每股转增（资本公积）
 	Split    float64 `json:"split"`    // 拆合股比例，1 股变几股；0 表示没有拆合股
 	Source   string  `json:"source"`   // eastmoney / sina / factor
+	// Note 是流水里的说明，为空时按金额和比例生成。港股按每股港币写方案和标注（折算值、以股代息）。
+	Note string `json:"note,omitempty"`
 }
 
 // Order 是一次买入。Shares 和 Cash 至少有一个大于 0；两个都给时买 Shares 股，Cash 是总投入，差额留作现金。
@@ -322,9 +324,15 @@ func splitNote(ratio float64) string {
 	return fmt.Sprintf("1 股拆为 %s 股", trimFloat(ratio))
 }
 
-// actionNote 返回除权除息的文字。A 股分红送转按「10 派 3.5 送 3 转 2」显示；
+// actionNote 返回除权除息的文字。Note 不为空时直接使用（港股）；A 股分红送转按「10 派 3.5 送 3 转 2」显示；
 // 差价复权因子反推的事件（沪深基金、美股，Source == "factor"）按每股派现与拆合股显示，不写币种单位。
 func actionNote(a Action) string {
+	if a.Note != "" {
+		if a.Split > 0 && a.Split != 1 {
+			return a.Note + "，" + splitNote(a.Split)
+		}
+		return a.Note
+	}
 	if a.Source == "factor" {
 		parts := []string{}
 		if a.Cash > 0 {
