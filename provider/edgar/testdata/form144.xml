@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/ownership" xmlns:com="http://www.sec.gov/edgar/common">
+    <headerData>
+        <submissionType>144</submissionType>
+        <filerInfo>
+            <filer>
+                <filerCredentials>
+                    <cik>0001977454</cik>
+                    <ccc>XXXXXXXX</ccc>
+                </filerCredentials>
+            </filer>
+            <liveTestFlag>LIVE</liveTestFlag>
+        </filerInfo>
+    </headerData>
+    <formData>
+        <issuerInfo>
+            <issuerCik>1732409</issuerCik>
+            <issuerName>GRAYSCALE BITCOIN CASH TRUST (BCH)</issuerName>
+            <secFileNumber>000-56308</secFileNumber>
+            <issuerAddress>
+                <com:street1>290 Harbor Drive</com:street1>
+                <com:city>Stamford</com:city>
+                <com:stateOrCountry>CT</com:stateOrCountry>
+                <com:zipCode>06902</com:zipCode>
+            </issuerAddress>
+            <issuerContactPhone>212-668-1427</issuerContactPhone>
+            <nameOfPersonForWhoseAccountTheSecuritiesAreToBeSold>DCG International Investments Ltd</nameOfPersonForWhoseAccountTheSecuritiesAreToBeSold>
+            <relationshipsToIssuer>
+                <relationshipToIssuer>Affiliate</relationshipToIssuer>
+                <relationshipToIssuer>10% Stockholder</relationshipToIssuer>
+            </relationshipsToIssuer>
+        </issuerInfo>
+      <securitiesInformation>
+         <securitiesClassTitle>Common</securitiesClassTitle>
+         <brokerOrMarketmakerDetails>
+               <name>Canaccord Genuity Corp</name>
+               <address>
+                  <com:street1>609 Granville Street, Suite 2200</com:street1>
+                  <com:city>Vancouver</com:city>
+                  <com:stateOrCountry>A1</com:stateOrCountry>
+                  <com:zipCode>V7Y1H2</com:zipCode>
+               </address>
+         </brokerOrMarketmakerDetails>
+         <noOfUnitsSold>20200</noOfUnitsSold>
+         <aggregateMarketValue>41288.80</aggregateMarketValue>
+         <noOfUnitsOutstanding>47123300</noOfUnitsOutstanding>
+         <approxSaleDate>11/05/2026</approxSaleDate>
+         <securitiesExchangeName>OTCQX</securitiesExchangeName>
+      </securitiesInformation>
+      <securitiesToBeSold>
+         <securitiesClassTitle>Common</securitiesClassTitle>
+         <acquiredDate>04/20/2024</acquiredDate>
+         <natureOfAcquisitionTransaction>Privately Negotiated Transaction</natureOfAcquisitionTransaction>
+         <nameOfPersonfromWhomAcquired>Purchased from Issuer</nameOfPersonfromWhomAcquired>
+         <isGiftTransaction>N</isGiftTransaction>
+         <amountOfSecuritiesAcquired>20200</amountOfSecuritiesAcquired>
+         <paymentDate>2024-04-20</paymentDate>
+         <natureOfPayment>Cash</natureOfPayment>
+      </securitiesToBeSold>
+      <nothingToReportFlagOnSecuritiesSoldInPast3Months>N</nothingToReportFlagOnSecuritiesSoldInPast3Months>
+            <securitiesSoldInPast3Months>
+               <sellerDetails>
+                  <name>DCG International Investments Ltd</name>
+                  <address>
+                     <com:street1>3 Mill Creek Road, Ste 14</com:street1>
+                     <com:city>Pembroke</com:city>
+                     <com:stateOrCountry>D0</com:stateOrCountry>
+                     <com:zipCode>HM 05</com:zipCode>
+                  </address>
+               </sellerDetails>
+               <securitiesClassTitle>Common</securitiesClassTitle>
+               <saleDate>08/05/2026</saleDate>
+               <amountOfSecuritiesSold>20000</amountOfSecuritiesSold>
+               <grossProceeds>30992.0</grossProceeds>
+            </securitiesSoldInPast3Months>
+            <securitiesSoldInPast3Months>
+               <sellerDetails>
+                  <name>DCG International Investments Ltd</name>
+               </sellerDetails>
+               <securitiesClassTitle>Common</securitiesClassTitle>
+               <saleDate>11/04/2026</saleDate>
+               <amountOfSecuritiesSold>20200</amountOfSecuritiesSold>
+               <grossProceeds>42211.94</grossProceeds>
+            </securitiesSoldInPast3Months>
+        <remarks>Sales under a Rule 10b5-1 plan.</remarks>
+        <noticeSignature>
+            <noticeDate>11/05/2026</noticeDate>
+            <planAdoptionDates>
+                <planAdoptionDate>8/1/2026</planAdoptionDate>
+            </planAdoptionDates>
+            <signature>DCG International Investments Ltd</signature>
+        </noticeSignature>
+    </formData>
+    </edgarSubmission>
