@@ -120,10 +120,12 @@ type fact struct {
 	Start string  `json:"start"`
 	End   string  `json:"end"`
 	Val   float64 `json:"val"`
+	FY    int     `json:"fy"`
 	FP    string  `json:"fp"`
 	Form  string  `json:"form"`
 	Filed string  `json:"filed"`
 	Accn  string  `json:"accn"`
+	Frame string  `json:"frame"`
 	// reported 是 pick 选中数值所在申报的日期（同一期间有多份申报时是最新的），Filed 则改成第一次披露的日期。
 	reported string
 }
@@ -141,12 +143,15 @@ type Facts struct {
 	concepts   map[string]map[string][]fact
 	dei        map[string]map[string][]fact // 封面信息，比如流通股数
 	resolved   map[Statement][]LineItem     // 按 Currency 换好单位的各报表行，见 resolveLines
+	// labels 是科目的英文名称，键是 taxonomy + ":" + 科目（见 labelKey），只记录非空名称；legacy 与主数据共用，供 RawFacts 使用。
+	labels map[string]string
 	// legacy 是转用 IFRS 之前的 US GAAP 数据（比如丰田 FY2020 起转用 IFRS），只在主准则是 IFRS、us-gaap 里有同一列报币种的
 	// 全年数据时才有。年度报表把早于首个 IFRS 财年的 US GAAP 年报接在后面，见 Build。
 	legacy *Facts
 }
 
 type factConcept struct {
+	Label string            `json:"label"`
 	Units map[string][]fact `json:"units"`
 }
 
@@ -452,19 +457,27 @@ func parseFacts(cik int, body []byte) (*Facts, error) {
 	if accountingStandard(gaapFiling, ifrsFiling, len(gaap) > 0) == IFRS {
 		standard, data, filing = IFRS, ifrs, ifrsFiling
 	}
-	f := &Facts{CIK: cik, Name: raw.EntityName, Standard: standard, Currency: reportingCurrency(filing), AnnualForm: strings.TrimSuffix(filing.form, "/A"), concepts: map[string]map[string][]fact{}, dei: map[string]map[string][]fact{}}
+	f := &Facts{CIK: cik, Name: raw.EntityName, Standard: standard, Currency: reportingCurrency(filing), AnnualForm: strings.TrimSuffix(filing.form, "/A"), concepts: map[string]map[string][]fact{}, dei: map[string]map[string][]fact{}, labels: map[string]string{}}
+	addLabel := func(taxonomy, name string, concept factConcept) {
+		if concept.Label != "" {
+			f.labels[labelKey(taxonomy, name)] = concept.Label
+		}
+	}
 	for name, concept := range data {
 		f.concepts[name] = concept.Units
+		addLabel(standard.taxonomy(), name, concept)
 	}
 	for name, concept := range raw.Facts["dei"] {
 		f.dei[name] = concept.Units
+		addLabel(taxonomyDEI, name, concept)
 	}
 	f.resolveLines()
 	// 转用 IFRS 之前的 US GAAP 年报只在列报币种相同时拼接：币种不同（比如以前用美元便利折算）的金额不能和 IFRS 报表并列。
 	if standard == IFRS && len(gaapFiling.years[f.Currency]) > 0 {
-		legacy := &Facts{CIK: cik, Name: raw.EntityName, Standard: USGAAP, Currency: f.Currency, AnnualForm: f.AnnualForm, concepts: map[string]map[string][]fact{}, dei: f.dei}
+		legacy := &Facts{CIK: cik, Name: raw.EntityName, Standard: USGAAP, Currency: f.Currency, AnnualForm: f.AnnualForm, concepts: map[string]map[string][]fact{}, dei: f.dei, labels: f.labels}
 		for name, concept := range gaap {
 			legacy.concepts[name] = concept.Units
+			addLabel(taxonomyUSGAAP, name, concept)
 		}
 		legacy.resolveLines()
 		f.legacy = legacy
