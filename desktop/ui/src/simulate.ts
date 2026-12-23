@@ -34,16 +34,25 @@ export const emptyDraft: SimulateDraft = {
   commission: '', min_commission: '', stamp_tax: '', slippage: '',
 }
 
-// 只预填沪深 A 股；其他市场留空，避免带出一个一定会报错的代码。
+// isCNFundCode 判断是否为沪深场内基金（ETF / LOF / 封基 / REITs）代码，口径与后端 holding.Classify 一致。
+export function isCNFundCode(exCode: string | undefined): boolean {
+  const code = (exCode ?? '').toUpperCase()
+  return /^(?:SH(?:50[0-9]{4}|51[0-8][0-9]{3}|(?:52|56|58)[0-9]{4})|SZ(?:15|16|18)[0-9]{4})$/.test(code)
+}
+
+// 只预填当前支持模拟的市场（沪深 A 股个股、沪深 ETF/LOF、美股个股），指数/港股/北交所/场外基金留空。
 export function simulateCode(exCode: string | undefined): string {
   const code = (exCode ?? '').toUpperCase()
-  return /^(SH|SZ)[0-9]{6}$/.test(code) ? code : ''
+  if (/^(?:SH(?:60[0-9]{4}|68[89][0-9]{3})|SZ(?:00|30)[0-9]{4})$/.test(code)) return code
+  if (isCNFundCode(code)) return code
+  if (/^\$[A-Z][A-Z0-9.\-]*$/.test(code)) return code
+  return ''
 }
 
 // buildSimulateQuery 把表单转为请求参数。能在本地判断的错误先返回，不用等请求；其余校验以后端为准。
 export function buildSimulateQuery(draft: SimulateDraft): { query: Record<string, string> } | { error: string } {
   const code = draft.code.trim().toUpperCase()
-  if (!/^(SH|SZ)?[0-9]{6}$/.test(code)) return { error: '请填写沪深 A 股六位代码，如 SH600036 或 600036' }
+  if (!/^(?:(SH|SZ)?[0-9]{6}|\$[A-Z][A-Z0-9.\-]*)$/.test(code)) return { error: '请填写沪深代码或美股代码，如 SH600036、SH510300 或 $AAPL' }
   if (!draft.date) return { error: '请填写买入日' }
   if (draft.end && draft.end < draft.date) return { error: '结束日不能早于买入日' }
   const shares = draft.shares.trim(), cash = draft.cash.trim()

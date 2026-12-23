@@ -314,8 +314,27 @@ func floorShares(value float64) int64 {
 	return int64(math.Floor(value + 1e-6))
 }
 
-// actionNote 返回除权除息的文字，如 10 派 3.5 送 3 转 2。
+// splitNote 返回拆合股或份额折算的文字。
+func splitNote(ratio float64) string {
+	if ratio < 1 {
+		return fmt.Sprintf("1 股合为 %s 股", trimFloat(ratio))
+	}
+	return fmt.Sprintf("1 股拆为 %s 股", trimFloat(ratio))
+}
+
+// actionNote 返回除权除息的文字。A 股分红送转按「10 派 3.5 送 3 转 2」显示；
+// 差价复权因子反推的事件（沪深基金、美股，Source == "factor"）按每股派现与拆合股显示，不写币种单位。
 func actionNote(a Action) string {
+	if a.Source == "factor" {
+		parts := []string{}
+		if a.Cash > 0 {
+			parts = append(parts, "每股派 "+trimFloat(a.Cash))
+		}
+		if a.Split > 0 && a.Split != 1 {
+			parts = append(parts, splitNote(a.Split))
+		}
+		return strings.Join(parts, "，")
+	}
 	parts := []string{}
 	if a.Cash > 0 {
 		parts = append(parts, fmt.Sprintf("派 %s 元", trimFloat(a.Cash*10)))
@@ -331,7 +350,7 @@ func actionNote(a Action) string {
 		text = "10 " + strings.Join(parts, " ")
 	}
 	if a.Split > 0 && a.Split != 1 {
-		text = strings.TrimSpace(text + fmt.Sprintf(" 1 股拆为 %s 股", trimFloat(a.Split)))
+		text = strings.TrimSpace(text + " " + splitNote(a.Split))
 	}
 	return text
 }
@@ -434,11 +453,18 @@ func Hold(bars []Bar, actions []Action, order Order, opts HoldOptions) (*HoldRes
 	for i := start; i < len(bars); i++ {
 		bar := bars[i]
 		if i > start {
-			// 同一天的现金分红都按除权前的股数计算，再依次送转、拆合股。
+			// 同一除权日的现金分红都按除权前的股数计算，再依次送转、拆合股（同日拆股和分红按先分红后拆股处理）；
+			// 停牌期间跨越多个不同除权日时，按除权日先后依次更新持股基数。
 			base := shares
 			baseLots := append([]taxLot(nil), lots...)
+			prevExDate := ""
 			for ; next < len(sorted) && sorted[next].ExDate <= bar.Date; next++ {
 				a := sorted[next]
+				if prevExDate != "" && a.ExDate != prevExDate {
+					base = shares
+					baseLots = append([]taxLot(nil), lots...)
+				}
+				prevExDate = a.ExDate
 				if a.Cash > 0 && base > 0 {
 					value := round(float64(base) * a.Cash)
 					t, why := rule.taxOn(baseLots, a.Cash)
