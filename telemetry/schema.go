@@ -153,6 +153,7 @@ var (
 	allowedPages = map[string]bool{
 		"watchlist":     true,
 		"research":      true,
+		"simulate":      true,
 		"ai":            true,
 		"ipo":           true,
 		"announcements": true,
@@ -183,6 +184,7 @@ var (
 		"export_json":      true,
 		"download_report":  true,
 		"run_backtest":     true,
+		"run_simulate":     true,
 		"ai_ask":           true,
 		"theme_change":     true,
 		"toggle_sidebar":   true,
@@ -414,6 +416,7 @@ var (
 		"GET /api/v1/fx/options":                  true,
 		"GET /api/v1/fx/data":                     true,
 		"GET /api/v1/history":                     true,
+		"GET /api/v1/simulate":                    true,
 		"GET /api/v1/strategy":                    true,
 		"GET /api/v1/valuation":                   true,
 		"GET /api/v1/quality":                     true,

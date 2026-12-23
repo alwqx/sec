@@ -1,4 +1,4 @@
-import type { BasicSecurity, WatchlistEntry, WatchlistPatch, ChecklistView, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, ValuationResult, LookThroughReport, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
+import type { BasicSecurity, WatchlistEntry, WatchlistPatch, ChecklistView, SecurityQuote, Company, Dividend, WorkspaceState, PageResult, IPOListing, Announcement, FinancialReport, MetalData, SECFilings, USCompanyData, HKCompanyData, FundOverview, USFinancialsData, CommodityQuote, CommodityHistory, HistoryQuote, BondData, CompanyMetrics, SavedDownload, AnnualReportsPage, ProspectusPage , MacroCatalog, MacroComparison, CrossAssetResult, MacroDataset , FxDataset, FxSpread , HistoryOverlay , StrategyResult, SimulateResponse, ValuationResult, LookThroughReport, FinancialCharts, USDividends, HKDividend, HKFinancialsData } from './types'
 
 import { readAskStream, readExplanationStream } from './sse.ts'
 import type { TelemetrySettings } from './telemetry.ts'
@@ -327,6 +327,11 @@ export async function streamAsk(input: { question: string; code: string; profile
     method: 'POST', signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(input),
   })
   return readAskStream(response, emit, signal)
+}
+
+// simulate 模拟某天买入一只沪深 A 股后一直持有，参数和 sec simulate 相同（费率以 % 为单位）。
+export function simulate(query: Record<string, string>, signal?: AbortSignal): Promise<SimulateResponse> {
+  return request(`/api/v1/simulate?${new URLSearchParams(query)}`, signal)
 }
 
 export function strategy(query: Record<string, string>, signal?: AbortSignal): Promise<StrategyResult> {

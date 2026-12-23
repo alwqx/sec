@@ -4,11 +4,11 @@ import { allPages } from './navigation.ts'
 import { actionEvent, createTracker, errorEvent, pageViewEvent, telemetryDisabledNote, telemetryPage, telemetryToggleNote, type TelemetryEvent } from './telemetry.ts'
 
 // 与 telemetry/schema.go 的 allowedPages 保持一致。
-const backendPages = ['watchlist', 'research', 'ai', 'ipo', 'announcements', 'macro', 'fx', 'metal', 'commodity', 'settings']
+const backendPages = ['watchlist', 'research', 'simulate', 'ai', 'ipo', 'announcements', 'macro', 'fx', 'metal', 'commodity', 'settings']
 
-test('telemetryPage 把 10 个导航页映射到后端页面白名单', () => {
+test('telemetryPage 把 11 个导航页映射到后端页面白名单', () => {
   const mapped = allPages.map(item => telemetryPage(item.id))
-  assert.equal(allPages.length, 10)
+  assert.equal(allPages.length, 11)
   assert.deepEqual([...mapped].sort(), [...backendPages].sort())
 })
 

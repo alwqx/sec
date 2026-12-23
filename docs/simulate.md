@@ -1,6 +1,6 @@
 # 模拟投资（持有模拟）
 
-`sec simulate` 回答「某天买入一只股票、一直拿着，现在有多少钱、分红拿了多少、股数变成多少」：在买入日买入 x 股（或投入 z 元），之后什么都不做，按**不复权日线**和**逐笔权益事件**（现金分红、送股、转增）记账，输出每天的总资产、年度明细和事件流水。目前只支持沪深 A 股个股。
+`sec simulate` 回答「某天买入一只股票、一直拿着，现在有多少钱、分红拿了多少、股数变成多少」：在买入日买入 x 股（或投入 z 元），之后什么都不做，按**不复权日线**和**逐笔权益事件**（现金分红、送股、转增）记账，输出每天的总资产、年度明细和事件流水。目前只支持沪深 A 股个股。Desktop 和 `sec web` 的「模拟投资」页用同一套计算，同样参数下结果和 `--json` 一致（见文末「实现」）。
 
 ```shell
 sec simulate SH600036 --date 2015-06-01 --shares 1000
@@ -148,12 +148,13 @@ sec simulate SH600036 --date 2015-06-01 --shares 1000 --price 18.5 --end 2025-12
     "ledger": [{"date": "2015-07-03", "type": "dividend", "shares": 0, "shares_after": 1000, "price": 0, "amount": 670, "fee": 0, "cash_after": 670, "note": "10 派 6.7 元", "source": "eastmoney"}],
     "curve": [{"date": "2015-06-01", "equity": 18830, "shares": 1000, "cash": 0, "close": 18.83, "dividends_cum": 0}],
     "reference": {"total_return": 266.25, "annualized": 11.88, "max_drawdown": 50.94, "final_equity": 68983.85, ...},
+    "reference_curve": [{"date": "2015-06-01", "equity": 18835}],
     "warnings": []
   }
 }
 ```
 
-- 收益率、回撤、成本股息率的单位是 %，回撤为非负数；`annualized` 在区间不足 30 天时为 `null`；`reference` 取不到时为 `null`，原因在 `warnings`。
+- 收益率、回撤、成本股息率的单位是 %，回撤为非负数；`annualized` 在区间不足 30 天时为 `null`；`reference` 取不到时为 `null`，原因在 `warnings`；`reference_curve` 是对照的每日资产（两位小数），取不到时不输出。
 - `ledger[].type`：`buy`、`dividend`、`bonus`（送转）、`split`（拆合股）、`reinvest`；`source`：`eastmoney`、`sina`、`eastmoney+sina`。
 - `options.fees.cash` 不使用，总是 0。
 - 扣税时 `summary` 另有 `dividends_after_tax`、`tax_paid`、`tax_note`，`years[]` 和 `ledger[]` 另有 `tax`，见上文「红利税」。
@@ -166,3 +167,4 @@ sec simulate SH600036 --date 2015-06-01 --shares 1000 --price 18.5 --end 2025-12
 | 数据装配 | `holding` | `Load` 并发取数（不复权日线和东方财富分红必需，其余可选），`MergeActions` 合并，`CheckActions` 核对；`Simulate` 串起取数、计算和对照，以后的 Desktop 和 MCP 入口复用 |
 | 合并 | `corpaction` | 东方财富和新浪分红记录的公共处理，`valuation` 也使用 |
 | CLI | `cmd/simulate` | 参数解析、表格和 JSON；`chart.go` 用 `render` 画总资产曲线（`render.TerminalWidth` 判断宽度） |
+| Desktop / `sec web` | `desktop/app/simulate.go`、`desktop/ui/src/components/Simulate.tsx` | `GET /api/v1/simulate` 校验参数后调用 `holding.Simulate`，返回和 `--json` 相同的结构，结果按参数缓存（`internal/memcache`）；「模拟投资」页画总资产面积图、累计分红线和对照线，见 [desktop.md](desktop.md) |

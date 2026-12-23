@@ -232,4 +232,8 @@ func TestHoldReference(t *testing.T) {
 	require.Equal(t, 1200.0, p.FinalEquity)
 	require.InDelta(t, 20, p.MaxDrawdown, 1e-9)
 	require.Nil(t, HoldReference(prices, "2026-02-01", 1000))
+
+	require.Equal(t, []ReferencePoint{{"2026-01-02", 1000}, {"2026-01-03", 800}, {"2026-01-04", 1200}}, HoldReferenceCurve(prices, "2026-01-02", 1000))
+	require.Equal(t, []ReferencePoint{{"2026-01-02", 333.33}, {"2026-01-03", 266.67}, {"2026-01-04", 400}}, HoldReferenceCurve(prices, "2026-01-02", 333.333))
+	require.Nil(t, HoldReferenceCurve(prices, "2026-02-01", 1000))
 }

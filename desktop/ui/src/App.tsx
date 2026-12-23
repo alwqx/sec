@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, ChartCandlestick, FilePlusCorner, Newspaper, Coins, Factory, Landmark, MessageSquareText, PiggyBank, Settings as SettingsIcon, RefreshCw, Star, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react'
 import { loadWorkspace, saveWorkspace, saveSidebar, search, loadWatchlist, changeWatchlist, updateWatchlistItem } from './api'
 import { tracker } from './telemetry'
 import { bottomNavItem, computeSidebarTooltipPosition, findPage, navGroups, sidebarToggleText, watchNavBadge, type Page, type SidebarTooltipPosition } from './navigation'
@@ -27,6 +27,7 @@ import USDividends from './components/USDividends'
 import WatchQuotes, { type CompareState } from './components/WatchQuotes'
 import { useQuotes } from './hooks/useQuotes'
 import Strategy from './components/Strategy'
+import Simulate from './components/Simulate'
 import Valuation from './components/Valuation'
 import Quality from './components/Quality'
 import Macro from './components/Macro'
@@ -43,6 +44,7 @@ function isFocusVisible(element: HTMLElement): boolean {
 const pageIcons: Record<Page, LucideIcon> = {
   watch: Star,
   research: ChartCandlestick,
+  simulate: PiggyBank,
   ask: MessageSquareText,
   ipo: FilePlusCorner,
   announcements: Newspaper,
@@ -479,6 +481,7 @@ export default function App() {
         </div>}
         {askOpened && <div hidden={page !== 'ask'}><ErrorBoundary boundary="page"><AIChat security={selected} active={page === 'ask'} contextPulse={askContextPulse} /></ErrorBoundary></div>}
         <ErrorBoundary key={page} boundary="page">
+        {page === 'simulate' && <ErrorBoundary boundary="page"><Simulate initialCode={selected?.ex_code} /></ErrorBoundary>}
         {page === 'macro' && <Macro />}
         {page === 'fx' && <Fx />}
         {page === 'metal' && <Metal />}

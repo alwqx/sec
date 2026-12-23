@@ -19,7 +19,7 @@ export interface TelemetrySettings {
 // 研究页个股栏目，与 App.tsx 的 Tab 保持一致。
 export type ResearchTab = 'overview' | 'company' | 'financials' | 'dividends' | 'announcements' | 'technical' | 'valuation' | 'quality'
 
-export type UIAction = 'export_csv' | 'export_json' | 'download_report' | 'run_backtest' | 'ai_ask' | 'theme_change' | 'toggle_sidebar' | 'check_update' | 'install_update' | 'telemetry_toggle' | 'watch_add' | 'watch_remove' | 'download_chart' | 'share_chart'
+export type UIAction = 'export_csv' | 'export_json' | 'download_report' | 'run_backtest' | 'run_simulate' | 'ai_ask' | 'theme_change' | 'toggle_sidebar' | 'check_update' | 'install_update' | 'telemetry_toggle' | 'watch_add' | 'watch_remove' | 'download_chart' | 'share_chart'
 
 // 错误边界名：app 为整个应用，page 为导航页，panel 为研究页栏目，component 为页面内的局部组件。
 export type ErrorBoundaryName = 'app' | 'page' | 'panel' | 'component'
@@ -33,6 +33,7 @@ export interface TelemetryEvent {
 const pageNames: Record<Page, string> = {
   watch: 'watchlist',
   research: 'research',
+  simulate: 'simulate',
   ask: 'ai',
   ipo: 'ipo',
   announcements: 'announcements',
