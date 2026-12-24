@@ -6,6 +6,7 @@
 2. Extend `sec simulate` to Hong Kong stocks: cash dividends come from East Money HK F10 distributions at their HKD equivalent (flagging estimated conversions and treating scrip options as cash), bonus shares and splits are inferred from Sina ratio factors when the ex-rights ratio and cash events disagree, in-specie distributions and bonus warrants are reported but not booked, the board lot is read from the Sina quote (`--cash` errors when it is missing), the default sell stamp tax is 0.1%, amounts are in `HKD`, and RMB/USD counters are rejected.
 3. Add the read-only MCP / AI tool `simulate_holding`, which runs the same buy-and-hold simulation as `sec simulate` with the same inputs and returns only the summary, yearly rows (latest 20 years), the ratio-adjusted reference and warnings, without the daily curve or ledger, plus notes on methodology, tax and currency.
 4. Add EDGAR statement rows `short_term_borrowings`, `current_portion_long_term_debt` and `interest_expense` (US GAAP and IFRS); the current portion is left empty when short-term borrowings come from `DebtCurrent`, so the two debt rows can be summed. Existing rows and periods are unchanged; US financials CLI/MCP output only gains the new rows.
+5. Export I/O-free valuation entry points so other modules can reuse the exact DCF and yield math: `ComputeDCF` with `DCFSubject`, `ComputeYields` with `YieldsSubject`, `ImpliedGrowth` and `CashFlowYear.Fill`. The internal `Result`-based paths now wrap them, and CLI, MCP and Desktop valuation results are unchanged.
 
 ### v0.4.21
 

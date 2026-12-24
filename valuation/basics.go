@@ -209,7 +209,7 @@ func filledYears(in DCFInputs) ([]CashFlowYear, string) {
 	}
 	years := make([]CashFlowYear, 0, len(in.CashFlows))
 	for _, year := range in.CashFlows {
-		year.fill()
+		year.Fill()
 		years = append(years, year)
 	}
 	return years, ""

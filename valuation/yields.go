@@ -80,19 +80,34 @@ var (
 	queryUSBondHistory = bond.QueryBond
 )
 
-// computeYields 根据已算好的估值和年报现金流、国债收益率计算对照，HK 等不支持的市场由调用方另行设置。
+// YieldsSubject 是收益率对照用到的个股数据，与 Result 中的同名字段一致：PECurrent、PERaw 对应 Result.PE.Current（只在大于 0 时有值）和 Result.PE.Raw（上游原值）。
+type YieldsSubject struct {
+	TradeDate string
+	Industry  string
+	MarketCap float64
+	PECurrent *float64
+	PERaw     *float64
+}
+
+// computeYields 用 Result 中的个股数据计算收益率对照，见 ComputeYields。
 func computeYields(r *Result, in DCFInputs) *Yields {
+	return ComputeYields(YieldsSubject{TradeDate: r.TradeDate, Industry: r.Industry, MarketCap: r.MarketCap, PECurrent: r.PE.Current, PERaw: r.PE.Raw}, in)
+}
+
+// ComputeYields 根据已算好的估值和年报现金流、国债收益率计算对照，HK 等不支持的市场由调用方另行设置。
+// 纯计算，没有 I/O；in.CashFlows 只读最近一年，按值复制后计算，不修改调用方的数据。
+func ComputeYields(r YieldsSubject, in DCFInputs) *Yields {
 	y := &Yields{Supported: true, TradeDate: r.TradeDate, MarketCap: r.MarketCap}
 	if isFinancialIndustry(r.Industry) {
 		y.Warning = "金融行业的经营现金流受存贷款等资金往来主导，所有者收益率与 FCF 收益率参考价值很低；盈利收益率不受影响。"
 	}
 
 	switch {
-	case r.PE.Current != nil:
-		y.PE = r.PE.Current
-		y.EarningsYield = ptr(100 / *r.PE.Current)
-	case r.PE.Raw != nil && *r.PE.Raw < 0:
-		y.EarningsYieldNote = fmt.Sprintf("PE(TTM) 为 %.2f，最近四个季度亏损，盈利收益率没有意义", *r.PE.Raw)
+	case r.PECurrent != nil:
+		y.PE = r.PECurrent
+		y.EarningsYield = ptr(100 / *r.PECurrent)
+	case r.PERaw != nil && *r.PERaw < 0:
+		y.EarningsYieldNote = fmt.Sprintf("PE(TTM) 为 %.2f，最近四个季度亏损，盈利收益率没有意义", *r.PERaw)
 	default:
 		y.EarningsYieldNote = "PE(TTM) 不可用，无法计算盈利收益率"
 	}
@@ -107,7 +122,7 @@ func computeYields(r *Result, in DCFInputs) *Yields {
 		y.OwnerYieldNote, y.FCFYieldNote = reason, reason
 	} else {
 		latest := in.CashFlows[0]
-		latest.fill()
+		latest.Fill()
 		y.CashYear = latest.Year
 		y.OwnerEarnings, y.FCF = latest.Owner, latest.FCF
 		y.OwnerYield, y.OwnerYieldNote = cashYield(latest.Owner, r.MarketCap, latest, "所有者收益")
