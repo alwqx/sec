@@ -345,6 +345,14 @@ func hasPrimary(lines []LineItem, values map[string]*float64) bool {
 	return false
 }
 
+// set 写入 pick 直接取到的数值、首次披露日和申报日，并在 picked 里记录所用科目（见 dropDebtOverlap）。
+func (p *Period) set(key string, v fact, picked map[string]string) {
+	p.Values[key] = &v.Val
+	p.Filed[key] = v.Filed
+	p.Reported[key] = v.reported
+	picked[key] = v.concept
+}
+
 // dropDebtOverlap 在短期借款取到 DebtCurrent 时去掉同一期的一年内到期的长期债务：DebtCurrent 已包含这部分，两行相加会重复计算。
 func dropDebtOverlap(period *Period, picked map[string]string) {
 	if picked["short_term_borrowings"] != debtCurrentConcept {
@@ -1013,10 +1021,7 @@ func (f *Facts) build(statement Statement, quarterly bool, limit int) *Report {
 			}
 			if statement == Balance {
 				if v, ok := f.pick(item, end, func(v fact) bool { return v.Start == "" }); ok {
-					period.Values[item.Key] = &v.Val
-					period.Filed[item.Key] = v.Filed
-					period.Reported[item.Key] = v.reported
-					picked[item.Key] = v.concept
+					period.set(item.Key, v, picked)
 				}
 				continue
 			}

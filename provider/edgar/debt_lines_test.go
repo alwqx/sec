@@ -136,3 +136,30 @@ func TestSupplementLinesDoNotAddPeriods(t *testing.T) {
 		require.NotEqual(t, "2024-03-31", p.End, "只有利息费用的季度不算报告期")
 	}
 }
+
+// dropDebtOverlap 只在短期借款取自 DebtCurrent 时去掉一年内到期的长期债务；年度、季度和半年度报表共用这条规则。
+func TestDropDebtOverlap(t *testing.T) {
+	newPeriod := func() Period {
+		p := Period{Values: map[string]*float64{}, Filed: map[string]string{}, Reported: map[string]string{}}
+		return p
+	}
+	for _, tc := range []struct {
+		concept string
+		kept    bool
+	}{{debtCurrentConcept, false}, {"ShortTermBorrowings", true}, {"ShorttermBorrowings", true}, {"", true}} {
+		p, picked := newPeriod(), map[string]string{}
+		if tc.concept != "" {
+			p.set("short_term_borrowings", fact{Val: 50, Filed: "2025-02-01", reported: "2025-02-01", concept: tc.concept}, picked)
+		}
+		p.set("current_portion_long_term_debt", fact{Val: 25, Filed: "2025-02-01", reported: "2025-02-01", concept: "LongTermDebtCurrent"}, picked)
+		dropDebtOverlap(&p, picked)
+		if tc.kept {
+			require.Equal(t, 25.0, value(t, p, "current_portion_long_term_debt"), tc.concept)
+			continue
+		}
+		require.NotContains(t, p.Values, "current_portion_long_term_debt")
+		require.NotContains(t, p.Filed, "current_portion_long_term_debt")
+		require.NotContains(t, p.Reported, "current_portion_long_term_debt")
+		require.Equal(t, 50.0, value(t, p, "short_term_borrowings"))
+	}
+}

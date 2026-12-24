@@ -261,15 +261,14 @@ func (f *Facts) BuildHalfYear(statement Statement, limit int) *Report {
 				period.Start = next.AddDate(0, 0, 1).Format(time.DateOnly)
 			}
 		}
+		picked := map[string]string{}
 		for _, item := range lines {
 			if item.Derived {
 				continue
 			}
 			if label == "H1" || statement == Balance {
 				if v, ok := f.halfValue(statement, item, end, h.fyStart); ok {
-					period.Values[item.Key] = &v.Val
-					period.Filed[item.Key] = v.Filed
-					period.Reported[item.Key] = v.reported
+					period.set(item.Key, v, picked)
 				}
 				continue
 			}
@@ -288,6 +287,10 @@ func (f *Facts) BuildHalfYear(statement Statement, limit int) *Report {
 				period.Values["free_cash_flow"] = &value
 				period.Derived = append(period.Derived, "free_cash_flow")
 			}
+		}
+		if statement == Balance {
+			// 半年报目前只整理 IFRS 公司，IFRS 没有 DebtCurrent；仍和年度、季度报表走同一条规则，避免以后两条路径不一致。
+			dropDebtOverlap(&period, picked)
 		}
 		if !hasPrimary(lines, period.Values) {
 			continue
