@@ -70,7 +70,7 @@ func (p DCFParams) CashBase() string {
 // Treasury 判断是否按 10 年期国债收益率折现。
 func (p DCFParams) Treasury() bool { return p.WACCMode == WACCTreasury }
 
-// Validate 校验参数。按国债收益率折现时，折现率在取到收益率后由 computeDCF 检查。
+// Validate 校验参数。按国债收益率折现时，折现率在取到收益率后由 ComputeDCF 检查。
 func (p DCFParams) Validate() error {
 	if !slices.Contains(DCFBases, p.CashBase()) {
 		return fmt.Errorf("现金基数须为 %s 之一", strings.Join(DCFBases, "、"))
@@ -114,8 +114,8 @@ type CashFlowYear struct {
 	Note        string   `json:"note,omitempty"`
 }
 
-// fill 计算维持性资本支出、所有者收益和自由现金流，缺少科目时写入 Note。
-func (y *CashFlowYear) fill() {
+// Fill 计算维持性资本支出、所有者收益和自由现金流，缺少科目时写入 Note。只读写 y 本身，没有 I/O。
+func (y *CashFlowYear) Fill() {
 	missing := []string{}
 	for _, item := range []struct {
 		name  string
@@ -216,9 +216,30 @@ func isFinancialIndustry(industry string) bool {
 	return false
 }
 
-// computeDCF 是两阶段股权现金流折现，折现结果直接视为股权价值，不再扣净负债。现金基数按 params.Base 取：
-// owner、fcf 用年报现金流（3 年平均，不足 3 年用最近一年），profit 用 TTM 归母净利润的 70%。
+// DCFSubject 是 DCF 用到的个股数据，与 Result 中的同名字段一致：Industry 用于金融行业提示，Price 是收盘价（不大于 0 时不算上涨空间和反向 DCF），
+// Shares 是总股本，ProfitTTM 是 TTM 归母净利润（profit 口径的现金基数），Growth 是自动取增长率时用的历史净利润 CAGR。
+type DCFSubject struct {
+	Industry  string
+	Price     float64
+	Shares    float64
+	ProfitTTM *float64
+	Growth    Growth
+}
+
+// dcfSubject 取 Result 中 DCF 用到的字段。
+func dcfSubject(r *Result) DCFSubject {
+	return DCFSubject{Industry: r.Industry, Price: r.Price, Shares: r.Shares, ProfitTTM: r.ProfitTTM, Growth: r.Growth}
+}
+
+// computeDCF 用 Result 中的个股数据计算 DCF，见 ComputeDCF。
 func computeDCF(r *Result, params DCFParams, in DCFInputs) DCF {
+	return ComputeDCF(dcfSubject(r), params, in)
+}
+
+// ComputeDCF 是两阶段股权现金流折现，折现结果直接视为股权价值，不再扣净负债。现金基数按 params.Base 取：
+// owner、fcf 用年报现金流（3 年平均，不足 3 年用最近一年），profit 用 TTM 归母净利润的 70%。
+// 纯计算，没有 I/O；in.CashFlows 中的年份按值复制后计算，不修改调用方的数据。
+func ComputeDCF(r DCFSubject, params DCFParams, in DCFInputs) DCF {
 	base := params.CashBase()
 	params.Base = base
 	if params.WACCMode == "" {
@@ -246,7 +267,7 @@ func computeDCF(r *Result, params DCFParams, in DCFInputs) DCF {
 		dcf.WACCSource = fmt.Sprintf("固定 %g%%", params.WACC)
 	}
 
-	cash, ok := dcfBaseCash(r, base, in, &dcf)
+	cash, ok := dcfBaseCash(r.ProfitTTM, base, in, &dcf)
 	if !ok {
 		return dcf
 	}
@@ -297,7 +318,7 @@ func computeDCF(r *Result, params DCFParams, in DCFInputs) DCF {
 	dcf.Applicable = true
 	if r.Price > 0 {
 		dcf.Upside = ptr((fairPrice/r.Price - 1) * 100)
-		dcf.ImpliedGrowth, dcf.ImpliedGrowthNote = impliedGrowth(cash, r.Shares, r.Price, terminalGrowth, wacc)
+		dcf.ImpliedGrowth, dcf.ImpliedGrowthNote = ImpliedGrowth(cash, r.Shares, r.Price, terminalGrowth, wacc)
 	} else {
 		dcf.ImpliedGrowthNote = "没有收盘价，无法反推增长率"
 	}
@@ -305,14 +326,14 @@ func computeDCF(r *Result, params DCFParams, in DCFInputs) DCF {
 }
 
 // dcfBaseCash 按口径取现金基数，写入 BasePeriod、BaseYears 等说明；不适用时写入 Note 并返回 false。
-func dcfBaseCash(r *Result, base string, in DCFInputs, dcf *DCF) (float64, bool) {
+func dcfBaseCash(profitTTM *float64, base string, in DCFInputs, dcf *DCF) (float64, bool) {
 	if base == BaseProfit {
 		dcf.BasePeriod = "最近四个季度（TTM）"
-		if r.ProfitTTM == nil || *r.ProfitTTM <= 0 {
+		if profitTTM == nil || *profitTTM <= 0 {
 			dcf.Note = "最近四个季度亏损或利润不可用，DCF 不适用"
 			return 0, false
 		}
-		dcf.BaseLatest = ptr(*r.ProfitTTM * dcfCashRatio)
+		dcf.BaseLatest = ptr(*profitTTM * dcfCashRatio)
 		return *dcf.BaseLatest, true
 	}
 	name := "所有者收益"
@@ -328,7 +349,7 @@ func dcfBaseCash(r *Result, base string, in DCFInputs, dcf *DCF) (float64, bool)
 		return 0, false
 	}
 	for _, year := range in.CashFlows {
-		year.fill()
+		year.Fill()
 		dcf.BaseYears = append(dcf.BaseYears, year)
 	}
 	latest := dcf.BaseYears[0]
@@ -377,9 +398,10 @@ func discount(cash, growth, terminalGrowth, wacc float64) (growthPV, terminalPV 
 	return growthPV, terminal / math.Pow(1+rate, dcfYears)
 }
 
-// impliedGrowth 用二分法求每股价值等于 price 的增长率。现金基数为正时每股价值随增长率单调递增，
-// 在 [-50%, 100%] 内无解时说明原因。
-func impliedGrowth(cash, shares, price, terminalGrowth, wacc float64) (*float64, string) {
+// ImpliedGrowth 是反向 DCF：用二分法求 5 年增长期的增长率，使现金基数 cash 按永续增长率 terminalGrowth、折现率 wacc（单位都是 %）
+// 折现后的每股价值（未扣安全边际）等于 price，返回的增长率单位是 %。现金基数为正时每股价值随增长率单调递增，
+// 在 [-50%, 100%] 内无解时返回 nil 并说明原因。纯计算，没有 I/O。
+func ImpliedGrowth(cash, shares, price, terminalGrowth, wacc float64) (*float64, string) {
 	perShare := func(growth float64) float64 {
 		growthPV, terminalPV := discount(cash, growth, terminalGrowth, wacc)
 		return (growthPV + terminalPV) / shares
