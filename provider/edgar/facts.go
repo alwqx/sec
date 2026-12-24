@@ -66,6 +66,13 @@ type LineItem struct {
 	Derived  bool     `json:"-"`
 }
 
+// supplementLines 是补充行（短期借款、一年内到期的长期债务、利息费用）：只在已有报告期里取值，不参与识别报告期、
+// 财年起点和列报币种，也不会让只有补充行有值的报告期出现在报表里，所以加入补充行不改变其他行的取值和报告期。
+var supplementLines = map[string]bool{"short_term_borrowings": true, "current_portion_long_term_debt": true, "interest_expense": true}
+
+// supplement 判断是否是补充行，见 supplementLines。
+func (item LineItem) supplement() bool { return supplementLines[item.Key] }
+
 // Lines 是各报表的行。银行等金融公司没有营业成本、毛利，用净利息收入、信用损失准备等行。
 // IFRS 的销售及管理费用只用合并列报的科目，分别列报销售、管理费用的公司（比如 SAP）这一行为空，不拼凑。
 // IFRS 的归母净利润：汇丰 2023 年起从归属于母公司所有者改为归属于母公司普通股股东（不含优先股、永续债的派息），差别很小，不另外处理。
@@ -77,6 +84,7 @@ var Lines = map[Statement][]LineItem{
 		{"rnd", "研发费用", "USD", []string{"ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"}, []string{"ResearchAndDevelopmentExpense"}, false},
 		{"sga", "销售及管理费用", "USD", []string{"SellingGeneralAndAdministrativeExpense"}, []string{"SellingGeneralAndAdministrativeExpense"}, false},
 		{"operating_income", "营业利润", "USD", []string{"OperatingIncomeLoss"}, []string{"ProfitLossFromOperatingActivities"}, false},
+		{Key: "interest_expense", Label: "利息费用", Unit: "USD", Concepts: []string{"InterestExpense", "InterestExpenseDebt"}, IFRS: []string{"InterestExpense", "FinanceCosts"}},
 		{"net_interest_income", "净利息收入", "USD", []string{"InterestIncomeExpenseNet"}, []string{"InterestRevenueExpense"}, false},
 		{"credit_loss", "信用损失准备", "USD", []string{"ProvisionForLoanLeaseAndOtherLosses", "ProvisionForLoanAndLeaseLosses", "ProvisionForCreditLosses"}, nil, false},
 		{"pretax_income", "税前利润", "USD", []string{"IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"}, []string{"ProfitLossBeforeTax"}, false},
@@ -92,6 +100,10 @@ var Lines = map[Statement][]LineItem{
 		{"current_assets", "流动资产", "USD", []string{"AssetsCurrent"}, []string{"CurrentAssets"}, false},
 		{"total_assets", "总资产", "USD", []string{"Assets"}, []string{"Assets"}, false},
 		{"current_liabilities", "流动负债", "USD", []string{"LiabilitiesCurrent"}, []string{"CurrentLiabilities"}, false},
+		// 短期有息负债拆成两行，由使用方相加。DebtCurrent 通常已含一年内到期的长期债务、短期借款和商业票据，
+		// 所以某一期 short_term_borrowings 取到 DebtCurrent 时，这一期的 current_portion_long_term_debt 留空，避免重复计算（见 dropDebtOverlap）。
+		{Key: "short_term_borrowings", Label: "短期借款", Unit: "USD", Concepts: []string{debtCurrentConcept, "ShortTermBorrowings", "CommercialPaper"}, IFRS: []string{"ShorttermBorrowings"}},
+		{Key: "current_portion_long_term_debt", Label: "一年内到期的长期债务", Unit: "USD", Concepts: []string{"LongTermDebtCurrent"}, IFRS: []string{"CurrentPortionOfLongtermBorrowings"}},
 		{"long_term_debt", "长期债务", "USD", []string{"LongTermDebtNoncurrent", "LongTermDebt"}, []string{"LongtermBorrowings"}, false},
 		{"total_liabilities", "总负债", "USD", []string{"Liabilities"}, []string{"Liabilities"}, false},
 		{"equity", "归母股东权益", "USD", []string{"StockholdersEquity"}, []string{"EquityAttributableToOwnersOfParent"}, false},
@@ -109,6 +121,9 @@ var Lines = map[Statement][]LineItem{
 		{"buyback", "回购股票", "USD", []string{"PaymentsForRepurchaseOfCommonStock"}, []string{"PaymentsToAcquireOrRedeemEntitysShares"}, false},
 	},
 }
+
+// debtCurrentConcept 是包含一年内到期长期债务的短期有息负债合计科目（US GAAP）。
+const debtCurrentConcept = "DebtCurrent"
 
 // ifrsFallback 是公司完全没有申报某一行的 IFRS 候选科目时才用的科目：不申报归母净利润的公司（比如没有少数股东的诺和诺德）
 // 用净利润；申报过归母净利润的公司缺个别年份时不用它补，避免同一行混用含少数股东损益的口径。
@@ -128,6 +143,8 @@ type fact struct {
 	Frame string  `json:"frame"`
 	// reported 是 pick 选中数值所在申报的日期（同一期间有多份申报时是最新的），Filed 则改成第一次披露的日期。
 	reported string
+	// concept 是 pick 选中数值的科目。
+	concept string
 }
 
 // Facts 是一家公司的 XBRL 数值（US GAAP 或 IFRS，见 Standard），按科目和单位索引。
@@ -180,7 +197,7 @@ func latestAnnualFiling(concepts map[string]factConcept, standard Standard) annu
 	amount := map[string]bool{}
 	for _, lines := range Lines {
 		for _, item := range lines {
-			if item.Unit == "USD" {
+			if item.Unit == "USD" && !item.supplement() {
 				for _, concept := range item.concepts(standard) {
 					amount[concept] = true
 				}
@@ -311,6 +328,31 @@ func (f *Facts) lines(statement Statement) []LineItem {
 		return lines
 	}
 	return f.convertLines(statement)
+}
+
+// primaryLines 返回报表中补充行以外的行，用于识别报告期和财年起点。
+func (f *Facts) primaryLines(statement Statement) []LineItem {
+	return slices.DeleteFunc(slices.Clone(f.lines(statement)), func(item LineItem) bool { return item.supplement() })
+}
+
+// hasPrimary 判断报告期里是否有补充行以外的值。
+func hasPrimary(lines []LineItem, values map[string]*float64) bool {
+	for _, item := range lines {
+		if !item.supplement() && values[item.Key] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// dropDebtOverlap 在短期借款取到 DebtCurrent 时去掉同一期的一年内到期的长期债务：DebtCurrent 已包含这部分，两行相加会重复计算。
+func dropDebtOverlap(period *Period, picked map[string]string) {
+	if picked["short_term_borrowings"] != debtCurrentConcept {
+		return
+	}
+	delete(period.Values, "current_portion_long_term_debt")
+	delete(period.Filed, "current_portion_long_term_debt")
+	delete(period.Reported, "current_portion_long_term_debt")
 }
 
 // convertLines 按准则选候选科目、按币种换单位；IFRS 没有对应科目的行去掉，推算行保留。
@@ -647,6 +689,7 @@ func (f *Facts) pick(item LineItem, end string, match func(fact) bool) (fact, bo
 			// 数值用最新申报的（可能是重述），Filed 改成同一期间第一次披露的日期：估值历史判断"当时能看到"时，
 			// 不能因为下一年的申报又列出这个比较数，就把它推迟到下一年才可见。
 			best.reported = best.Filed
+			best.concept = concept
 			for _, v := range f.concepts[concept][item.Unit] {
 				if v.End == end && v.Start == best.Start && match(v) && v.Filed != "" && v.Filed < best.Filed {
 					best.Filed = v.Filed
@@ -662,7 +705,7 @@ func (f *Facts) pick(item LineItem, end string, match func(fact) bool) (fact, bo
 func (f *Facts) fiscalYearEnds() []string {
 	seen := map[string]bool{}
 	for _, statement := range []Statement{Income, CashFlow} {
-		for _, item := range f.lines(statement) {
+		for _, item := range f.primaryLines(statement) {
 			for _, concept := range item.Concepts {
 				for _, v := range f.concepts[concept][item.Unit] {
 					if v.Start != "" && isYear(days(v.Start, v.End)) && isAnnualForm(v.Form) {
@@ -684,7 +727,7 @@ func (f *Facts) quarterEnds(yearEnds []string) []string {
 		seen[end] = true
 	}
 	for _, statement := range []Statement{Income, CashFlow} {
-		for _, item := range f.lines(statement) {
+		for _, item := range f.primaryLines(statement) {
 			for _, concept := range item.Concepts {
 				for _, v := range f.concepts[concept][item.Unit] {
 					start, ok := starts[v.End]
@@ -753,7 +796,7 @@ func (f *Facts) fiscalStart(end string, yearEnds []string) string {
 		return day.AddDate(0, 0, 1).Format(time.DateOnly)
 	}
 	for _, statement := range []Statement{Income, CashFlow} {
-		for _, item := range f.lines(statement) {
+		for _, item := range f.primaryLines(statement) {
 			for _, concept := range item.Concepts {
 				for _, v := range f.concepts[concept][item.Unit] {
 					if v.Start != "" && v.End >= end && isYear(days(v.Start, v.End)) && v.Start <= end {
@@ -772,7 +815,7 @@ func (f *Facts) quarterlyStart(end string) string {
 	start, latestEnd := "", ""
 	var latest fact
 	for _, statement := range []Statement{Income, CashFlow} {
-		for _, item := range f.lines(statement) {
+		for _, item := range f.primaryLines(statement) {
 			for _, concept := range item.Concepts {
 				for _, v := range f.concepts[concept][item.Unit] {
 					q := quarterNumber(v.FP)
@@ -884,7 +927,7 @@ func (f *Facts) Build(statement Statement, quarterly bool, limit int) *Report {
 			}
 		}
 		p.Derived = slices.DeleteFunc(p.Derived, func(key string) bool { return !keys[key] })
-		if len(p.Values) == 0 {
+		if !hasPrimary(report.Lines, p.Values) {
 			continue
 		}
 		p.Standard = USGAAP
@@ -963,6 +1006,7 @@ func (f *Facts) build(statement Statement, quarterly bool, limit int) *Report {
 		if !quarterly {
 			period.FiscalPeriod = "FY"
 		}
+		picked := map[string]string{}
 		for _, item := range lines {
 			if item.Derived {
 				continue
@@ -972,6 +1016,7 @@ func (f *Facts) build(statement Statement, quarterly bool, limit int) *Report {
 					period.Values[item.Key] = &v.Val
 					period.Filed[item.Key] = v.Filed
 					period.Reported[item.Key] = v.reported
+					picked[item.Key] = v.concept
 				}
 				continue
 			}
@@ -1013,7 +1058,10 @@ func (f *Facts) build(statement Statement, quarterly bool, limit int) *Report {
 				period.Derived = append(period.Derived, "free_cash_flow")
 			}
 		}
-		if len(period.Values) == 0 {
+		if statement == Balance {
+			dropDebtOverlap(&period, picked)
+		}
+		if !hasPrimary(lines, period.Values) {
 			continue
 		}
 		report.Periods = append(report.Periods, period)
