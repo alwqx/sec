@@ -98,6 +98,48 @@ func TestParseFormIndexDynamicHeaderWidth(t *testing.T) {
 	require.Equal(t, "2026-02-01", entries[0].FilingDate)
 }
 
+func TestParseFormIndexWrappedHeader(t *testing.T) {
+	// 2026-12-22 真实 form.idx 片段：表头折成两行（"Form Type ... CIK" 与 "Date Filed  File Name"），
+	// 数据行 Company Name 实际从第 17 列开始，与表头第 12 列不一致。
+	data, err := os.ReadFile(filepath.Join("testdata", "form.20261222.idx"))
+	require.NoError(t, err)
+	entries, err := ParseIndex(data)
+	require.NoError(t, err)
+	require.Len(t, entries, 13)
+
+	require.Equal(t, IndexEntry{
+		CIK:         2170891,
+		CompanyName: "BLAQclouds Global Technology, Inc.",
+		Form:        "1-A",
+		FilingDate:  "2026-12-22",
+		FileName:    "edgar/data/2170891/0001683168-26-009733.txt",
+		Accession:   "0001683168-26-009733",
+		URL:         "https://www.sec.gov/Archives/edgar/data/2170891/0001683168-26-009733.txt",
+		IndexURL:    "https://www.sec.gov/Archives/edgar/data/2170891/000168316826009733/0001683168-26-009733-index.htm",
+	}, entries[0])
+
+	byForm := map[string]IndexEntry{}
+	for _, e := range entries {
+		require.Equal(t, "2026-12-22", e.FilingDate)
+		byForm[e.Form] = e
+	}
+	require.Equal(t, "MODE MOBILE, INC.", byForm["1-A POS"].CompanyName)
+	require.Equal(t, "Sagard Private Income Fund Inc.", byForm["10-12G/A"].CompanyName)
+	require.Equal(t, 70858, byForm["424B2"].CIK)
+	require.Equal(t, "ATMOS ENERGY CORP", byForm["DEF 14A"].CompanyName)
+	require.Equal(t, "ADVENT INTERNATIONAL, L.P.", byForm["SCHEDULE 13D/A"].CompanyName)
+	require.Equal(t, "BOSTON OMAHA Corp", byForm["SCHEDULE 13G"].CompanyName)
+	require.Equal(t, "BrandywineGLOBAL-Global Income Opportunities Fund Inc", byForm["SCHEDULE 13G/A"].CompanyName)
+	require.Equal(t, 1504545, byForm["SCHEDULE 13G/A"].CIK)
+}
+
+func TestParseFormIndexWrappedHeaderRequiresFormType(t *testing.T) {
+	// 只有 "Date Filed  File Name" 而上一行不是 Form Type 表头时仍应报错，不能误拼接说明行。
+	bad := "Anonymous FTP:         ftp://ftp.sec.gov/edgar/\n      Date Filed  File Name\n----------\n"
+	_, err := ParseIndex([]byte(bad))
+	require.ErrorContains(t, err, "表头格式无效")
+}
+
 func TestParseMasterIndex(t *testing.T) {
 	entries, err := ParseIndex([]byte(sampleMasterIdx))
 	require.NoError(t, err)
