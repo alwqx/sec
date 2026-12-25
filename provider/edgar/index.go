@@ -138,9 +138,10 @@ func s3NotFoundCode(body []byte) (string, bool) {
 func ParseIndex(data []byte) ([]IndexEntry, error) {
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	var (
-		header    string
-		foundSep  bool
-		remaining []byte
+		header     string
+		prevHeader string // 表头前一行（同一段连续非空行内），用于拼接折行的 form.idx 表头
+		foundSep   bool
+		remaining  []byte
 	)
 	rest := data
 	for len(rest) > 0 {
@@ -155,6 +156,7 @@ func ParseIndex(data []byte) ([]IndexEntry, error) {
 		line := strings.TrimSuffix(string(rawLine), "\r")
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
+			header, prevHeader = "", ""
 			continue
 		}
 		if isIndexSeparator(trimmed) {
@@ -165,13 +167,20 @@ func ParseIndex(data []byte) ([]IndexEntry, error) {
 			}
 			continue
 		}
-		header = line
+		prevHeader, header = header, line
 	}
 	if !foundSep {
 		return nil, errors.New("SEC 申报索引格式无效：缺少表头或分隔线")
 	}
 	if strings.Contains(header, "|") {
 		return parseMasterIndex(header, remaining)
+	}
+	// 部分 form.idx（如 2026-12-22 日索引）把表头折成两行：
+	// "Form Type   Company Name ... CIK" 与 "      Date Filed  File Name"。
+	// 此时把上一行与本行拼接，保留上一行的列起点供 Company Name 切分使用。
+	if prevHeader != "" && !strings.Contains(strings.ToLower(header), "form type") &&
+		strings.Contains(strings.ToLower(prevHeader), "form type") {
+		header = prevHeader + " " + header
 	}
 	return parseFormIndex(header, remaining)
 }

@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.23
+
+1. Fix EDGAR `form.idx` parsing when SEC wraps the column header onto two lines (`Form Type … CIK` / `Date Filed  File Name`, first seen in the 2026-12-22 daily index), which made `DailyIndex` fail with an invalid-header error; the two lines are now joined, and single-line headers and `master.idx` are unchanged.
+
 ### v0.4.22
 
 1. Extend `sec simulate` (and Desktop/Web simulation) to Shanghai/Shenzhen ETFs/LOFs and US stocks by deriving cash dividends, splits and fund share conversions from Sina difference-adjusted factors and cross-checking each segment against East Money forward-adjusted bars (dropping spurious record-date segments and warning on mismatches). US stocks use a 1-share lot and report amounts in `USD` without FX conversion, CN funds use a 100-unit lot with zero sell stamp tax, and indices and Hong Kong stocks remain rejected; A-share stock output is unchanged. See `docs/simulate.md`.
