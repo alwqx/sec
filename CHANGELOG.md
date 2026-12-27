@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.24
+
+1. Fix `sec upgrade` failing with `binary not found in archive` on Linux and Windows when a release also ships Desktop archives (`sec-<version>-desktop-linux-*.tar.gz` / `sec-<version>-desktop-windows-*.zip`) that share the same OS/arch suffix; asset selection now matches the exact CLI archive name `sec-<tag>-<os>-<arch>.(tar.gz|zip)`.
+
 ### v0.4.23
 
 1. Fix EDGAR `form.idx` parsing when SEC wraps the column header onto two lines (`Form Type … CIK` / `Date Filed  File Name`, first seen in the 2026-12-22 daily index), which made `DailyIndex` fail with an invalid-header error; the two lines are now joined, and single-line headers and `master.idx` are unchanged.

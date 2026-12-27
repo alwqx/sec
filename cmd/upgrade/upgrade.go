@@ -134,31 +134,40 @@ var verifyDigest = release.VerifyDigest
 // fetchLatestRelease 获取最新的 release 信息
 func fetchLatestRelease(ctx context.Context) (*releaseInfo, error) { return release.FetchLatest(ctx) }
 
-// findAsset 查找匹配当前 OS/Arch 的 release asset
+// findAsset 查找匹配当前 OS/Arch 的 CLI release asset
 func findAsset(release *releaseInfo) (*asset, error) {
-	goos := runtime.GOOS
-	goarch := runtime.GOARCH
+	return findAssetForPlatform(release, runtime.GOOS, runtime.GOARCH)
+}
+
+func findAssetForPlatform(release *releaseInfo, goos, goarch string) (*asset, error) {
+	if release == nil {
+		return nil, fmt.Errorf("no release asset found for %s/%s", goos, goarch)
+	}
 
 	// 标准化 arch 名称以匹配 release asset 命名
 	archName := goarch
 	switch goarch {
-	case "amd64":
-		archName = "amd64"
-	case "arm64":
-		archName = "arm64"
+	case "amd64", "arm64":
+		archName = goarch
 	default:
 		return nil, fmt.Errorf("unsupported architecture: %s", goarch)
 	}
 
-	// asset 命名格式: sec-{version}-{goos}-{goarch}.tar.gz 或 .zip
-	wantSuffix := fmt.Sprintf("-%s-%s.tar.gz", goos, archName)
-	if goos == "windows" {
-		wantSuffix = fmt.Sprintf("-%s-%s.zip", goos, archName)
+	if release.TagName == "" {
+		return nil, fmt.Errorf("no release asset found for %s/%s", goos, archName)
 	}
+
+	// CLI asset 命名格式: sec-{version}-{goos}-{goarch}.tar.gz 或 .zip，
+	// 精确匹配文件名，避免误选同后缀的 Desktop 安装包（如 sec-{version}-desktop-linux-amd64.tar.gz）。
+	ext := ".tar.gz"
+	if goos == "windows" {
+		ext = ".zip"
+	}
+	wantName := fmt.Sprintf("sec-%s-%s-%s%s", release.TagName, goos, archName, ext)
 
 	for i := range release.Assets {
 		a := &release.Assets[i]
-		if strings.HasSuffix(a.Name, wantSuffix) {
+		if a.Name == wantName {
 			return a, nil
 		}
 	}
