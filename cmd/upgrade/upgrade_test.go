@@ -229,10 +229,78 @@ func TestFindAsset(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		suffix = "-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
 	}
-	info := &releaseInfo{Assets: []asset{{Name: "sec-v1-other-os.tar.gz"}, {Name: "sec-v1" + suffix + ".md5"}, {Name: "sec-v1" + suffix}}}
+	info := &releaseInfo{
+		TagName: "v1",
+		Assets: []asset{
+			{Name: "sec-v1-other-os.tar.gz"},
+			{Name: "sec-v1-desktop" + suffix},
+			{Name: "sec-v1" + suffix + ".md5"},
+			{Name: "sec-v1" + suffix},
+		},
+	}
 	found, err := findAsset(info)
 	require.NoError(t, err)
-	require.Equal(t, "sec-v1"+suffix, found.Name, "不能选中 .md5 文件")
+	require.Equal(t, "sec-v1"+suffix, found.Name, "不能选中 desktop 安装包或 .md5 文件")
 	_, err = findAsset(&releaseInfo{})
 	require.Error(t, err)
+}
+
+func TestFindAssetForPlatform(t *testing.T) {
+	// 还原 GitHub Release 按字母序返回资产的真实顺序：desktop 包排在 linux/windows CLI 包之前。
+	v0423 := &releaseInfo{
+		TagName: "v0.4.23",
+		Assets: []asset{
+			{Name: "sec-v0.4.23-darwin-amd64.tar.gz"},
+			{Name: "sec-v0.4.23-darwin-amd64.tar.gz.md5"},
+			{Name: "sec-v0.4.23-darwin-arm64.tar.gz"},
+			{Name: "sec-v0.4.23-darwin-arm64.tar.gz.md5"},
+			{Name: "sec-v0.4.23-desktop-darwin-arm64.dmg"},
+			{Name: "sec-v0.4.23-desktop-linux-amd64.tar.gz"},
+			{Name: "sec-v0.4.23-desktop-linux-arm64.tar.gz"},
+			{Name: "sec-v0.4.23-desktop-windows-amd64.zip"},
+			{Name: "sec-v0.4.23-linux-amd64.tar.gz"},
+			{Name: "sec-v0.4.23-linux-amd64.tar.gz.md5"},
+			{Name: "sec-v0.4.23-linux-arm64.tar.gz"},
+			{Name: "sec-v0.4.23-linux-arm64.tar.gz.md5"},
+			{Name: "sec-v0.4.23-windows-amd64.zip"},
+			{Name: "sec-v0.4.23-windows-amd64.zip.md5"},
+		},
+	}
+
+	for _, tc := range []struct {
+		goos, goarch string
+		want         string
+	}{
+		{"linux", "amd64", "sec-v0.4.23-linux-amd64.tar.gz"},
+		{"linux", "arm64", "sec-v0.4.23-linux-arm64.tar.gz"},
+		{"windows", "amd64", "sec-v0.4.23-windows-amd64.zip"},
+		{"darwin", "amd64", "sec-v0.4.23-darwin-amd64.tar.gz"},
+		{"darwin", "arm64", "sec-v0.4.23-darwin-arm64.tar.gz"},
+	} {
+		got, err := findAssetForPlatform(v0423, tc.goos, tc.goarch)
+		require.NoError(t, err, "%s/%s", tc.goos, tc.goarch)
+		require.Equal(t, tc.want, got.Name, "%s/%s", tc.goos, tc.goarch)
+	}
+
+	// 只有 Desktop 安装包时不能误匹配，必须报错。
+	desktopOnly := &releaseInfo{
+		TagName: "v0.4.23",
+		Assets: []asset{
+			{Name: "sec-v0.4.23-desktop-linux-amd64.tar.gz"},
+			{Name: "sec-v0.4.23-desktop-windows-amd64.zip"},
+		},
+	}
+	_, err := findAssetForPlatform(desktopOnly, "linux", "amd64")
+	require.ErrorContains(t, err, "no release asset found")
+	_, err = findAssetForPlatform(desktopOnly, "windows", "amd64")
+	require.ErrorContains(t, err, "no release asset found")
+
+	_, err = findAssetForPlatform(v0423, "windows", "arm64")
+	require.ErrorContains(t, err, "no release asset found")
+	_, err = findAssetForPlatform(v0423, "linux", "386")
+	require.ErrorContains(t, err, "unsupported architecture")
+	_, err = findAssetForPlatform(&releaseInfo{Assets: v0423.Assets}, "linux", "amd64")
+	require.ErrorContains(t, err, "no release asset found")
+	_, err = findAssetForPlatform(nil, "linux", "amd64")
+	require.ErrorContains(t, err, "no release asset found")
 }
