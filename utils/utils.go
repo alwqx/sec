@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/alwqx/sec/version"
@@ -203,6 +204,11 @@ func SecDir(sub ...string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
+	}
+	for _, part := range sub {
+		if part == "" || part == "." || part != filepath.Base(part) || strings.ContainsAny(part, `/\`) || strings.Contains(part, "..") {
+			return "", fmt.Errorf("invalid subdirectory name: %q", part)
+		}
 	}
 	dir := filepath.Join(append([]string{home, ".sec"}, sub...)...)
 	if err := os.MkdirAll(dir, 0755); err != nil {

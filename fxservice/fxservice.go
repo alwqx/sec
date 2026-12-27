@@ -38,7 +38,19 @@ func (c Common) cacheDir(source string) (string, error) {
 	if c.NoCache {
 		return "", nil
 	}
-	return utils.SecDir("cache", "fx", source)
+	// 按白名单映射为固定字面量，避免外部输入作为路径分量进入文件系统操作（go/path-injection）。
+	switch source {
+	case "sina":
+		return utils.SecDir("cache", "fx", "sina")
+	case "fred":
+		return utils.SecDir("cache", "fx", "fred")
+	case "hkma":
+		return utils.SecDir("cache", "fx", "hkma")
+	case "chinamoney":
+		return utils.SecDir("cache", "fx", "chinamoney")
+	default:
+		return "", fmt.Errorf("未知汇率缓存来源 %q", source)
+	}
 }
 
 // RatesQuery 是 quote、history、fixing、reference 四类汇率查询。
@@ -70,15 +82,14 @@ func ratesRequest(query RatesQuery) (*forex.Request, string, error) {
 		return nil, "", fmt.Errorf("未知汇率查询 %s", kind)
 	}
 	if kind == "history" {
-		source = query.Source
-		if source == "" {
+		switch query.Source {
+		case "", "sina":
 			source = "sina"
-		}
-		switch source {
-		case "sina":
 		case "fred":
+			source = "fred"
 			allowed = forex.FREDPairs
 		case "hkma":
+			source = "hkma"
 			allowed = hkma.Pairs
 		default:
 			return nil, "", fmt.Errorf("汇率历史来源可选 sina、fred 或 hkma")
@@ -198,11 +209,15 @@ type CrossQuery struct {
 
 // crossRequest 校验参数并返回输入请求、目标货币对和来源。
 func crossRequest(query CrossQuery) (*forex.Request, []string, string, error) {
-	source := query.Source
-	if source == "" {
+	var source string
+	switch query.Source {
+	case "", "fred":
 		source = "fred"
-	}
-	if source != "fred" && source != "cfets" && source != "sina" {
+	case "cfets":
+		source = "cfets"
+	case "sina":
+		source = "sina"
+	default:
 		return nil, nil, "", fmt.Errorf("交叉汇率来源可选 fred、cfets 或 sina")
 	}
 	// nil 表示取默认 HKD/CNY；显式传入的空列表按“至少一个货币对”报错。
