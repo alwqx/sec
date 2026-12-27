@@ -2,6 +2,8 @@ package fxservice
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -110,4 +112,31 @@ func TestCrossRequestDefaults(t *testing.T) {
 	req, _, _, err = crossRequest(CrossQuery{Common: Common{Now: now}, Source: "cfets"})
 	require.NoError(t, err)
 	require.Equal(t, "16:00", req.At)
+}
+
+func TestCacheDirAllowlist(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	dir, err := (Common{NoCache: true}).cacheDir("../escape")
+	require.NoError(t, err)
+	require.Empty(t, dir)
+
+	for _, source := range []string{"sina", "fred", "hkma", "chinamoney"} {
+		dir, err := (Common{}).cacheDir(source)
+		require.NoError(t, err, source)
+		require.Equal(t, filepath.Join(home, ".sec", "cache", "fx", source), dir)
+		info, statErr := os.Stat(dir)
+		require.NoError(t, statErr)
+		require.True(t, info.IsDir())
+	}
+
+	for _, bad := range []string{"", "cfets", "../escape", "fred/../escape", `a\b`, "unknown"} {
+		dir, err := (Common{}).cacheDir(bad)
+		require.Error(t, err, bad)
+		require.Empty(t, dir, bad)
+	}
+	_, err = os.Stat(filepath.Join(home, ".sec", "cache", "escape"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

@@ -206,15 +206,25 @@ func TestParseBeginEnd(t *testing.T) {
 }
 
 func TestSecDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	dir, err := SecDir("cache")
-	require.Nil(t, err)
-	require.NotEmpty(t, dir)
-	require.Contains(t, dir, ".sec")
-	require.Contains(t, dir, "cache")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(home, ".sec", "cache"), dir)
 
 	info, err := os.Stat(dir)
-	require.Nil(t, err)
+	require.NoError(t, err)
 	require.True(t, info.IsDir())
+
+	for _, bad := range []string{"", ".", "..", "../escape", "a/b", `a\b`, "a..b"} {
+		got, err := SecDir("cache", bad)
+		require.Error(t, err, bad)
+		require.Empty(t, got, bad)
+	}
+	_, err = os.Stat(filepath.Join(home, ".sec", "escape"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestHumanByte(t *testing.T) {

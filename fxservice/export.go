@@ -66,16 +66,17 @@ func exportQuery(query ExportQuery) (exportPlan, error) {
 	if !slices.Contains([]string{"quote", "history", "fixing", "reference", "cross", "spread"}, query.Command) {
 		return exportPlan{}, invalid("未知命令 %s", query.Command)
 	}
-	source := query.Source
+	source := ""
 	if sources, ok := exportSource[query.Command]; ok {
-		if source == "" {
+		if query.Source == "" {
 			source = sources[0]
+		} else {
+			idx := slices.Index(sources, query.Source)
+			if idx < 0 {
+				return exportPlan{}, invalid("不支持来源 %s", query.Source)
+			}
+			source = sources[idx]
 		}
-		if !slices.Contains(sources, source) {
-			return exportPlan{}, invalid("不支持来源 %s", source)
-		}
-	} else {
-		source = ""
 	}
 	common := Common{Refresh: query.Refresh}
 	var begin, end string

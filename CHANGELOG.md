@@ -1,5 +1,9 @@
 ## sec change log
 
+### v0.4.25
+
+1. Fix CodeQL `go/path-injection` alerts (#26–#30, SEC-118): map FX service sources and cache directories to fixed string literals instead of forwarding the user-supplied query value, and validate that `utils.SecDir` subdirectory arguments are single path components without separators or `..`.
+
 ### v0.4.24
 
 1. Fix `sec upgrade` failing with `binary not found in archive` on Linux and Windows when a release also ships Desktop archives (`sec-<version>-desktop-linux-*.tar.gz` / `sec-<version>-desktop-windows-*.zip`) that share the same OS/arch suffix; asset selection now matches the exact CLI archive name `sec-<tag>-<os>-<arch>.(tar.gz|zip)`.
