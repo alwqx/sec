@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -21,6 +22,10 @@ var ErrBodyTooLarge = errors.New("响应超过大小上限")
 func ReadBody(r io.Reader, limit int64) ([]byte, error) {
 	if limit <= 0 {
 		limit = DefaultBodyLimit
+	}
+	if limit == math.MaxInt64 {
+		// limit+1 会溢出成负数，LimitReader 会立即返回 EOF；不限制时直接全部读取。
+		return io.ReadAll(r)
 	}
 	body, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
