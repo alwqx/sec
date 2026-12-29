@@ -91,20 +91,7 @@ func fetchGDPVintages(ctx context.Context, cacheDir string, refresh bool, endpoi
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		file, err := os.CreateTemp(cacheDir, ".gdp-vintages-*")
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		defer os.Remove(file.Name())
-		_, writeErr := file.Write(data)
-		closeErr := file.Close()
-		if writeErr != nil {
-			return nil, time.Time{}, writeErr
-		}
-		if closeErr != nil {
-			return nil, time.Time{}, closeErr
-		}
-		if err := os.Rename(file.Name(), cachePath); err != nil {
+		if err := utils.AtomicWrite(cachePath, data); err != nil {
 			return nil, time.Time{}, err
 		}
 	}

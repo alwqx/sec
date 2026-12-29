@@ -141,24 +141,8 @@ func (s *Store) write(d *Dataset) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.Dir, "."+string(d.Scheme)+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	// 改名前落盘：中证、证监会的文件是积累的历史，掉电后不能留下空文件。
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.path(d.Scheme))
+	// AtomicWrite 改名前会落盘：中证、证监会的文件是积累的历史，掉电后不能留下空文件。
+	return utils.AtomicWrite(s.path(d.Scheme), data)
 }
 
 func (s *Store) markRefreshed(schemes ...Scheme) {
@@ -315,23 +299,7 @@ func (s *Store) writeCBonds(list *CBondList) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.Dir, ".cbonds-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.cbondsPath())
+	return utils.AtomicWrite(s.cbondsPath(), data)
 }
 
 func (s *Store) freshCBonds(list *CBondList) bool {

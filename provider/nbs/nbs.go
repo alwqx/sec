@@ -123,18 +123,5 @@ func (c *Client) saveCache(path string, entry cacheEntry) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(c.CacheDir, ".nbs-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(raw)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), path)
+	return utils.AtomicWrite(path, raw)
 }

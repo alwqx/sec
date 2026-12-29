@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alwqx/sec/utils"
 	"github.com/gofrs/flock"
 )
 
@@ -101,20 +102,7 @@ func (c *Client) observePayrollVersions(ctx context.Context, values map[string]*
 		if err != nil {
 			return nil, err
 		}
-		f, err := os.CreateTemp(c.CacheDir, ".payrolls-history-*")
-		if err != nil {
-			return nil, err
-		}
-		defer os.Remove(f.Name())
-		_, writeErr := f.Write(raw)
-		closeErr := f.Close()
-		if writeErr != nil {
-			return nil, writeErr
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		if err := os.Rename(f.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, raw); err != nil {
 			return nil, err
 		}
 	}

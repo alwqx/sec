@@ -286,20 +286,7 @@ func writeFileAtomic(dir, path string, value any) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".cnexchange-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, writeErr := f.Write(data)
-	closeErr := f.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), path)
+	return utils.AtomicWrite(path, data)
 }
 
 type sseResponse struct {

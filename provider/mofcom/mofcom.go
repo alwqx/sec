@@ -151,17 +151,5 @@ func (c *Client) save(path string, entry cacheEntry) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(c.CacheDir, ".mofcom-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(raw); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return utils.AtomicWrite(path, raw)
 }

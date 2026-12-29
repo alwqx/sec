@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/alwqx/sec/utils"
 )
 
 // 历史快照由已核验的官网全量结果生成；保留原始来源、正文及实际抓取时间。
@@ -107,20 +109,7 @@ func (c *Client) saveRRRUpdates(state rrrUpdateState) error {
 	if err := os.MkdirAll(c.CacheDir, 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(c.CacheDir, ".rrr-updates-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, writeErr := f.Write(raw)
-	closeErr := f.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), filepath.Join(c.CacheDir, "rrr-updates.json"))
+	return utils.AtomicWrite(filepath.Join(c.CacheDir, "rrr-updates.json"), raw)
 }
 
 // RRR 合并内置历史、本地增量和最新公告，按生效日返回结果。

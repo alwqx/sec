@@ -205,20 +205,7 @@ func (c *Cache) Snapshot(ctx context.Context, address string, ttl time.Duration,
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		f, err := os.CreateTemp(c.CacheDir, ".fx-*")
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		defer os.Remove(f.Name())
-		_, writeErr := f.Write(body)
-		closeErr := f.Close()
-		if writeErr != nil {
-			return nil, time.Time{}, writeErr
-		}
-		if closeErr != nil {
-			return nil, time.Time{}, closeErr
-		}
-		if err := os.Rename(f.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, body); err != nil {
 			return nil, time.Time{}, err
 		}
 	}

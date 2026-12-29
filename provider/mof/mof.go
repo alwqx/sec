@@ -131,18 +131,5 @@ func (c *Client) save(path string, page cachedPage) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(c.CacheDir, ".mof-*")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err = f.Write(raw); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return utils.AtomicWrite(path, raw)
 }

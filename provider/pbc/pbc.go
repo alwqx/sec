@@ -137,20 +137,7 @@ func (c *Client) getValidated(ctx context.Context, address string, validate func
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		f, err := os.CreateTemp(c.CacheDir, ".pbc-*")
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		defer os.Remove(f.Name())
-		_, writeErr := f.Write(data)
-		closeErr := f.Close()
-		if writeErr != nil {
-			return nil, time.Time{}, writeErr
-		}
-		if closeErr != nil {
-			return nil, time.Time{}, closeErr
-		}
-		if err := os.Rename(f.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, data); err != nil {
 			return nil, time.Time{}, err
 		}
 	}

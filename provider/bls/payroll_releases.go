@@ -115,20 +115,7 @@ func writePayrollReleasesCache(dir, target string, value payrollReleasesCache) e
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".payroll-releases-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(file.Name(), target)
+	return utils.AtomicWrite(target, data)
 }
 
 type releaseXMLText struct{ Text string }
