@@ -7,13 +7,13 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/alwqx/sec/backtest"
 	"github.com/alwqx/sec/indicator"
+	"github.com/alwqx/sec/klineservice"
 	"github.com/alwqx/sec/provider/eastmoney"
 	quotehistory "github.com/alwqx/sec/provider/history"
 )
@@ -216,9 +216,9 @@ func (s *desktopServer) handleStrategy(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// 预热数据不进入结果。
 	warmup := quotehistory.IndicatorWarmup(history.begin, plan.required, history.freq)
-	fetched, err := quotehistory.GetFrom(ctx, &eastmoney.GetQuoteHistoryReq{
+	bars, err := klineservice.Fetch(ctx, klineservice.Query{Req: &eastmoney.GetQuoteHistoryReq{
 		Code: history.symbol, MarketCode: history.market, Begin: warmup.Format("20060102"), End: history.end.Format("20060102"), FQT: history.fqt, Freq: history.freq,
-	}, history.begin.Format("20060102"))
+	}, Begin: history.begin})
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -228,14 +228,7 @@ func (s *desktopServer) handleStrategy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, message)
 		return
 	}
-	quotes := make([]*eastmoney.Quote, 0, len(fetched.Quotes))
-	for _, item := range fetched.Quotes {
-		if item != nil {
-			quotes = append(quotes, item)
-		}
-	}
-	beginDay := history.begin.Format("2006-01-02")
-	first := sort.Search(len(quotes), func(i int) bool { return quotes[i].Date.Format("2006-01-02") >= beginDay })
+	quotes, first := bars.Quotes, bars.First
 	closes := make([]float64, len(quotes))
 	for i, quote := range quotes {
 		closes[i] = quote.Close
@@ -264,7 +257,7 @@ func (s *desktopServer) handleStrategy(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"params": plan.params, "levels": plan.levels, "dates": dates, "closes": closes[first:], "series": series, "signals": signals,
-		"required": plan.required, "insufficient": len(quotes) < plan.required, "source_note": fetched.Note,
+		"required": plan.required, "insufficient": len(quotes) < plan.required, "source_note": bars.Result.Note,
 		"backtest": result, "backtest_note": note,
 	})
 }
