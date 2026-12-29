@@ -81,11 +81,14 @@ type FiscalResult struct {
 	Note               string              `json:"note"`
 }
 
-var fiscalSpecs = []struct{ key, name, budget, pattern string }{
-	{"general-revenue", "一般公共预算收入", "general", `全国一般公共预算收入`},
-	{"general-expenditure", "一般公共预算支出", "general", `全国一般公共预算支出`},
-	{"fund-revenue", "政府性基金收入", "fund", `全国政府性基金(?:预算)?收入`},
-	{"fund-expenditure", "政府性基金支出", "fund", `全国政府性基金(?:预算)?支出`},
+var fiscalSpecs = []struct {
+	key, name, budget string
+	pattern           *regexp.Regexp
+}{
+	{"general-revenue", "一般公共预算收入", "general", regexp.MustCompile(`全国一般公共预算收入`)},
+	{"general-expenditure", "一般公共预算支出", "general", regexp.MustCompile(`全国一般公共预算支出`)},
+	{"fund-revenue", "政府性基金收入", "fund", regexp.MustCompile(`全国政府性基金(?:预算)?收入`)},
+	{"fund-expenditure", "政府性基金支出", "fund", regexp.MustCompile(`全国政府性基金(?:预算)?支出`)},
 }
 
 type release struct{ Period, Title, URL, PublishedDate string }
@@ -329,7 +332,7 @@ func parseRelease(doc *goquery.Document, r release) (FiscalObservation, error) {
 	}
 	for _, s := range fiscalSpecs {
 		metric := FiscalMetric{Key: s.key, Name: s.name, Budget: s.budget}
-		label := regexp.MustCompile(s.pattern)
+		label := s.pattern
 		for _, entry := range paragraphs {
 			paragraph := entry.Text
 			loc := label.FindStringIndex(paragraph)

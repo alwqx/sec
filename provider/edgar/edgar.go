@@ -31,9 +31,10 @@ const (
 	archivesURL    = "https://www.sec.gov/Archives/edgar/data/"
 	// tickersTTL 是代码对照表的缓存时间，SEC 每天更新一次。
 	tickersTTL = 24 * time.Hour
-	// minInterval 让请求不超过每秒 10 个。
-	minInterval = 110 * time.Millisecond
 )
+
+// minInterval 让请求不超过每秒 10 个。测试时调小，避免每个 mock 请求都真实等待。
+var minInterval = 110 * time.Millisecond
 
 // errTooLarge 表示文件超过 getLimit 的上限。
 var errTooLarge = errors.New("文件太大")
@@ -64,6 +65,10 @@ var throttle struct {
 
 // wait 保证两次请求之间至少间隔 minInterval，多个 goroutine 共用。
 func wait(ctx context.Context) error {
+	// 已取消的 ctx 直接返回，不占用限速名额；否则间隔很短时 select 可能随机选中计时器而照常发请求。
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	throttle.Lock()
 	next := throttle.last.Add(minInterval)
 	now := time.Now()

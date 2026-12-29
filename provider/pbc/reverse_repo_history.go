@@ -255,6 +255,15 @@ func (c *Client) checkReverseRepoHistoryDirectory(ctx context.Context, verifiedT
 
 var reverseRepoHistoryRateRE = regexp.MustCompile(`^\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*$`)
 
+// sevenDayTermRE 匹配表格首列的「7天」期限。
+var sevenDayTermRE = regexp.MustCompile(`^\s*7\s*天\s*$`)
+
+// whitespaceRE 匹配任意空白，用于压缩公告正文。
+var whitespaceRE = regexp.MustCompile(`\s+`)
+
+// noticeDateRE 匹配公告正文里的「YYYY年M月D日人民银行」操作日期。
+var noticeDateRE = regexp.MustCompile(`(20\d{2})年(\d{1,2})月(\d{1,2})日人民银行`)
+
 func parseReverseRepoHistoryNotice(raw []byte, source string, publicationDate string) (*ReverseRepoHistoryEvent, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(raw))
 	if err != nil {
@@ -279,12 +288,12 @@ func parseReverseRepoHistoryNotice(raw []byte, source string, publicationDate st
 	var rawRate string
 	content.Find("table tr").EachWithBreak(func(_ int, row *goquery.Selection) bool {
 		cells := row.ChildrenFiltered("th,td")
-		if cells.Length() < 3 || !regexp.MustCompile(`^\s*7\s*天\s*$`).MatchString(strings.TrimSpace(cells.Eq(0).Text())) {
+		if cells.Length() < 3 || !sevenDayTermRE.MatchString(strings.TrimSpace(cells.Eq(0).Text())) {
 			return true
 		}
 		candidate := strings.TrimSpace(cells.Eq(2).Text())
 		if reverseRepoHistoryRateRE.MatchString(candidate) {
-			rawRate = regexp.MustCompile(`\s+`).ReplaceAllString(candidate, "")
+			rawRate = whitespaceRE.ReplaceAllString(candidate, "")
 		}
 		return rawRate == ""
 	})
@@ -293,8 +302,8 @@ func parseReverseRepoHistoryNotice(raw []byte, source string, publicationDate st
 	}
 	rate, _ := strconv.ParseFloat(strings.TrimSuffix(rawRate, "%"), 64)
 	operationDate := ""
-	text := regexp.MustCompile(`\s+`).ReplaceAllString(content.Text(), "")
-	if match := regexp.MustCompile(`(20\d{2})年(\d{1,2})月(\d{1,2})日人民银行`).FindStringSubmatch(text); len(match) == 4 {
+	text := whitespaceRE.ReplaceAllString(content.Text(), "")
+	if match := noticeDateRE.FindStringSubmatch(text); len(match) == 4 {
 		if parsed, err := time.Parse("2006-1-2", fmt.Sprintf("%s-%s-%s", match[1], match[2], match[3])); err == nil {
 			operationDate = parsed.Format("2006-01-02")
 		}
