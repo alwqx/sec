@@ -4,11 +4,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"time"
 
+	"github.com/alwqx/sec/bondservice"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/provider/bond"
-	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -28,45 +27,30 @@ func NewBondCLI() *cobra.Command {
 	return rootCmd
 }
 
-func resolveBondCacheDir(cmd *cobra.Command) (string, bool) {
+// bondCommon 读取 --refresh、--no-cache；缓存目录不可用时 bondservice 降级为无缓存。
+func bondCommon(cmd *cobra.Command) bondservice.Common {
 	noCache, _ := cmd.Flags().GetBool("no-cache")
 	refresh, _ := cmd.Flags().GetBool("refresh")
-	if noCache {
-		return "", refresh
-	}
-	dir, err := utils.SecDir("cache", "bond")
-	if err != nil {
-		slog.Warn("创建美债缓存目录失败，降级为无缓存模式", "error", err)
-		return "", refresh
-	}
-	return dir, refresh
+	return bondservice.Common{Refresh: refresh, NoCache: noCache}
 }
 
 // BondHandler 打印美国国债最新收益率曲线
 func BondHandler(cmd *cobra.Command, args []string) error {
-	cacheDir, refresh := resolveBondCacheDir(cmd)
-	end := time.Now()
-	req := &bond.QueryBondReq{
-		Start:    end.Add(-10 * 24 * time.Hour).Format(utils.LayoutYYMMDD),
-		End:      end.Format(utils.LayoutYYMMDD),
-		CacheDir: cacheDir,
-		Refresh:  refresh,
-	}
-	resp, err := bond.QueryBond(cmd.Context(), req)
+	latest, err := bondservice.Latest(cmd.Context(), bondCommon(cmd))
 	if err != nil {
 		return err
 	}
-	num := len(resp.Data)
-	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-		if num > 0 {
-			return printYieldJSON(cmd, resp.Data[num-1:])
-		}
-		return printYieldJSON(cmd, nil)
+	var items []*bond.BondYieldItem
+	if latest != nil {
+		items = []*bond.BondYieldItem{latest}
 	}
-	if num == 0 {
+	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
+		return printYieldJSON(cmd, items)
+	}
+	if latest == nil {
 		slog.Warn("no data")
 	} else {
-		printBondYield(cmd.OutOrStdout(), resp.Data[num-1:])
+		printBondYield(cmd.OutOrStdout(), items)
 	}
 
 	return nil
