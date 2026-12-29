@@ -443,7 +443,7 @@ func (l *stockList) download(ctx context.Context) (*parsedStockList, error) {
 		return nil, fmt.Errorf("fetch stock list: %w", err)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, fmt.Errorf("fetch stock list: %w", err)
 	}
@@ -703,7 +703,7 @@ func QueryAnnouncements(ctx context.Context, req *QueryRequest) (*QueryResponse,
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}

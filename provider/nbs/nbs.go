@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -85,7 +84,7 @@ func (c *Client) requestValidated(ctx context.Context, path string, params url.V
 	if resp.StatusCode != http.StatusOK {
 		return time.Time{}, fmt.Errorf("国家统计局返回 HTTP %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	raw, err := utils.ReadBody(resp.Body, 32<<20)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("读取国家统计局响应失败: %w", err)
 	}

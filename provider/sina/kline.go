@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -43,7 +42,7 @@ func QueryBars(ctx context.Context, symbol string, scale, count int) ([]*Bar, er
 	if err := utils.CheckStatus(resp); err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}

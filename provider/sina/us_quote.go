@@ -3,7 +3,6 @@ package sina
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -49,7 +48,7 @@ func QueryUSQuote(ctx context.Context, ticker string) (*USQuote, error) {
 	if err := adjustRespBodyByEncode(resp); err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}

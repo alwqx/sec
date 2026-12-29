@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+
 	"github.com/alwqx/sec/utils"
 )
 
@@ -267,7 +267,7 @@ func fetchHoldingsPage(ctx context.Context, code string, topLine, year, month in
 	if err := utils.CheckStatus(resp); err != nil {
 		return holdingsPage{}, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return holdingsPage{}, err
 	}

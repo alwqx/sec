@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+
 	"github.com/alwqx/sec/utils"
 )
 
@@ -163,7 +163,7 @@ func (c *Client) industrialReleaseRates(ctx context.Context, source string) (map
 	if resp.StatusCode != http.StatusOK {
 		return nil, time.Time{}, fmt.Errorf("工业增加值发布稿返回 HTTP %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := utils.ReadBody(resp.Body, 4<<20)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
