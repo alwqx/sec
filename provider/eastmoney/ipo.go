@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/alwqx/sec/utils"
 )
 
 const defaultTimeout = 10 * time.Second
@@ -213,7 +215,7 @@ func fetchIPOListBatch(ctx context.Context, pageNum, pageSize int) ([]*IListing,
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed read body", "error", err)
 		return nil, 0, err

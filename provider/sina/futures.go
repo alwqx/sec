@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"sort"
@@ -201,7 +200,7 @@ func QueryCommodities(ctx context.Context, items []Commodity) (quotes []*Commodi
 	if err := adjustRespBodyByEncode(resp); err != nil {
 		return nil, nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -357,7 +356,7 @@ func QueryCommodityHistoryAll(ctx context.Context, item Commodity) ([]CommodityB
 	if err := utils.CheckStatus(resp); err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}

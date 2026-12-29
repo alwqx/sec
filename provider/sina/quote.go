@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -134,7 +133,7 @@ func QuerySecQuote(ctx context.Context, exCode string) (*SecurityQuote, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +477,7 @@ func QueryQuoteList(ctx context.Context, exCodes []string) ([]*SecurityQuote, er
 	if err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}

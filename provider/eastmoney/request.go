@@ -2,7 +2,6 @@ package eastmoney
 
 import (
 	"context"
-	"io"
 	"net/http"
 
 	"github.com/alwqx/sec/utils"
@@ -19,7 +18,7 @@ func getBody(ctx context.Context, reqURL string) ([]byte, error) {
 	if err := utils.CheckStatus(resp); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(resp.Body)
+	return utils.ReadBody(resp.Body, 0)
 }
 
 // RowNumber 读取 F10 报表或数据中心一行中的数值字段，字段缺失或不是数字时返回 nil。

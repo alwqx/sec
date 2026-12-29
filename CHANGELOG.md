@@ -4,6 +4,7 @@
 
 1. Fix CodeQL `go/path-injection` alerts (#26–#30, SEC-118): map FX service sources and cache directories to fixed string literals instead of forwarding the user-supplied query value, and validate that `utils.SecDir` subdirectory arguments are single path components without separators or `..`.
 2. Precompile regular expressions that were rebuilt on every call or table row in the MOF fiscal, PBC reverse-repo and Desktop history parsers, make Desktop's Treasury yield page fall back to no cache (as the CLI does) when the cache directory cannot be created, and stop EDGAR requests from starting on an already-canceled context. EDGAR tests now shorten the global rate-limit interval, cutting the package's test time from about 30s to under 2s (SEC-119).
+3. Bound every upstream HTTP response read with a new `utils.ReadBody` (32 MiB by default) in the Sina, East Money, CNINFO and metals providers, which previously read without a limit; NBS, CSIndex and HK valuation reads that silently truncated oversized bodies now return an error instead of parsing partial data. `utils.MakeRequest` also reuses one `http.Client` per timeout instead of allocating one per request (SEC-119).
 
 ### v0.4.24
 

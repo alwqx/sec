@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -55,7 +54,7 @@ func fetch(ctx context.Context, link string, fresh bool, valid func([]byte) erro
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if resp.StatusCode == http.StatusForbidden || bytes.Contains(body, []byte(blockedMark)) {
 		return nil, ErrBlocked
 	}
