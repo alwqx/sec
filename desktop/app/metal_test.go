@@ -8,18 +8,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alwqx/sec/metalservice"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
 
-func metalRequest(t *testing.T, query, body string) metalResponse {
+func metalRequest(t *testing.T, query, body string) metalservice.Overview {
 	t.Helper()
 	defer gock.Off()
 	gock.New("https://www.sge.com.cn").Get("/graph/Dailyhq").MatchParam("instid", "Au99.99").Reply(200).BodyString(body)
 	rr := httptest.NewRecorder()
 	(&desktopServer{dev: true}).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/metal"+query, nil))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	var response metalResponse
+	var response metalservice.Overview
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	require.True(t, gock.IsDone())
 	return response
@@ -100,7 +101,7 @@ func TestMetalInstrument(t *testing.T) {
 	rr := httptest.NewRecorder()
 	(&desktopServer{dev: true}).Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/metal?inst=ag999&begin=2026-11-01&end=2026-11-03", nil))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	var response metalResponse
+	var response metalservice.Overview
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	require.Equal(t, "Ag99.99", response.Inst)
 	require.Equal(t, "白银现货", response.Description)

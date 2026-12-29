@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/alwqx/sec/metalservice"
 	"github.com/alwqx/sec/provider/metal"
 	"github.com/alwqx/sec/utils"
 	"github.com/spf13/cobra"
@@ -47,30 +48,27 @@ func queryRange(cmd *cobra.Command) (start, end string, ranged bool, err error) 
 
 // MetalHandler 打印贵金属日行情，默认 Au99.99 最近一个交易日；指定区间时打印区间内每一天。
 func MetalHandler(cmd *cobra.Command, args []string) error {
-	req := &metal.QueryReq{}
-	req.Inst, _ = cmd.Flags().GetString("inst")
+	query := metalservice.Query{}
+	query.Inst, _ = cmd.Flags().GetString("inst")
 	var (
 		ranged bool
 		err    error
 	)
-	if req.Start, req.End, ranged, err = queryRange(cmd); err != nil {
+	if query.Start, query.End, ranged, err = queryRange(cmd); err != nil {
 		return err
 	}
-	resp, err := metal.Query(cmd.Context(), req)
+	query.LatestOnly = !ranged
+	inst, items, err := metalservice.Daily(cmd.Context(), query)
 	if err != nil {
 		return err
 	}
-	items := resp.Data
-	if !ranged && len(items) > 0 {
-		items = items[len(items)-1:]
-	}
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-		return printDailyJSON(cmd, resp.Instrument, items)
+		return printDailyJSON(cmd, inst, items)
 	}
 	if len(items) == 0 {
 		slog.Warn("no data")
 		return nil
 	}
-	printDailyHistory(cmd.OutOrStdout(), resp.Instrument, items)
+	printDailyHistory(cmd.OutOrStdout(), inst, items)
 	return nil
 }
