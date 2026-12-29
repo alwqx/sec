@@ -47,6 +47,15 @@ func TestFetchFillsCodes(t *testing.T) {
 	require.Empty(t, quotes[1].Code)
 }
 
+func TestFetchEmpty(t *testing.T) {
+	calls := stubQuotes(t, func([]string) ([]*sina.SecurityQuote, error) { return nil, errors.New("不应请求") })
+	quotes, err := Fetch(context.Background(), nil)
+	require.NoError(t, err)
+	require.NotNil(t, quotes)
+	require.Empty(t, quotes)
+	require.Empty(t, *calls, "没有证券时不发请求")
+}
+
 func TestFetchError(t *testing.T) {
 	stubQuotes(t, func([]string) ([]*sina.SecurityQuote, error) { return nil, errors.New("boom") })
 	_, err := Fetch(context.Background(), []*sina.BasicSecurity{{ExCode: "SH600036"}})
@@ -142,4 +151,28 @@ func TestBatchPartialFailure(t *testing.T) {
 	found, failed = Batch(context.Background(), codes[:3])
 	require.False(t, failed)
 	require.Len(t, found, 3)
+}
+
+func TestBatchCanceledSkipsRequests(t *testing.T) {
+	codes := []string{}
+	for i := 0; i < 1000; i++ {
+		codes = append(codes, fmt.Sprintf("SH6%05d", i))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := stubQuotes(t, func(batch []string) ([]*sina.SecurityQuote, error) {
+		// 第一个批次请求时取消，其余排队的批次不应再请求。
+		cancel()
+		return nil, context.Canceled
+	})
+	found, failed := Batch(ctx, codes)
+	require.True(t, failed)
+	require.Empty(t, found)
+	// 已经拿到并发名额的批次（最多 batchConcurrency 个）可能在取消前发出请求，其余不再请求。
+	require.LessOrEqual(t, len(*calls), batchConcurrency)
+
+	*calls = nil
+	found, failed = Batch(ctx, codes[:3])
+	require.True(t, failed, "已取消的 ctx 不发请求，记为失败")
+	require.Empty(t, found)
+	require.Empty(t, *calls)
 }

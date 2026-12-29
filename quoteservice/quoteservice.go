@@ -19,8 +19,11 @@ import (
 var queryQuoteList = sina.QueryQuoteList
 
 // Fetch 查询 secs 的行情，并用证券的代码回填行情的 ExCode、Code。A 股和 H 股可能同名，只能按交易所代码（不区分大小写）匹配。
-// 停牌、退市等没有行情的证券不在结果里，用 Match 找出。
+// 停牌、退市等没有行情的证券不在结果里，用 Match 找出。secs 为空时不发请求，返回空列表。
 func Fetch(ctx context.Context, secs []*sina.BasicSecurity) ([]*sina.SecurityQuote, error) {
+	if len(secs) == 0 {
+		return []*sina.SecurityQuote{}, nil
+	}
 	codes := make([]string, 0, len(secs))
 	secMap := make(map[string]*sina.BasicSecurity, len(secs))
 	for _, sec := range secs {
@@ -123,6 +126,7 @@ func Batches(codes []string) [][]string {
 }
 
 // Batch 分批并发查询交易所代码的行情，结果以大写代码为键；failed 表示有批次请求失败，其他批次的结果照常返回。
+// ctx 取消或超时后，还没发出的批次不再请求，记为失败。
 func Batch(ctx context.Context, codes []string) (map[string]*sina.SecurityQuote, bool) {
 	found := map[string]*sina.SecurityQuote{}
 	failed := false
@@ -135,13 +139,30 @@ func Batch(ctx context.Context, codes []string) (map[string]*sina.SecurityQuote,
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			limit <- struct{}{}
+			// 排队等待时 ctx 已取消的批次不再请求，记为失败但不逐批告警。
+			select {
+			case limit <- struct{}{}:
+			case <-ctx.Done():
+				mu.Lock()
+				failed = true
+				mu.Unlock()
+				return
+			}
 			defer func() { <-limit }()
+			if ctx.Err() != nil {
+				mu.Lock()
+				failed = true
+				mu.Unlock()
+				return
+			}
 			items, err := queryQuoteList(ctx, batch)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				slog.WarnContext(ctx, "批量查询行情失败", "error", err)
+				// 取消或超时引起的失败不告警，调用方按 ctx 处理。
+				if ctx.Err() == nil {
+					slog.WarnContext(ctx, "批量查询行情失败", "error", err)
+				}
 				failed = true
 				return
 			}
