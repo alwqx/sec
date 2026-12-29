@@ -89,7 +89,12 @@ func (s *desktopServer) handleBond(w http.ResponseWriter, r *http.Request) {
 	sort.Ints(ordered)
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	cacheDir, _ := utils.SecDir("cache", "bond")
+	// 和 CLI 一致：缓存目录不可用时降级为无缓存，不把缓存写到工作目录。
+	cacheDir, err := utils.SecDir("cache", "bond")
+	if err != nil {
+		slog.WarnContext(ctx, "创建美债缓存目录失败，降级为无缓存模式", "error", err)
+		cacheDir = ""
+	}
 	refresh := r.URL.Query().Get("refresh") == "true"
 	items := []*bond.BondYieldItem{}
 	for _, year := range ordered {

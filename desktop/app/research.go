@@ -309,11 +309,14 @@ type historyQuery struct {
 	freq       eastmoney.Freq
 }
 
+// cnHistoryCodeRE 匹配带交易所前缀的沪深代码，如 SH600519。
+var cnHistoryCodeRE = regexp.MustCompile(`^(SH|SZ)[0-9]{6}$`)
+
 func parseHistoryQuery(w http.ResponseWriter, r *http.Request) (historyQuery, bool) {
 	code := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))
 	market := -1
 	var symbol string
-	if regexp.MustCompile(`^(SH|SZ)[0-9]{6}$`).MatchString(code) {
+	if cnHistoryCodeRE.MatchString(code) {
 		symbol = code[2:]
 		market = 0
 		if strings.HasPrefix(code, "SH") {

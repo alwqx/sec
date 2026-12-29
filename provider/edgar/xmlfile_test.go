@@ -137,6 +137,7 @@ func TestFilingXMLStripsXSL(t *testing.T) {
 // TestFilingXMLIndexFallback 验证目录页和非 XML 链接通过申报目录找到原始 XML，两次请求之间遵守全局限速。
 func TestFilingXMLIndexFallback(t *testing.T) {
 	defer gock.Off()
+	setMinInterval(t, 110*time.Millisecond)
 	c := &Client{Email: "me@example.org", DisableDiskCache: true}
 
 	index := filingIndex("4",
