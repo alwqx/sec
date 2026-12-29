@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/alwqx/sec/utils"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -169,6 +170,46 @@ type QueryBondResp struct {
 	YearFetch map[int]time.Time
 }
 
+// yearFetchConcurrency 是 QueryBond 同时抓取的年份数，跨多年查询时不用逐年串行等待。
+const yearFetchConcurrency = 4
+
+type yearResult struct {
+	year    int
+	items   []*BondYieldItem
+	raw     string
+	fetched time.Time
+}
+
+// fetchYears 并发抓取 [first, last] 每一年的数据，结果按年份升序返回。
+// 任一年份失败即取消其余年份，报告年份最早的真实失败，而不是其他年份因此被取消的错误。
+func fetchYears(ctx context.Context, req *QueryBondReq, first, last int, now time.Time) ([]yearResult, error) {
+	results := make([]yearResult, last-first+1)
+	errs := make([]error, len(results))
+	group, gctx := errgroup.WithContext(ctx)
+	group.SetLimit(yearFetchConcurrency)
+	for i := range results {
+		y := first + i
+		group.Go(func() error {
+			items, raw, fetched, err := fetchYearData(gctx, req, y, now)
+			if err != nil {
+				errs[i] = fmt.Errorf("fetch treasury data %d: %w", y, err)
+				return errs[i]
+			}
+			results[i] = yearResult{year: y, items: items, raw: raw, fetched: fetched}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		for _, e := range errs {
+			if e != nil && (ctx.Err() != nil || !errors.Is(e, context.Canceled)) {
+				return nil, e
+			}
+		}
+		return nil, err
+	}
+	return results, nil
+}
+
 // QueryBond 查询美国国债收益率曲线
 func QueryBond(ctx context.Context, req *QueryBondReq) (*QueryBondResp, error) {
 	if err := ctx.Err(); err != nil {
@@ -205,17 +246,17 @@ func QueryBond(ctx context.Context, req *QueryBondReq) (*QueryBondResp, error) {
 		yearRaw       = make(map[int]string)
 		yearFetch     = make(map[int]time.Time)
 	)
-	for y := start.Year(); y <= end.Year(); y++ {
-		items, raw, fetched, err := fetchYearData(ctx, req, y, now)
-		if err != nil {
-			return nil, fmt.Errorf("fetch treasury data %d: %w", y, err)
+	years, err := fetchYears(ctx, req, start.Year(), end.Year(), now)
+	if err != nil {
+		return nil, err
+	}
+	for _, y := range years {
+		yearRaw[y.year] = y.raw
+		yearFetch[y.year] = y.fetched
+		if y.fetched.After(latestFetched) {
+			latestFetched = y.fetched
 		}
-		yearRaw[y] = raw
-		yearFetch[y] = fetched
-		if fetched.After(latestFetched) {
-			latestFetched = fetched
-		}
-		allItems = append(allItems, items...)
+		allItems = append(allItems, y.items...)
 	}
 
 	// 按时间升序排列，填充 YClose
