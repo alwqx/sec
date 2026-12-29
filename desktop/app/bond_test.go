@@ -10,17 +10,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alwqx/sec/bondservice"
 	"github.com/alwqx/sec/types"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 )
 
 type bondTestResponse struct {
-	Begin   string      `json:"begin"`
-	End     string      `json:"end"`
-	Latest  *bondDay    `json:"latest"`
-	Results []bondDay   `json:"results"`
-	Tenors  []bondTenor `json:"tenors"`
+	Begin   string              `json:"begin"`
+	End     string              `json:"end"`
+	Latest  *bondservice.Day    `json:"latest"`
+	Results []bondservice.Day   `json:"results"`
+	Tenors  []bondservice.Tenor `json:"tenors"`
 }
 
 func treasuryFixture(entries string) string {

@@ -7,6 +7,7 @@
 3. Bound every upstream HTTP response read with a new `utils.ReadBody` (32 MiB by default) in the Sina, East Money, CNINFO and metals providers, which previously read without a limit; NBS, CSIndex and HK valuation reads that silently truncated oversized bodies now return an error instead of parsing partial data. `utils.MakeRequest` also reuses one `http.Client` per timeout instead of allocating one per request (SEC-119).
 4. Route the hand-written temp-file-and-rename cache writers in 18 provider files, the classification store and the peer quality cache through the shared `utils.AtomicWrite`, so every cache file is now fsynced before it replaces the old one; cache paths, formats and directory permissions are unchanged (SEC-119).
 5. Fetch US Treasury yield years concurrently (up to 4 at a time) in multi-year `sec bond` history queries and on the Desktop/Web Treasury page instead of one year after another; results keep date order and any failed year still fails the whole request with that year's error (SEC-119).
+6. Add a `bondservice` package that holds the US Treasury yield queries shared by `sec bond`, `sec bond-history` and the Desktop/Web Treasury page (cache directory fallback, latest/history queries, tenor mapping, date validation and the yield-curve assembly); the commands and `GET /api/v1/bond` now only parse input and render, and table, `--json` and API output are unchanged (SEC-120).
 
 ### v0.4.24
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/alwqx/sec/bondservice"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/provider/bond"
 	"github.com/alwqx/sec/utils"
@@ -30,24 +31,23 @@ func NewBondHistoryCLI() *cobra.Command {
 
 // BondHistoryHandler 打印美国国债收益率历史数据
 func BondHistoryHandler(cmd *cobra.Command, args []string) error {
-	cacheDir, refresh := resolveBondCacheDir(cmd)
-	req := &bond.QueryBondReq{CacheDir: cacheDir, Refresh: refresh}
+	query := bondservice.HistoryQuery{Common: bondCommon(cmd)}
 	beginStr, _ := cmd.Flags().GetString("begin")
 	endStr, _ := cmd.Flags().GetString("end")
 	var err error
-	req.Start, req.End, err = utils.ParseBeginEnd(beginStr, endStr, 30, utils.ParseMetalCmdArgTimeLayout, utils.LayoutYYMMDD)
+	query.Start, query.End, err = utils.ParseBeginEnd(beginStr, endStr, 30, utils.ParseMetalCmdArgTimeLayout, utils.LayoutYYMMDD)
 	if err != nil {
 		return err
 	}
 
-	resp, err := bond.QueryBond(cmd.Context(), req)
+	items, err := bondservice.History(cmd.Context(), query)
 	if err != nil {
 		return err
 	}
 	if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
-		return printYieldJSON(cmd, resp.Data)
+		return printYieldJSON(cmd, items)
 	}
-	printBondHistory(cmd.OutOrStdout(), resp.Data)
+	printBondHistory(cmd.OutOrStdout(), items)
 
 	return nil
 }
