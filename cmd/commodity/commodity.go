@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/alwqx/sec/cmd/internal/termtable"
+	"github.com/alwqx/sec/commodityservice"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
@@ -36,29 +36,25 @@ func commodityHandler(cmd *cobra.Command, args []string) error {
 	beginText, _ := cmd.Flags().GetString("begin")
 	endText, _ := cmd.Flags().GetString("end")
 	asJSON, _ := cmd.Flags().GetBool("json")
-	items := sina.Commodities
-	if instText != "" {
-		item, err := sina.FindCommodity(instText)
-		if err != nil {
-			return err
-		}
-		items = []sina.Commodity{item}
+	items, err := commodityservice.Items(instText)
+	if err != nil {
+		return err
 	}
 	if beginText == "" && endText == "" {
 		// 个别品种没有行情时，文本模式先输出其余品种再报错；--json 有失败就报错，不输出缺了品种的结果。
-		quotes, failed, err := sina.QueryCommodities(cmd.Context(), items)
+		quotes, failed, err := commodityservice.Quotes(cmd.Context(), items)
 		if err != nil {
 			return err
 		}
-		if len(failed) > 0 && (asJSON || len(quotes) == 0) {
-			return fmt.Errorf("查询失败：%s", strings.Join(failed, "；"))
+		if len(failed) > 0 && asJSON {
+			return commodityservice.FailedError(failed)
 		}
 		if asJSON {
 			return utils.PrintJSON(cmd.OutOrStdout(), map[string]any{"results": quotes})
 		}
 		printQuotes(cmd.OutOrStdout(), quotes)
 		if len(failed) > 0 {
-			return fmt.Errorf("查询失败：%s", strings.Join(failed, "；"))
+			return commodityservice.FailedError(failed)
 		}
 		return nil
 	}
@@ -71,7 +67,7 @@ func commodityHandler(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	item := items[0]
-	bars, err := sina.QueryCommodityHistory(cmd.Context(), item, begin.Format(utils.LayoutYYMMDD), end.Format(utils.LayoutYYMMDD))
+	bars, err := commodityservice.History(cmd.Context(), item, begin.Format(utils.LayoutYYMMDD), end.Format(utils.LayoutYYMMDD))
 	if err != nil {
 		return err
 	}

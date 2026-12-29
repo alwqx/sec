@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alwqx/sec/commodityservice"
 	"github.com/alwqx/sec/provider/sina"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
@@ -72,7 +73,7 @@ func TestCommodities(t *testing.T) {
 
 func TestCommodityHistory(t *testing.T) {
 	defer gock.Off()
-	t.Cleanup(func() { commodityCache.entries = map[string]commodityEntry{} })
+	t.Cleanup(commodityservice.ResetCache)
 	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/InnerFuturesNewService.getDailyKLine").MatchParam("symbol", "CU0").
 		Reply(200).BodyString(`var t=([{"d":"2026-11-02","o":"107720","h":"108010","l":"107160","c":"107810","v":"104635","s":"107580"},{"d":"2026-11-03","o":"107810","h":"108470","l":"106090","c":"106090","v":"126807","s":"107230"}]);`)
 	rr := commodityRequest(t, "/api/v1/commodity/history?id=CU&begin=2026-11-03&end=2026-11-03")

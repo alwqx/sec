@@ -10,6 +10,7 @@
 6. Add a `bondservice` package that holds the US Treasury yield queries shared by `sec bond`, `sec bond-history` and the Desktop/Web Treasury page (cache directory fallback, latest/history queries, tenor mapping, date validation and the yield-curve assembly); the commands and `GET /api/v1/bond` now only parse input and render, and table, `--json` and API output are unchanged (SEC-120).
 7. Add a `quoteservice` package shared by `sec quote`, the MCP `get_quote` tool and the Desktop/Web quotes API: fetching quotes for resolved securities with exchange codes filled in, matching quotes to securities, the quote snapshot (effective price, change, null for unavailable values) and key-count batching; table, `--json`, MCP and API output are unchanged (SEC-120).
 8. Add a `metalservice` package shared by `sec metal` and the Desktop/Web precious metals page: daily quote queries (with the latest trading day for the default view), the day row with null change when there is no previous close, and the latest-plus-range overview; table, `--json` and API output are unchanged (SEC-120).
+9. Add a `commodityservice` package shared by `sec commodity` and the Desktop/Web commodities page: instrument lookup, latest quotes with per-instrument failures, and date-range history backed by the 10-minute in-process cache of full history that Desktop already used; table, `--json` and API output are unchanged (SEC-120).
 
 ### v0.4.24
 

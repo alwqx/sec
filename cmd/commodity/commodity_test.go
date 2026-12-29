@@ -3,6 +3,7 @@ package commodity
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/alwqx/sec/commodityservice"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,6 +61,7 @@ func TestCommodityPartialQuotes(t *testing.T) {
 // 国内品种前一天没有结算价时，涨跌标 * 并说明。
 func TestCommodityHistoryCloseBasis(t *testing.T) {
 	defer gock.Off()
+	t.Cleanup(commodityservice.ResetCache)
 	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/InnerFuturesNewService.getDailyKLine").MatchParam("symbol", "CU0").
 		Reply(200).BodyString(`var t=([{"d":"2005-01-04","o":"1","h":"1","l":"1","c":"100","v":"1","s":"0"},{"d":"2005-01-05","o":"1","h":"1","l":"1","c":"103","v":"1","s":"101"}]);`)
 	output, err := run(t, "-i", "cu", "-b", "20050105", "-e", "20050105")
@@ -70,6 +72,7 @@ func TestCommodityHistoryCloseBasis(t *testing.T) {
 
 func TestCommodityHistory(t *testing.T) {
 	defer gock.Off()
+	t.Cleanup(commodityservice.ResetCache)
 	gock.New("https://stock2.finance.sina.com.cn").Get("/futures/api/jsonp.php/var.t=/GlobalFuturesService.getGlobalFuturesDailyKLine").MatchParam("symbol", "CL").
 		Reply(200).BodyString(`var t=([{"date":"2026-11-02","open":"102.770","high":"102.750","low":"95.150","close":"96.250","volume":"0"},{"date":"2026-11-03","open":"96.250","high":"98.690","low":"96.120","close":"98.430","volume":"0"}]);`)
 	output, err := run(t, "-i", "cl", "-b", "20261103", "-e", "20261103")
@@ -93,6 +96,7 @@ func TestCommodityArgs(t *testing.T) {
 
 func TestCommodityGoldQuotesAndHistory(t *testing.T) {
 	defer gock.Off()
+	t.Cleanup(commodityservice.ResetCache)
 	gock.New("https://hq.sinajs.cn").Get("/list=hf_XAU").
 		Reply(200).BodyString(`var hq_str_hf_XAU="4702.50,0.52,4702.10,4702.90,4718.30,4670.00,19:28:55,4678.20,4680.00,0,0,0,2026-12-11,伦敦金（现货黄金）";`)
 	output, err := run(t, "--inst", "xau", "--json")
