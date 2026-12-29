@@ -4,13 +4,13 @@ package strategy
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/alwqx/sec/backtest"
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/indicator"
+	"github.com/alwqx/sec/klineservice"
 	"github.com/alwqx/sec/provider/eastmoney"
 	"github.com/alwqx/sec/provider/history"
 	"github.com/alwqx/sec/provider/sina"
@@ -224,32 +224,20 @@ func fetchOHLCV(cmd *cobra.Command, code string, required int) (*analysis, error
 	req.End = endDay
 
 	// 回测用等比前复权，新浪复权因子不可用时改用前复权并说明，和 get_kline_summary 一致。
-	var result *history.Result
-	var fallback string
 	adjust := "等比前复权"
-	if wantBacktest(cmd) {
-		result, fallback, err = history.GetPreferRatio(cmd.Context(), req, beginDay)
-	} else {
-		result, err = history.GetFrom(cmd.Context(), req, beginDay)
-	}
+	series, err := klineservice.Fetch(cmd.Context(), klineservice.Query{Req: req, Begin: begin, PreferRatio: wantBacktest(cmd)})
 	if err != nil {
 		return nil, err
 	}
-	note := result.Note
-	if fallback != "" {
+	note := series.Result.Note
+	if series.Fallback != "" {
 		adjust = "前复权"
-		note = strings.TrimSpace(note + " " + fallback)
+		note = strings.TrimSpace(note + " " + series.Fallback)
 	}
 	if note != "" {
 		fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}
-	quotes := make([]*eastmoney.Quote, 0, len(result.Quotes))
-	for _, quote := range result.Quotes {
-		if quote != nil {
-			quotes = append(quotes, quote)
-		}
-	}
-	first := sort.Search(len(quotes), func(i int) bool { return !quotes[i].Date.Before(begin) })
+	quotes, first := series.Quotes, series.First
 	if first == len(quotes) {
 		return nil, fmt.Errorf("%s 至 %s 没有交易日", beginDay, endDay)
 	}

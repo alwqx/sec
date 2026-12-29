@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/alwqx/sec/klineservice"
 	"github.com/alwqx/sec/provider/cninfo"
 	"github.com/alwqx/sec/provider/eastmoney"
 	quotehistory "github.com/alwqx/sec/provider/history"
@@ -427,24 +427,17 @@ func (s *desktopServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	fetched, err := quotehistory.GetFrom(ctx, &eastmoney.GetQuoteHistoryReq{
+	series, err := klineservice.Fetch(ctx, klineservice.Query{Req: &eastmoney.GetQuoteHistoryReq{
 		Code: query.symbol, MarketCode: query.market, Begin: warmupBegin(beginTime, specs, query.freq).Format("20060102"), End: endTime.Format("20060102"), FQT: query.fqt, Freq: query.freq,
-	}, beginTime.Format("20060102"))
+	}, Begin: beginTime})
 	if err != nil {
 		slog.ErrorContext(ctx, "查询历史行情失败", "error", err)
 		status, message := historyError(err, query.fqt)
 		writeError(w, status, message)
 		return
 	}
-	quotes := make([]*eastmoney.Quote, 0, len(fetched.Quotes))
-	for _, item := range fetched.Quotes {
-		if item != nil {
-			quotes = append(quotes, item)
-		}
-	}
 	// 预热数据只用于计算指标，不进入结果。
-	beginDay := beginTime.Format("2006-01-02")
-	first := sort.Search(len(quotes), func(i int) bool { return quotes[i].Date.Format("2006-01-02") >= beginDay })
+	quotes, first := series.Quotes, series.First
 	results := make([]map[string]any, 0, len(quotes)-first)
 	for _, item := range quotes[first:] {
 		results = append(results, map[string]any{
@@ -454,8 +447,8 @@ func (s *desktopServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	response := map[string]any{"results": results}
-	if fetched.Note != "" {
-		response["source_note"] = fetched.Note
+	if series.Result.Note != "" {
+		response["source_note"] = series.Result.Note
 	}
 	if len(specs) > 0 {
 		response["overlays"] = computeOverlays(quotes, first, specs)
