@@ -2,6 +2,7 @@ package utils
 
 import (
 	"bytes"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,11 @@ func TestReadBody(t *testing.T) {
 	body, err = ReadBody(bytes.NewReader(big), 0)
 	require.NoError(t, err)
 	require.Len(t, body, len(big))
+
+	// math.MaxInt64 不能因为 limit+1 溢出而静默返回空内容。
+	body, err = ReadBody(strings.NewReader("hello"), math.MaxInt64)
+	require.NoError(t, err)
+	require.Equal(t, "hello", string(body))
 }
 
 // TestClientForReuse 验证相同超时复用同一个 client，0 与默认超时等价，不同超时互不影响。
