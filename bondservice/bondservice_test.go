@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -50,6 +51,28 @@ func TestCacheDir(t *testing.T) {
 	require.Equal(t, filepath.Join(home, ".sec", "cache", "bond"), Common{}.CacheDir(context.Background()))
 }
 
+func TestCacheDirFallback(t *testing.T) {
+	home := isolateHome(t)
+	// ~/.sec 是普通文件时无法创建缓存目录，降级为无缓存。
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".sec"), []byte("x"), 0o600))
+	require.Empty(t, Common{}.CacheDir(context.Background()))
+}
+
+func TestClock(t *testing.T) {
+	require.Nil(t, Common{}.clock())
+	require.Equal(t, fixedNow, Common{Now: fixedNow}.clock()())
+}
+
+func TestCurveTenorsIsCopy(t *testing.T) {
+	defer gock.Off()
+	isolateHome(t)
+	mockYear(2026, 200, fixture(entry("2026-05-08", 4.12, "")))
+	result, err := Curve(context.Background(), CurveQuery{Common: Common{NoCache: true, Now: fixedNow}, Begin: "2026-05-01", End: "2026-05-08"})
+	require.NoError(t, err)
+	result.Tenors[0].Key = "changed"
+	require.Equal(t, "1m", Tenors[0].Key)
+}
+
 func TestLatest(t *testing.T) {
 	defer gock.Off()
 	isolateHome(t)
@@ -57,7 +80,7 @@ func TestLatest(t *testing.T) {
 	item, err := Latest(context.Background(), Common{NoCache: true, Now: fixedNow})
 	require.NoError(t, err)
 	require.Equal(t, "2026-05-07", item.Date)
-	// 前值来自窗口内前一交易日，窗口外的 04-20 不参与。
+	// 前值是前一交易日 05-06；provider 按整年计算前值后再裁剪，窗口外的 04-20 只是不出现在结果里。
 	require.InDelta(t, 4.39, item.YClose, 1e-9)
 	require.InDelta(t, 0.06, item.Change, 1e-9)
 	require.True(t, gock.IsDone())
@@ -154,6 +177,8 @@ func TestCurveDefaultsAndGap(t *testing.T) {
 
 func TestCurveRejectsPartialYearFailure(t *testing.T) {
 	defer gock.Off()
+	// 未命中记录是 gock 全局状态，先清掉其他测试留下的。
+	gock.CleanUnmatchedRequest()
 	isolateHome(t)
 	mockYear(2015, 200, fixture(entry("2015-12-31", 4.0, "")))
 	mockYear(2016, 500, "failed")
@@ -161,4 +186,6 @@ func TestCurveRejectsPartialYearFailure(t *testing.T) {
 	_, err := Curve(context.Background(), CurveQuery{Common: Common{NoCache: true, Now: fixedNow}, Begin: "2016-01-01", End: "2016-01-05"})
 	require.Error(t, err)
 	require.False(t, errors.Is(err, ErrInvalidQuery))
+	// 失败年份会取消其余年份，不要求所有 mock 都被消费，但发出的请求都必须命中 mock。
+	require.False(t, gock.HasUnmatchedRequest())
 }

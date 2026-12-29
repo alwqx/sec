@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -86,12 +87,12 @@ func Curve(ctx context.Context, query CurveQuery) (*CurveResult, error) {
 	}
 
 	years := curveYears(begin, end, today)
-	items, err := fetchYears(ctx, years, query.CacheDir(ctx), query.Refresh)
+	items, err := fetchYears(ctx, years, query.CacheDir(ctx), query.Refresh, query.clock())
 	if err != nil {
 		return nil, err
 	}
 	latest, results := buildDays(items, beginText, endText, today)
-	return &CurveResult{Begin: beginText, End: endText, Latest: latest, Results: results, Tenors: Tenors}, nil
+	return &CurveResult{Begin: beginText, End: endText, Latest: latest, Results: results, Tenors: slices.Clone(Tenors)}, nil
 }
 
 // curveYears 返回历史区间和最新行情需要的年份并集，升序。
@@ -115,7 +116,7 @@ func curveYears(begin, end, today time.Time) []int {
 }
 
 // fetchYears 按年份并发查询并复用本地缓存，结果按日期升序合并；年份可以不连续。
-func fetchYears(ctx context.Context, years []int, cacheDir string, refresh bool) ([]*bond.BondYieldItem, error) {
+func fetchYears(ctx context.Context, years []int, cacheDir string, refresh bool, now func() time.Time) ([]*bond.BondYieldItem, error) {
 	perYear := make([][]*bond.BondYieldItem, len(years))
 	group, gctx := errgroup.WithContext(ctx)
 	group.SetLimit(curveYearConcurrency)
@@ -126,6 +127,7 @@ func fetchYears(ctx context.Context, years []int, cacheDir string, refresh bool)
 				End:      time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC).Format(dateLayout),
 				CacheDir: cacheDir,
 				Refresh:  refresh,
+				Now:      now,
 			})
 			if err == nil && response == nil {
 				err = errors.New("美债收益率响应为空")

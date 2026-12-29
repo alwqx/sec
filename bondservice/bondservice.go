@@ -44,6 +44,16 @@ func (c Common) now() time.Time {
 	return c.Now
 }
 
+// clock 返回传给 provider 的 Now：Now 为零值时为 nil（provider 使用当前时间），
+// 固定 Now 时缓存 TTL、当年判定与查询日期使用同一时间口径。
+func (c Common) clock() func() time.Time {
+	if c.Now.IsZero() {
+		return nil
+	}
+	now := c.Now
+	return func() time.Time { return now }
+}
+
 // CacheDir 返回美债磁盘缓存目录 ~/.sec/cache/bond；NoCache 时为空，
 // 目录无法创建时记录警告并降级为无缓存，不把缓存写到工作目录。
 func (c Common) CacheDir(ctx context.Context) string {
@@ -62,7 +72,8 @@ func (c Common) CacheDir(ctx context.Context) string {
 const latestWindow = 10 * 24 * time.Hour
 
 // Latest 返回截至今天最近 10 天内的最新一条收益率，没有数据时返回 nil。
-// 前值与变动以窗口内前一交易日为基准，窗口首日没有前值（YClose 为 -1）。
+// 前值与变动由 provider 按已拉取年度的全部记录计算后再裁剪到窗口，所以窗口内第一条记录的前值
+// 可以是窗口外（同年或已拉取的前一年）的前一交易日；只有已拉取最早年份的首个交易日 YClose 为 -1。
 func Latest(ctx context.Context, query Common) (*bond.BondYieldItem, error) {
 	end := query.now()
 	resp, err := bond.QueryBond(ctx, &bond.QueryBondReq{
@@ -70,6 +81,7 @@ func Latest(ctx context.Context, query Common) (*bond.BondYieldItem, error) {
 		End:      end.Format(utils.LayoutYYMMDD),
 		CacheDir: query.CacheDir(ctx),
 		Refresh:  query.Refresh,
+		Now:      query.clock(),
 	})
 	if err != nil {
 		return nil, err
@@ -94,6 +106,7 @@ func History(ctx context.Context, query HistoryQuery) ([]*bond.BondYieldItem, er
 		End:      query.End,
 		CacheDir: query.CacheDir(ctx),
 		Refresh:  query.Refresh,
+		Now:      query.clock(),
 	})
 	if err != nil {
 		return nil, err
