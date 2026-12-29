@@ -110,7 +110,7 @@ func readJSON(path string, v any) (bool, error) {
 }
 
 // writeJSON 先写临时文件、落盘再改名，其他进程不会读到写了一半的文件。
-func writeJSON(dir, path string, v any) error {
+func writeJSON(path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -171,7 +171,7 @@ func (s *Store) LoadHK(ctx context.Context) (*HKIndustryList, error) {
 		for _, row := range rows {
 			list.Items[row.Code] = row
 		}
-		if writeErr := writeJSON(s.Dir, s.hkPath(), list); writeErr != nil {
+		if writeErr := writeJSON(s.hkPath(), list); writeErr != nil {
 			return nil, fmt.Errorf("保存港股行业数据失败: %w", writeErr)
 		}
 		s.mu.Lock()
@@ -297,7 +297,7 @@ func (s *Store) saveUSSIC(cache *USSICCache) error {
 			latest.Items[ticker] = item
 		}
 	}
-	return writeJSON(s.Dir, s.usSICPath(), latest)
+	return writeJSON(s.usSICPath(), latest)
 }
 
 // SortedTickers 返回缓存里查到 SIC 的股票代码（不含查不到的），按代码排序。
