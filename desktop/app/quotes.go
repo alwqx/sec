@@ -2,21 +2,18 @@ package app
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/quoteservice"
 )
 
 const (
 	// 自选上限是 500，旧列表可能超过上限，这里留出余量。
 	maxQuoteCodes = 1000
-	// quoteBatchKeys 是每批请求新浪的 key 数。可能上市的基金占两个 key（交易所行情和净值）。
-	quoteBatchKeys = 100
 )
 
 // 与自选列表的代码规则一致：美股是 $AMD，基金等也可以保存。
@@ -55,7 +52,7 @@ func (s *desktopServer) handleQuotes(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	found, failed := queryQuoteBatches(ctx, codes)
+	found, failed := quoteservice.Batch(ctx, codes)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -73,58 +70,4 @@ func (s *desktopServer) handleQuotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"results": results, "missing": missing})
-}
-
-// quoteBatches 按新浪 key 数分批，每批不超过 quoteBatchKeys 个 key。
-func quoteBatches(codes []string) [][]string {
-	var (
-		batches [][]string
-		batch   []string
-		keys    int
-	)
-	for _, code := range codes {
-		n := sina.QuoteKeyCount(code)
-		if len(batch) > 0 && keys+n > quoteBatchKeys {
-			batches = append(batches, batch)
-			batch, keys = nil, 0
-		}
-		batch = append(batch, code)
-		keys += n
-	}
-	if len(batch) > 0 {
-		batches = append(batches, batch)
-	}
-	return batches
-}
-
-// queryQuoteBatches 分批查询，failed 表示有批次请求失败。
-func queryQuoteBatches(ctx context.Context, codes []string) (map[string]*sina.SecurityQuote, bool) {
-	found := map[string]*sina.SecurityQuote{}
-	failed := false
-	var (
-		mu    sync.Mutex
-		group sync.WaitGroup
-	)
-	limit := make(chan struct{}, 4)
-	for _, batch := range quoteBatches(codes) {
-		group.Add(1)
-		go func() {
-			defer group.Done()
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			items, err := sina.QueryQuoteList(ctx, batch)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				slog.WarnContext(ctx, "批量查询行情失败", "error", err)
-				failed = true
-				return
-			}
-			for _, item := range items {
-				found[strings.ToUpper(item.ExCode)] = item
-			}
-		}()
-	}
-	group.Wait()
-	return found, failed
 }

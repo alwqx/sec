@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/quoteservice"
 	"github.com/alwqx/sec/utils"
 )
 
@@ -105,25 +106,18 @@ func callQuote(ctx context.Context, input json.RawMessage) (*Result, error) {
 		return nil, errors.New(msg)
 	}
 
-	exCodes := make([]string, 0, len(secs))
-	for _, sec := range secs {
-		exCodes = append(exCodes, sec.ExCode)
-	}
-	quotes, err := sina.QueryQuoteList(ctx, exCodes)
+	quotes, err := quoteservice.Fetch(ctx, secs)
 	if err != nil {
 		return nil, fmt.Errorf("行情获取失败：%w", err)
 	}
-	byCode := make(map[string]*sina.SecurityQuote, len(quotes))
-	for _, quote := range quotes {
-		byCode[strings.ToUpper(quote.ExCode)] = quote
-	}
+	matched, _ := quoteservice.Match(secs, quotes)
 
 	data := quoteData{Quotes: []quoteItem{}, Missing: missing}
 	result := NewResult("get_quote", "新浪财经行情", &data)
 	result.Notes = append(result.Notes, resolved.merged...)
-	for _, sec := range secs {
-		quote, ok := byCode[strings.ToUpper(sec.ExCode)]
-		if !ok {
+	for i, sec := range secs {
+		quote := matched[i]
+		if quote == nil {
 			data.Missing = append(data.Missing, missingItem{sec.ExCode, "没有行情数据，可能停牌或已退市"})
 			continue
 		}
@@ -208,19 +202,18 @@ func resolveCodes(ctx context.Context, codes []string) resolvedCodes {
 }
 
 func newQuoteItem(sec *sina.BasicSecurity, quote *sina.SecurityQuote) quoteItem {
-	price, isYClose := quote.EffectivePrice()
-	name := quote.Name
+	snapshot := quoteservice.NewSnapshot(quote)
+	name := snapshot.Name
 	if name == "" {
 		name = sec.Name
 	}
 	item := quoteItem{
-		ExCode: sec.ExCode, Name: name, TradeDate: quote.TradeDate, Time: quote.Time, Timezone: quote.Timezone,
-		Price: utils.PositiveOrNil(price), PriceIsYClose: isYClose, YClose: utils.PositiveOrNil(quote.YClose), Open: utils.PositiveOrNil(quote.Open),
-		High: utils.PositiveOrNil(quote.High), Low: utils.PositiveOrNil(quote.Low), NAV: quote.NAV,
+		ExCode: sec.ExCode, Name: name, TradeDate: snapshot.TradeDate, Time: snapshot.Time, Timezone: snapshot.Timezone,
+		Price: snapshot.Price, PriceIsYClose: snapshot.PriceIsYClose, YClose: snapshot.YClose, Open: snapshot.Open,
+		High: snapshot.High, Low: snapshot.Low, Volume: snapshot.Volume, Amount: snapshot.Amount, NAV: snapshot.NAV,
 	}
-	item.Volume, item.Amount = quote.Trade()
-	if change, pct, ok := quote.Change(); ok {
-		change, pct = round(change, 4), round(pct, 2)
+	if snapshot.Change != nil {
+		change, pct := round(*snapshot.Change, 4), round(*snapshot.ChangePct, 2)
 		item.Change, item.ChangePct = &change, &pct
 	}
 	return item
