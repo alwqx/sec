@@ -108,20 +108,7 @@ func (c *Client) csvSnapshot(ctx context.Context, endpoint, filename string, val
 		if err != nil {
 			return "", time.Time{}, err
 		}
-		f, err := os.CreateTemp(c.CacheDir, ".fred-csv-*")
-		if err != nil {
-			return "", time.Time{}, err
-		}
-		defer os.Remove(f.Name())
-		_, writeErr := f.Write(data)
-		closeErr := f.Close()
-		if writeErr != nil {
-			return "", time.Time{}, writeErr
-		}
-		if closeErr != nil {
-			return "", time.Time{}, closeErr
-		}
-		if err := os.Rename(f.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, data); err != nil {
 			return "", time.Time{}, err
 		}
 	}

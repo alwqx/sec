@@ -86,20 +86,7 @@ func (c *Client) fetch(ctx context.Context, address string, validate func([]byte
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		file, err := os.CreateTemp(c.CacheDir, ".federalreserve-*")
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		defer os.Remove(file.Name())
-		_, writeErr := file.Write(data)
-		closeErr := file.Close()
-		if writeErr != nil {
-			return nil, time.Time{}, writeErr
-		}
-		if closeErr != nil {
-			return nil, time.Time{}, closeErr
-		}
-		if err := os.Rename(file.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, data); err != nil {
 			return nil, time.Time{}, err
 		}
 	}

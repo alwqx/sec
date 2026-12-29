@@ -204,20 +204,7 @@ func (c *Client) fetch(ctx context.Context, address string, validate func([]byte
 		if err != nil {
 			return time.Time{}, err
 		}
-		f, err := os.CreateTemp(c.CacheDir, ".debt-*")
-		if err != nil {
-			return time.Time{}, err
-		}
-		defer os.Remove(f.Name())
-		_, we := f.Write(data)
-		ce := f.Close()
-		if we != nil {
-			return time.Time{}, we
-		}
-		if ce != nil {
-			return time.Time{}, ce
-		}
-		if err := os.Rename(f.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, data); err != nil {
 			return time.Time{}, err
 		}
 	}

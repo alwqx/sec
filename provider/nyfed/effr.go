@@ -255,20 +255,7 @@ func (c *Client) query(ctx context.Context, begin, end time.Time) ([]point, erro
 		if err != nil {
 			return nil, err
 		}
-		file, err := os.CreateTemp(c.CacheDir, ".nyfed-*")
-		if err != nil {
-			return nil, err
-		}
-		defer os.Remove(file.Name())
-		_, writeErr := file.Write(data)
-		closeErr := file.Close()
-		if writeErr != nil {
-			return nil, writeErr
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		if err := os.Rename(file.Name(), path); err != nil {
+		if err := utils.AtomicWrite(path, data); err != nil {
 			return nil, err
 		}
 	}

@@ -563,19 +563,7 @@ func writePeerCache(market, key string, entry cachedPeerData) {
 	if err != nil {
 		return
 	}
-	f, err := os.CreateTemp(dir, ".peer-*")
-	if err != nil {
-		return
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return
-	}
-	if err := f.Close(); err != nil {
-		return
-	}
-	_ = os.Rename(f.Name(), path)
+	_ = utils.AtomicWrite(path, data)
 }
 
 /* ------------------------------ LoadPeers ------------------------------ */

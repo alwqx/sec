@@ -255,20 +255,7 @@ func writeChinaBondCache(dir, path string, entry cachedChinaBond) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".chinabond-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(file.Name(), path)
+	return utils.AtomicWrite(path, data)
 }
 
 func parseAndValidateChinaBond(raw []byte, start, end time.Time) (*GetChinaBondResp, error) {
