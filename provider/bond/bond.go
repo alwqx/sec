@@ -183,6 +183,14 @@ type yearResult struct {
 // fetchYears 并发抓取 [first, last] 每一年的数据，结果按年份升序返回。
 // 任一年份失败即取消其余年份，报告年份最早的真实失败，而不是其他年份因此被取消的错误。
 func fetchYears(ctx context.Context, req *QueryBondReq, first, last int, now time.Time) ([]yearResult, error) {
+	if first == last {
+		// 单年查询（如 Desktop 按年份调用）不必启动 goroutine。
+		items, raw, fetched, err := fetchYearData(ctx, req, first, now)
+		if err != nil {
+			return nil, fmt.Errorf("fetch treasury data %d: %w", first, err)
+		}
+		return []yearResult{{year: first, items: items, raw: raw, fetched: fetched}}, nil
+	}
 	results := make([]yearResult, last-first+1)
 	errs := make([]error, len(results))
 	group, gctx := errgroup.WithContext(ctx)

@@ -60,9 +60,10 @@ func mockBondYears(t *testing.T, begin, end string, fixtures map[int]string, fai
 	sort.Ints(ordered)
 	for _, year := range ordered {
 		mock := gock.New("https://home.treasury.gov").Get("/resource-center/data-chart-center/interest-rates/pages/xml").MatchParam("field_tdr_date_value", fmt.Sprint(year))
+		// 年份并发请求：每个年份都要注册，失败年份之后的年份不能因为没有 mock 而报出别的错误。
 		if year == failed {
 			mock.Reply(500).BodyString("failed")
-			break
+			continue
 		}
 		body := fixtures[year]
 		if body == "" {
@@ -131,11 +132,15 @@ func TestBondEmptyRangeAndUnknownPrevious(t *testing.T) {
 
 func TestBondRejectsPartialYearFailure(t *testing.T) {
 	defer gock.Off()
+	// 未命中记录是 gock 全局状态，先清掉其他测试留下的，下面只检查本测试发出的请求。
+	gock.CleanUnmatchedRequest()
 	mockBondYears(t, "2016-01-01", "2016-01-05", nil, 2016)
 	rr := requestBond(t, "?begin=2016-01-01&end=2016-01-05")
 	require.Equal(t, http.StatusBadGateway, rr.Code)
 	require.Contains(t, rr.Body.String(), "美债收益率获取失败")
-	require.True(t, gock.IsDone())
+	// 失败年份会取消其余年份，它们可能来不及发出请求，所以不要求所有 mock 都被消费；
+	// 但发出的请求都必须命中 mock，不能出现未注册年份的请求。
+	require.False(t, gock.HasUnmatchedRequest())
 }
 
 func TestBondValidationAndAuth(t *testing.T) {
