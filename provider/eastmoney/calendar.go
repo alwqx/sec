@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -87,7 +86,7 @@ func ListIPOCalendar(ctx context.Context, req *IPOListCalendarReq) ([]*IPOCalend
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, fmt.Errorf("eastMoney IPO calendar read: %w", err)
 	}

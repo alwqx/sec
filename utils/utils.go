@@ -122,12 +122,7 @@ func MakeRequest(ctx context.Context, method, reqURL string, headers http.Header
 		req.Header.Set("User-Agent", UserAgent())
 	}
 
-	var client *http.Client
-	if timeout > 0 {
-		client = &http.Client{Timeout: timeout}
-	} else {
-		client = &http.Client{Timeout: defaultHttpTimeout}
-	}
+	client := clientFor(timeout)
 	resp, err := client.Do(req)
 	if err == nil || !retryable(req) {
 		return resp, err

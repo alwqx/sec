@@ -1518,7 +1518,7 @@ func fetchHKTencentDailyBars(ctx context.Context, code5 string, start, end time.
 				errs[idx] = err
 				return
 			}
-			body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+			body, err := utils.ReadBody(resp.Body, 4<<20)
 			if err != nil {
 				errs[idx] = err
 				return

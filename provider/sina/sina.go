@@ -127,7 +127,7 @@ func search(ctx context.Context, key string) ([]*BasicSecurity, error) {
 	if err := adjustRespBodyByEncode(resp); err != nil {
 		return nil, err
 	}
-	resBytes, err := io.ReadAll(resp.Body)
+	resBytes, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +343,7 @@ func QueryDividends(ctx context.Context, code string) ([]Dividend, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +369,7 @@ func QueryBasicCorp(ctx context.Context, exCode string) (*BasicCorp, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func Info(ctx context.Context, exCode string) (*SecurityQuote, *sinaPartProfile,
 	if err != nil {
 		return nil, nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadBody(resp.Body, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -661,7 +661,7 @@ func adjustRespBodyByEncode(resp *http.Response) error {
 		return nil
 	}
 
-	resBytes, err := io.ReadAll(resp.Body)
+	resBytes, err := utils.ReadBody(resp.Body, 0)
 	resp.Body.Close()
 	if err != nil {
 		return err

@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -88,7 +87,7 @@ func (c *Client) page(ctx context.Context, num int) (*searchResponse, error) {
 	if err := utils.CheckStatus(resp); err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	data, err := utils.ReadBody(resp.Body, maxBody)
 	if err != nil {
 		return nil, err
 	}
