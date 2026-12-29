@@ -18,6 +18,7 @@ import (
 
 	"github.com/alwqx/sec/cmd/internal/termtable"
 	"github.com/alwqx/sec/provider/sina"
+	"github.com/alwqx/sec/quoteservice"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
 	"github.com/olekukonko/tablewriter"
@@ -149,15 +150,10 @@ func printNotes(out io.Writer, notes []string) {
 
 // missingQuotes 返回搜到了但行情里没有的证券，比如停牌或已退市。
 func missingQuotes(secs []*sina.BasicSecurity, quotes []*sina.SecurityQuote) []keyProblem {
-	got := map[string]bool{}
-	for _, quote := range quotes {
-		got[strings.ToUpper(quote.ExCode)] = true
-	}
+	_, missing := quoteservice.Match(secs, quotes)
 	problems := []keyProblem{}
-	for _, sec := range secs {
-		if !got[strings.ToUpper(sec.ExCode)] {
-			problems = append(problems, keyProblem{sec.ExCode, "没有行情数据", false})
-		}
+	for _, sec := range missing {
+		problems = append(problems, keyProblem{sec.ExCode, "没有行情数据", false})
 	}
 	return problems
 }
@@ -317,60 +313,15 @@ func inKeyOrder(problems []keyProblem, keys []string) []keyProblem {
 	return problems
 }
 
-// queryQuotes 查询行情并填充证券代码。A 股和 H 股可能同名，只能按交易所代码匹配。
+// queryQuotes 查询行情并填充证券代码。
 func queryQuotes(ctx context.Context, secs []*sina.BasicSecurity) ([]*sina.SecurityQuote, error) {
-	codes := make([]string, 0, len(secs))
-	secMap := make(map[string]*sina.BasicSecurity, len(secs))
-	for _, sec := range secs {
-		codes = append(codes, sec.ExCode)
-		secMap[strings.ToUpper(sec.ExCode)] = sec
-	}
-	quotes, err := sina.QueryQuoteList(ctx, codes)
-	if err != nil {
-		return nil, err
-	}
-	for _, quote := range quotes {
-		if sec, ok := secMap[strings.ToUpper(quote.ExCode)]; ok {
-			quote.ExCode, quote.Code = sec.ExCode, sec.Code
-		}
-	}
-	return quotes, nil
+	return quoteservice.Fetch(ctx, secs)
 }
 
 // quoteRow 是 sec quote 的 --json 输出，不可用的值是 null。
-type quoteRow struct {
-	ExCode        string   `json:"ex_code"`
-	Code          string   `json:"code"`
-	Name          string   `json:"name"`
-	TradeDate     string   `json:"trade_date"`
-	Time          string   `json:"time"`
-	Timezone      string   `json:"timezone"` // trade_date 和 time 所在的交易所时区
-	Price         *float64 `json:"price"`
-	PriceIsYClose bool     `json:"price_is_yclose"`
-	YClose        *float64 `json:"yclose"`
-	Open          *float64 `json:"open"`
-	High          *float64 `json:"high"`
-	Low           *float64 `json:"low"`
-	Change        *float64 `json:"change"`
-	ChangePct     *float64 `json:"change_pct"`
-	Volume        *int64   `json:"volume"` // 成交量，单位：股或份；基金净值没有成交，为 null
-	Amount        *float64 `json:"amount"` // 成交额；基金净值没有成交，为 null
-	NAV           bool     `json:"nav"`    // 价格是基金单位净值，trade_date 是净值日期，没有时间、开高低和成交
-}
+type quoteRow = quoteservice.Snapshot
 
-func newQuoteRow(quote *sina.SecurityQuote) quoteRow {
-	price, isYClose := quote.EffectivePrice()
-	row := quoteRow{
-		ExCode: quote.ExCode, Code: quote.Code, Name: quote.Name, TradeDate: quote.TradeDate, Time: quote.Time, Timezone: quote.Timezone,
-		Price: utils.PositiveOrNil(price), PriceIsYClose: isYClose, YClose: utils.PositiveOrNil(quote.YClose), Open: utils.PositiveOrNil(quote.Open),
-		High: utils.PositiveOrNil(quote.High), Low: utils.PositiveOrNil(quote.Low), NAV: quote.NAV,
-	}
-	row.Volume, row.Amount = quote.Trade()
-	if change, pct, ok := quote.Change(); ok {
-		row.Change, row.ChangePct = &change, &pct
-	}
-	return row
-}
+func newQuoteRow(quote *sina.SecurityQuote) quoteRow { return quoteservice.NewSnapshot(quote) }
 
 // quoteJSON 要么输出全部证券，要么失败，脚本不会拿到少了几只却看起来成功的结果。
 func quoteJSON(cmd *cobra.Command, keys []string) error {
@@ -398,16 +349,12 @@ func quoteJSON(cmd *cobra.Command, keys []string) error {
 	if err != nil {
 		return err
 	}
-	byCode := make(map[string]*sina.SecurityQuote, len(quotes))
-	for _, quote := range quotes {
-		byCode[quote.ExCode] = quote
+	matched, missing := quoteservice.Match(secs, quotes)
+	if len(missing) > 0 {
+		return fmt.Errorf("%s 没有行情数据", missing[0].ExCode)
 	}
 	rows := make([]quoteRow, 0, len(secs))
-	for _, sec := range secs {
-		quote, ok := byCode[sec.ExCode]
-		if !ok {
-			return fmt.Errorf("%s 没有行情数据", sec.ExCode)
-		}
+	for _, quote := range matched {
 		rows = append(rows, newQuoteRow(quote))
 	}
 	return utils.PrintJSON(cmd.OutOrStdout(), map[string]any{"results": rows, "notes": notes})
