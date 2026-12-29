@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/alwqx/sec/provider/bond"
 	"github.com/alwqx/sec/types"
 	"github.com/alwqx/sec/utils"
+	"golang.org/x/sync/errgroup"
 )
 
 type bondDay struct {
@@ -96,21 +98,39 @@ func (s *desktopServer) handleBond(w http.ResponseWriter, r *http.Request) {
 		cacheDir = ""
 	}
 	refresh := r.URL.Query().Get("refresh") == "true"
-	items := []*bond.BondYieldItem{}
-	for _, year := range ordered {
-		// 按年份查询并复用本地缓存，任一年份抓取失败即返回错误，避免展示跨年部分数据。
-		response, err := bond.QueryBond(ctx, &bond.QueryBondReq{
-			Start:    time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
-			End:      time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
-			CacheDir: cacheDir,
-			Refresh:  refresh,
+	// 按年份并发查询并复用本地缓存，任一年份抓取失败即返回错误，避免展示跨年部分数据。
+	perYear := make([][]*bond.BondYieldItem, len(ordered))
+	group, gctx := errgroup.WithContext(ctx)
+	group.SetLimit(4)
+	for i, year := range ordered {
+		group.Go(func() error {
+			response, err := bond.QueryBond(gctx, &bond.QueryBondReq{
+				Start:    time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
+				End:      time.Date(year, 12, 31, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
+				CacheDir: cacheDir,
+				Refresh:  refresh,
+			})
+			if err == nil && response == nil {
+				err = errors.New("美债收益率响应为空")
+			}
+			if err != nil {
+				// 其他年份失败后被取消的请求不重复记日志。
+				if gctx.Err() == nil || ctx.Err() != nil || !errors.Is(err, context.Canceled) {
+					slog.ErrorContext(ctx, "查询美债收益率失败", "year", year, "error", err)
+				}
+				return err
+			}
+			perYear[i] = response.Data
+			return nil
 		})
-		if err != nil || response == nil {
-			slog.ErrorContext(ctx, "查询美债收益率失败", "year", year, "error", err)
-			writeError(w, http.StatusBadGateway, "美债收益率获取失败，请稍后重试")
-			return
-		}
-		items = append(items, response.Data...)
+	}
+	if err := group.Wait(); err != nil {
+		writeError(w, http.StatusBadGateway, "美债收益率获取失败，请稍后重试")
+		return
+	}
+	items := []*bond.BondYieldItem{}
+	for _, data := range perYear {
+		items = append(items, data...)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Date < items[j].Date })
 	results := []bondDay{}

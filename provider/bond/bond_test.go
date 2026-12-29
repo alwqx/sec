@@ -110,3 +110,38 @@ func TestQueryBondCacheRawTenorsAndNoSilentYearSkip(t *testing.T) {
 	require.Len(t, roResp.Data, 1)
 	require.True(t, gock.IsDone())
 }
+
+// TestQueryBondParallelYearsKeepOrder 验证并发抓取多年时，即使先请求的年份后返回，结果仍按日期升序拼接、YClose 跨年衔接；
+// 中间年份失败时报告该年份的真实错误，而不是其他年份被取消的错误。
+func TestQueryBondParallelYearsKeepOrder(t *testing.T) {
+	defer gock.Off()
+	const path = "/resource-center/data-chart-center/interest-rates/pages/xml"
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	feed := func(date, yield string) string {
+		return `<feed xmlns="http://www.w3.org/2005/Atom"><entry><content><m:properties xmlns:m="m" xmlns:d="d"><d:NEW_DATE>` + date + `T00:00:00</d:NEW_DATE><d:BC_10YEAR>` + yield + `</d:BC_10YEAR></m:properties></content></entry></feed>`
+	}
+	// 越早的年份返回越慢，模拟乱序完成。
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2021").Reply(200).Delay(120 * time.Millisecond).BodyString(feed("2021-06-01", "1.00"))
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2022").Reply(200).Delay(80 * time.Millisecond).BodyString(feed("2022-06-01", "2.00"))
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2023").Reply(200).Delay(40 * time.Millisecond).BodyString(feed("2023-06-01", "3.00"))
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2024").Reply(200).BodyString(feed("2024-06-01", "4.00"))
+
+	resp, err := QueryBond(context.Background(), &QueryBondReq{Start: "2021-01-01", End: "2024-12-31", Now: func() time.Time { return now }})
+	require.NoError(t, err)
+	require.Len(t, resp.Data, 4)
+	for i, want := range []string{"2021-06-01", "2022-06-01", "2023-06-01", "2024-06-01"} {
+		require.Equal(t, want, resp.Data[i].Date)
+	}
+	require.Equal(t, 3.0, resp.Data[3].YClose, "2024 年的前收应接 2023 年最后一个交易日")
+	require.Len(t, resp.YearRaw, 4)
+	require.True(t, gock.IsDone())
+
+	// 2022 年失败：其余年份可能因此被取消，但报告的必须是 2022 年的 503。
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2021").Reply(200).Delay(200 * time.Millisecond).BodyString(feed("2021-06-01", "1.00"))
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2022").Reply(503)
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2023").Reply(200).Delay(200 * time.Millisecond).BodyString(feed("2023-06-01", "3.00"))
+	gock.New("https://home.treasury.gov").Get(path).MatchParam("field_tdr_date_value", "2024").Reply(200).Delay(200 * time.Millisecond).BodyString(feed("2024-06-01", "4.00"))
+	_, err = QueryBond(context.Background(), &QueryBondReq{Start: "2021-01-01", End: "2024-12-31", Now: func() time.Time { return now }})
+	require.ErrorContains(t, err, "2022")
+	require.ErrorContains(t, err, "503")
+}
